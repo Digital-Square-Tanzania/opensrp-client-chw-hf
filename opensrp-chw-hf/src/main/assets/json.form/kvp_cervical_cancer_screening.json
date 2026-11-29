@@ -44,7 +44,7 @@
   },
   "global": {},
   "step1": {
-    "title": "Cervical Cancer Screening",
+    "title": "{{marp_cervical_screening_form_title}}",
     "fields": [
       {
         "key": "cervical_cancer_screening",
