@@ -130,6 +130,28 @@ public class PrEPSelectedHistoryOtherServicesTest {
     }
 
     @Test
+    public void selectedLegacyHistoryMountsBothListsInTheAppLanguage() throws Exception {
+        for (String app : List.of("en", "sw")) {
+            for (String device : List.of("en", "sw")) {
+                Visit selected = seed(List.of("pep", "legal_service"), true);
+                String stored = selected.getJson();
+                var history = selectedHistory(app, device, selected, SUBMISSION);
+                try (var wizard = openWizard(history.openCard())) {
+                    var form = wizard.get();
+                    PrEPOtherServicesLocaleFormTest.assertCaptions(form, app, true);
+                    assertEquals(Set.of("legal_service"), selections(form.getmJSONObject(), REFERRALS));
+                    String notice = app.equals("en") ? "Previously recorded referral: PEP"
+                            : "Rufaa iliyorekodiwa awali: PEP";
+                    assertTrue(displaysText(form.findViewById(com.vijay.jsonwizard.R.id.container), notice));
+                    cancel(history, form);
+                }
+                assertEquals(stored, selected.getJson());
+                assertReadOnly();
+            }
+        }
+    }
+
+    @Test
     public void explicitPrepReplacementStaysSelectedOnAStagedReopen() throws Exception {
         for (String language : List.of("en", "sw")) {
             Visit selected = seed(List.of("pep", "legal_service"), true);
@@ -272,8 +294,13 @@ public class PrEPSelectedHistoryOtherServicesTest {
     }
 
     private HistoryHostActivity selectedHistory(String language, Visit selected, String submission) throws Exception {
+        return selectedHistory(language, language.equals("en") ? "sw" : "en", selected, submission);
+    }
+
+    private HistoryHostActivity selectedHistory(String language, String device, Visit selected, String submission)
+            throws Exception {
         var context = RuntimeEnvironment.getApplication();
-        JSONObject form = preparedForm(language, language.equals("en") ? "sw" : "en");
+        JSONObject form = preparedForm(language, device);
         var action = new BaseKvpVisitAction.Builder(context, "Other Services")
                 .withOptional(true).withFormName(FORM).withJsonPayload(form.toString())
                 .withDetails(selected.getVisitDetails()).withHelper(new PrEPOtherServicesActionHelper(true)).build();

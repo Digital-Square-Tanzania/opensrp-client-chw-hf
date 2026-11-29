@@ -401,7 +401,7 @@
           },
           {
             "key": "none",
-            "text": "None",
+            "text": "{{checklist_none}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "none"
@@ -414,10 +414,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services_and_referrals",
         "type": "edit_text",
-        "hint": "Other",
+        "hint": "{{services_other_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services": {
@@ -437,10 +437,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services_and_referrals_vaccine",
         "type": "edit_text",
-        "hint": "Specify Vaccination",
+        "hint": "{{specify_vaccination_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services": {
@@ -514,21 +514,21 @@
           },
           {
             "key": "vaccination",
-            "text": "Vaccination (Specify)",
+            "text": "{{services_vaccine}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "vaccination"
           },
           {
             "key": "other",
-            "text": "Other (Specify)",
+            "text": "{{referrals_other}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other"
           },
           {
             "key": "none",
-            "text": "None",
+            "text": "{{checklist_none}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "none"
@@ -544,7 +544,7 @@
         "hint": "{{referrals_other_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services_and_referral": {
@@ -564,10 +564,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "vaccination",
         "type": "edit_text",
-        "hint": "Specify Vaccination",
+        "hint": "{{specify_vaccination_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services_and_referral": {
