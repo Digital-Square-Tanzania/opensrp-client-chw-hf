@@ -7,12 +7,16 @@ import com.google.gson.Gson;
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.LocalDate;
 import org.json.JSONObject;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence.Finding;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
+import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.EnumSet;
 import java.util.List;
@@ -23,12 +27,16 @@ public final class PrEPScreeningInjectableRestriction {
     private static final Gson GSON = new Gson();
     private static final String VISIT_TYPE = "visit_type";
     private static final String TRANSFER_IN = "transfer_in";
+    private static final String RETURN = "returning_client";
     private static final String ELIGIBILITY = "should_initiate";
     private static final String TRANSFER_OPTIONAL_HIV = "prep_transfer_optional_hiv";
+    private static final String FOLLOW_UP_HIV_DECISION = "prep_follow_up_hiv_decision";
     private static final String TESTING = PrEPScreeningHivHistory.TESTING;
     private static final String RESULT = PrEPScreeningHivHistory.RESULT;
 
     public enum Reason {
+        KIDNEY_DISEASE(null),
+        DIABETES_WITHOUT_QUALIFYING_CLEARANCE(null),
         DIABETES_TREATMENT("diabetes_treatment", "discontinued", "referred"),
         HYPERTENSION_TREATMENT("hypertension_treatment", "discontinued", "referred"),
         NEPHROTOXIC_MEDICINE("nephrotoxic_drugs", "yes");
@@ -46,7 +54,8 @@ public final class PrEPScreeningInjectableRestriction {
     }
 
     /** Reads positive reasons from an already selected ordinary draft. Empty means no verified positive here. */
-    public static Set<Reason> verifiedReasons(Visit draft, Map<String, List<VisitDetail>> details, String clientId,
+    public static Set<Reason> verifiedReasons(VisitRepository repository, Visit draft,
+                                              Map<String, List<VisitDetail>> details, String clientId,
                                               String visitId, String submissionId, LocalDate clinicDay) {
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         if (draft == null || !Boolean.FALSE.equals(draft.getProcessed()) || clinicDay == null
@@ -63,17 +72,30 @@ public final class PrEPScreeningInjectableRestriction {
             if (event == null || event.getObs() == null
                     || !PrEPInitialScreeningReasons.matchesStagedEvent(draft)
                     || !(PrEPInitialScreeningReasons.draftHasEligibleScreening(draft, details)
-                            || eligibleTransfer(draft, details, event, clinicDay))) {
+                            || eligibleFollowUp(draft, details, event, clinicDay))) {
                 return reasons;
             }
         } catch (RuntimeException invalidSnapshot) {
             return reasons;
         }
         for (Reason reason : Reason.values()) {
+            if (reason.field == null) {
+                continue;
+            }
             String answer = singleCodedAnswer(event, reason.field);
             if (answer != null && reason.codes.contains(answer) && sameDayDetail(details, reason.field, draft, clinicDay)
                     && linkedAnswer(details.get(reason.field).get(0), reason.field, answer)) {
                 reasons.add(reason);
+            }
+        }
+        if (repository != null) {
+            PrEPCreatinineRestrictionEvidence.Evidence renal =
+                    PrEPCreatinineRestrictionEvidence.evaluate(repository, draft, event, details, clinicDay);
+            if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
+                reasons.add(Reason.KIDNEY_DISEASE);
+            }
+            if (renal.diabetesWithoutQualifyingClearance == Finding.PRESENT) {
+                reasons.add(Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
             }
         }
         return reasons;
@@ -83,49 +105,140 @@ public final class PrEPScreeningInjectableRestriction {
      * Records the application's optional HIV decision on the Screening detail, not in the synced event.
      * The Visit Type detail ID survives unrelated saves, but changes when the Visit Type card is saved.
      */
-    public static void recordTransferHivEvidence(Visit replacement, Event screening, JSONObject prepared,
+    public static void recordFollowUpHivEvidence(Visit replacement, Event screening, JSONObject prepared,
                                                   LocalDate clinicDay) {
         JSONObject global = prepared.optJSONObject("global");
-        if (global == null || !Boolean.FALSE.equals(global.opt("prep_hiv_first_test_required"))) {
+        if (global == null || !Boolean.FALSE.equals(global.opt("prep_hiv_first_test_required"))
+                || "required".equals(global.optString("prep_hiv_follow_up_timing"))) {
             return;
         }
         Map<String, List<VisitDetail>> details = replacement.getVisitDetails();
         Event event = PrEPInitialScreeningReasons.selectedEvent(replacement);
-        VisitDetail type = linkedDetail(replacement, details, event, VISIT_TYPE, TRANSFER_IN, clinicDay);
+        String visitType = singleCodedAnswer(event, VISIT_TYPE);
+        if (!isFollowUpType(visitType)) {
+            return;
+        }
+
+        VisitDetail type = linkedDetail(replacement, details, event, VISIT_TYPE, visitType, clinicDay);
         VisitDetail eligibility = linkedDetail(replacement, details, event, ELIGIBILITY, "yes", clinicDay);
+        if (type == null || eligibility == null || !"yes".equals(singleCodedAnswer(screening, ELIGIBILITY))
+                || eligibility.getCreatedAt().before(type.getUpdatedAt())) {
+            return;
+        }
         String testing = singleCodedAnswer(screening, TESTING);
-        if (type != null && eligibility != null && "yes".equals(singleCodedAnswer(screening, ELIGIBILITY))
-                && optionalWithoutResult(screening, testing)
-                && linkedDetail(replacement, details, event, TESTING, testing, clinicDay) != null) {
-            eligibility.setPreProcessedType(TRANSFER_OPTIONAL_HIV);
-            eligibility.setPreProcessedJson(GSON.toJson(type.getVisitDetailsId()));
+        boolean optionalUnanswered = RETURN.equals(visitType)
+                && "optional".equals(global.optString("prep_hiv_follow_up_timing"))
+                && unrecordedHivTesting(screening) && unrecordedHivTesting(event)
+                && !details.containsKey(TESTING) && !details.containsKey(RESULT);
+        boolean noResultSelected = optionalWithoutResult(screening, testing)
+                && linkedDetail(replacement, details, event, TESTING, testing, clinicDay) != null
+                && !hasObservation(event, RESULT) && !details.containsKey(RESULT);
+        if (optionalUnanswered || noResultSelected) {
+            eligibility.setPreProcessedType(FOLLOW_UP_HIV_DECISION);
+            eligibility.setPreProcessedJson(hivDecision(type, testing));
         }
     }
 
-    private static boolean eligibleTransfer(Visit draft, Map<String, List<VisitDetail>> details,
+    public static void enforceHivEligibility(Event screening, JSONObject prepared) {
+        JSONObject global = prepared.optJSONObject("global");
+        if (global == null || !global.optBoolean("prep_part18_ordinary_screening")
+                || !"yes".equals(singleCodedAnswer(screening, ELIGIBILITY))) {
+            return;
+        }
+        String testing = singleCodedAnswer(screening, TESTING);
+        String result = singleCodedAnswer(screening, RESULT);
+        boolean needsResult = global.optBoolean("prep_hiv_first_test_required", true)
+                || "required".equals(global.optString("prep_hiv_follow_up_timing"));
+        if (("tested_received_results".equals(testing) || needsResult || hasObservation(screening, RESULT))
+                && !("tested_received_results".equals(testing) && "negative".equals(result))) {
+            // KVP uses the persisted eligibility to determine which cards are needed at Process.
+            for (Obs answer : screening.getObs()) {
+                if (ELIGIBILITY.equals(answer.getFormSubmissionField()) && ELIGIBILITY.equals(answer.getFieldCode())
+                        && "concept".equals(answer.getFieldType())) {
+                    answer.setValues(Collections.singletonList("no"));
+                    return;
+                }
+            }
+        }
+    }
+
+    public static boolean isFollowUpType(String visitType) {
+        return TRANSFER_IN.equals(visitType) || RETURN.equals(visitType);
+    }
+
+    public static boolean hasAcceptedFollowUpScreening(Visit draft, Map<String, List<VisitDetail>> details,
+                                                       LocalDate clinicDay) {
+        if (draft == null || !Boolean.FALSE.equals(draft.getProcessed()) || clinicDay == null
+                || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())
+                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, clinicDay)) {
+            return false;
+        }
+        try {
+            return PrEPInitialScreeningReasons.matchesStagedEvent(draft)
+                    && eligibleFollowUp(draft, details, PrEPInitialScreeningReasons.selectedEvent(draft), clinicDay);
+        } catch (RuntimeException invalidSnapshot) {
+            return false;
+        }
+    }
+
+    private static boolean eligibleFollowUp(Visit draft, Map<String, List<VisitDetail>> details,
                                             Event event, LocalDate clinicDay) {
-        VisitDetail type = linkedDetail(draft, details, event, VISIT_TYPE, TRANSFER_IN, clinicDay);
+        String visitType = singleCodedAnswer(event, VISIT_TYPE);
+        if (!isFollowUpType(visitType) || unsuitableAnswer(draft, details, event, "acute_hiv", "no", clinicDay)
+                || unsuitableAnswer(draft, details, event, "weight_35_or_above", "yes", clinicDay)) {
+            return false;
+        }
+        VisitDetail type = linkedDetail(draft, details, event, VISIT_TYPE, visitType, clinicDay);
         VisitDetail eligibility = linkedDetail(draft, details, event, ELIGIBILITY, "yes", clinicDay);
         if (type == null || eligibility == null || eligibility.getCreatedAt().before(type.getUpdatedAt())) {
             return false;
         }
         String testing = singleCodedAnswer(event, TESTING);
-        if (linkedDetail(draft, details, event, TESTING, testing, clinicDay) == null) {
+        if ("tested_received_results".equals(testing)) {
+            return linkedDetail(draft, details, event, TESTING, testing, clinicDay) != null
+                    && linkedDetail(draft, details, event, RESULT, "negative", clinicDay) != null;
+        }
+
+        if (details.containsKey(RESULT) || hasObservation(event, RESULT)) {
             return false;
         }
-        if ("tested_received_results".equals(testing)) {
-            return linkedDetail(draft, details, event, RESULT, "negative", clinicDay) != null;
+        boolean savedDecision = FOLLOW_UP_HIV_DECISION.equals(eligibility.getPreProcessedType())
+                && hivDecision(type, testing).equals(eligibility.getPreProcessedJson());
+        if (testing == null) {
+            return RETURN.equals(visitType) && savedDecision
+                    && unrecordedHivTesting(event) && !details.containsKey(TESTING);
         }
-        return optionalWithoutResult(event, testing) && !details.containsKey(RESULT)
+        boolean priorTransferDecision = TRANSFER_IN.equals(visitType)
                 && TRANSFER_OPTIONAL_HIV.equals(eligibility.getPreProcessedType())
                 && GSON.toJson(type.getVisitDetailsId()).equals(eligibility.getPreProcessedJson());
+        return (savedDecision || priorTransferDecision) && optionalWithoutResult(event, testing)
+                && linkedDetail(draft, details, event, TESTING, testing, clinicDay) != null;
+    }
+
+    private static boolean unsuitableAnswer(Visit draft, Map<String, List<VisitDetail>> details, Event event,
+                                            String field, String allowedAnswer, LocalDate clinicDay) {
+        return hasObservation(event, field)
+                ? linkedDetail(draft, details, event, field, allowedAnswer, clinicDay) == null
+                : details.containsKey(field);
+    }
+
+    private static String hivDecision(VisitDetail type, String testing) {
+        return GSON.toJson(Arrays.asList(type.getVisitDetailsId(), testing));
+    }
+
+    private static boolean unrecordedHivTesting(Event event) {
+        return event != null && !hasObservation(event, TESTING) && !hasObservation(event, RESULT);
+    }
+
+    private static boolean hasObservation(Event event, String field) {
+        return event != null && event.getObs() != null && event.getObs().stream().anyMatch(obs -> obs != null
+                && (field.equals(obs.getFormSubmissionField()) || field.equals(obs.getFieldCode())));
     }
 
     private static boolean optionalWithoutResult(Event event, String testing) {
         return StringUtils.isNotBlank(testing) && !"tested_received_results".equals(testing)
                 && PrEPScreeningActionHelper.hivAllowsInitiation(testing, null, false)
-                && event.getObs().stream().noneMatch(obs -> obs != null
-                        && (RESULT.equals(obs.getFormSubmissionField()) || RESULT.equals(obs.getFieldCode())));
+                && !hasObservation(event, RESULT);
     }
 
     private static VisitDetail linkedDetail(Visit draft, Map<String, List<VisitDetail>> details, Event event,

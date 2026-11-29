@@ -498,7 +498,9 @@ actions:
 name: step1_weight_35_or_above
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "step1_crcl_result_given == 'no' || step1_tested_crcl == 'no'
+condition: "(global_prep_part18_ordinary_screening && (step1_kidney_disease == 'not_treated'
+            || step1_nephrotoxic_drugs == 'yes'))
+            || step1_crcl_result_given == 'no' || step1_tested_crcl == 'no'
             || (step1_tested_crcl == 'yes'
                 && ((global_prep_crcl_numeric && step1_crcl_result_given == 'yes')
                     || (!global_prep_crcl_numeric && step1_crcl_results != '' && step1_crcl_results != 'less_than_60')))

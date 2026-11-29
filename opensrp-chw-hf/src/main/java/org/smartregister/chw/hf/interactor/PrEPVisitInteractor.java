@@ -324,7 +324,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     private Set<PrEPScreeningInjectableRestriction.Reason> savedRestrictions(
             Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone) {
         return isActiveOrdinaryDraft(draft, now, zone)
-                ? PrEPScreeningInjectableRestriction.verifiedReasons(draft, savedDetails,
+                ? PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), draft, savedDetails,
                         memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
                         PrEPScreeningHivHistory.clinicDay(now.getTime()))
                 : Collections.emptySet();
@@ -639,6 +639,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             PrEPCreatinineLoss.prepare(launch, repository.getReadableDatabase(), clientId,
                     PrEPScreeningHivHistory.clinicDay(now.getTime()));
             JSONObject global = launch.getJSONObject("global");
+            global.put("prep_part18_ordinary_screening",
+                    selected != null && PrEPVisitsUtil.usesCondomCompletion(selected)
+                            && isActiveOrdinaryDraft(selected, now, zone)
+                            && ("new_client".equals(clientVisitType)
+                                || PrEPScreeningInjectableRestriction.isFollowUpType(clientVisitType)));
             if (global.optBoolean("prep_crcl_numeric") && global.optString("prep_crcl_pending_mode").isEmpty()) {
                 PrEPCreatinineFollowUp.prepare(launch, repository, clientId, visitId, now.getTime(), context);
             }
@@ -707,7 +712,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             throw new IllegalStateException("PrEP Initiation draft changed while reading Screening");
                         }
                         Set<PrEPScreeningInjectableRestriction.Reason> restrictions =
-                                PrEPScreeningInjectableRestriction.verifiedReasons(selected, savedDetails,
+                                PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), selected, savedDetails,
                                         memberObject.getBaseEntityId(), visitId, expectedSubmissionId, clinicDay);
                         PrEPInitiationRestrictionNotice.apply(copy, restrictions, context);
                         PrEPLenStockOut.prepare(copy, !restrictions.isEmpty());
@@ -956,6 +961,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPScreeningHepatitis.retainLinks(event == null ? savedCard : event, savedCard,
                         prepared, returned);
                 if (!historyEdit && action == PrEPVisitWrite.SAVE_DRAFT && previous != null && condomRule) {
+                    PrEPScreeningInjectableRestriction.enforceHivEligibility(savedCard, prepared);
                     savedScreening = savedCard;
                     preparedScreening = prepared;
                     returnedScreening = returned;
@@ -1160,7 +1166,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (savedScreening != null) {
                 PrEPInitialScreeningReasons.recordDisposition(previous, retained, replacement,
                         preparedScreening, returnedScreening, savedScreening);
-                PrEPScreeningInjectableRestriction.recordTransferHivEvidence(
+                PrEPScreeningInjectableRestriction.recordFollowUpHivEvidence(
                         replacement, savedScreening, preparedScreening, clinicDay);
             }
         }
@@ -1175,9 +1181,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         if (!historyEdit && (movedAppointment || savedSupply != null && (otherServicesSave || submitting)
                 || submitting && PrEPLenStockOut.claimsNoSupply(event))) {
             Map<String, List<VisitDetail>> exactDetails = replacement.getVisitDetails();
+            // The only ordinary writes here are Other Services Save and Submit. Screening proof
+            // still belongs to the exact persisted draft until the replacement is committed.
             boolean accepted = PrEPLenStockOut.claimsNoSupply(event)
-                    && !PrEPScreeningInjectableRestriction.verifiedReasons(replacement, exactDetails,
-                            memberObject.getBaseEntityId(), id, replacement.getFormSubmissionId(), clinicDay).isEmpty();
+                    && savedScreening == null && !savedRestrictions(previous, retained, now, zone).isEmpty();
             PrEPSuppliedAppointment exact = PrEPSuppliedAppointment.evaluateSavedDraft(replacement, exactDetails,
                     memberObject.getBaseEntityId(), id, replacement.getFormSubmissionId(), clinicDay,
                     PrEPLenStockOut.evidence(replacement, event, exactDetails, accepted, clinicDay));
@@ -1285,6 +1292,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         return VisitUtils.getVisitGroups(KvpLibrary.getInstance().visitDetailsRepository().getPrEPVisitDetails(visit.getVisitId()));
     }
 
+    private boolean acceptedFollowUpScreening;
+
     private void rebuildActions(Visit visit, Date now, TimeZone zone)
             throws BaseKvpVisitAction.ValidationException, JSONException {
         details = visit == null ? null : loadDetails(visit);
@@ -1294,6 +1303,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         legacyInjectable = isExactSavedEvent(visit, event)
                 && PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(event, PrEPDispensing.DRUG));
         usesCondomCompletion = visit == null || PrEPVisitsUtil.usesCondomCompletion(visit);
+        acceptedFollowUpScreening = usesCondomCompletion && isActiveOrdinaryDraft(visit, now, zone)
+                && PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(visit, details,
+                        PrEPScreeningHivHistory.clinicDay(now.getTime()));
         savedInitialDisposition = visit != null && usesCondomCompletion
                 ? PrEPInitialScreeningReasons.savedDisposition(visit, details) : null;
         if (savedInitialDisposition != null && visitRepository().getPrEPVisit(
@@ -1621,6 +1633,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private class PrEPScreeningActionHelper extends org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningActionHelper {
         private Disposition disposition;
+        private Boolean followUpEligible;
 
         public PrEPScreeningActionHelper(String baseEntityId) {
             super(baseEntityId, !historyEdit, usesCondomCompletion);
@@ -1631,10 +1644,19 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             super.onPayloadReceived(jsonPayload);
             // History edits still use their existing in-memory payload handling until an exact reload.
             disposition = rebuilding ? savedInitialDisposition : null;
+            followUpEligible = rebuilding && !historyEdit && usesCondomCompletion
+                    && PrEPScreeningInjectableRestriction.isFollowUpType(clientVisitType)
+                    ? acceptedFollowUpScreening : null;
         }
 
         @Override
         public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+            if (Boolean.FALSE.equals(followUpEligible) && StringUtils.isNotBlank(should_initiate)) {
+                return BaseKvpVisitAction.Status.PARTIALLY_COMPLETED;
+            }
+            if (Boolean.TRUE.equals(followUpEligible)) {
+                return BaseKvpVisitAction.Status.COMPLETED;
+            }
             if (disposition == null) {
                 return super.evaluateStatusOnPayload();
             }
@@ -1646,8 +1668,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         public String postProcess(String s) {
             String initiation = context.getString(R.string.prep_initiation);
             boolean meetsExistingEligibility = "yes".equalsIgnoreCase(should_initiate);
-            boolean canInitiate = disposition == null
-                    ? meetsExistingEligibility && hivAllowsInitiation() : disposition == Disposition.ELIGIBLE;
+            boolean canInitiate = disposition != null ? disposition == Disposition.ELIGIBLE
+                    : followUpEligible != null ? followUpEligible : meetsExistingEligibility && hivAllowsInitiation();
             if (!canInitiate) {
                 actionList.remove(initiation);
             }

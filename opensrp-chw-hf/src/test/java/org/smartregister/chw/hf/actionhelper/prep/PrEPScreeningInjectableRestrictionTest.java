@@ -87,6 +87,15 @@ public class PrEPScreeningInjectableRestrictionTest {
     }
 
     @Test
+    public void eligibleReturnWithSavedNegativeAndIndependentReasonGetsRestriction() {
+        transferIn();
+        replace("visit_type", "returning_client");
+        add("nephrotoxic_drugs", "yes");
+        stage();
+        assertEquals(Set.of(NEPHROTOXIC_MEDICINE), reasons());
+    }
+
+    @Test
     public void acceptedTransferWithoutInitialMarkerUsesDedicatedCurrentAnswer() {
         transferIn();
         add("hypertension_treatment", "referred");
@@ -142,7 +151,7 @@ public class PrEPScreeningInjectableRestrictionTest {
     }
 
     @Test
-    public void transferRequiresScreeningSavedAfterTheCurrentVisitType() {
+    public void followUpRequiresScreeningSavedAfterTheCurrentVisitType() {
         transferIn();
         add("hypertension_treatment", "referred");
         stage();
@@ -150,6 +159,7 @@ public class PrEPScreeningInjectableRestrictionTest {
         assertEquals(Set.of(), reasons());
 
         replace("visit_type", "returning_client");
+        details.get("visit_type").get(0).setUpdatedAt(new Date(SAVED.getTime() + 1));
         stage();
         assertEquals(Set.of(), reasons());
     }
@@ -165,11 +175,18 @@ public class PrEPScreeningInjectableRestrictionTest {
         stage();
         assertEquals(Set.of(), reasons());
 
-        recordTransferHiv(true);
+        VisitDetail eligibility = details.get("should_initiate").get(0);
+        eligibility.setPreProcessedType("prep_transfer_optional_hiv");
+        eligibility.setPreProcessedJson(gson.toJson(details.get("visit_type").get(0).getVisitDetailsId()));
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+        eligibility.setPreProcessedType(null);
+        eligibility.setPreProcessedJson(null);
+
+        recordFollowUpHiv(true);
         assertEquals(Set.of(), reasons());
-        recordTransferHiv("false");
+        recordFollowUpHiv("false");
         assertEquals(Set.of(), reasons());
-        recordTransferHiv(false);
+        recordFollowUpHiv(false);
         assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
 
         // Other cards rotate the submission but retain the exact saved Screening/Visit Type details.
@@ -182,9 +199,94 @@ public class PrEPScreeningInjectableRestrictionTest {
         assertEquals(Set.of(), read(CLIENT, VISIT, "rebuilt-submission", CLINIC_DAY));
     }
 
-    private void recordTransferHiv(Object required) throws Exception {
-        JSONObject prepared = new JSONObject().put("global", new JSONObject().put("prep_hiv_first_test_required", required));
-        PrEPScreeningInjectableRestriction.recordTransferHivEvidence(draft, event, prepared, CLINIC_DAY);
+    @Test
+    public void triedAndRetainedOptionalReturnMayOmitHivOnlyWithItsSavedDecision() throws Exception {
+        transferIn();
+        replace("visit_type", "returning_client");
+        add("diabetes_treatment", "referred");
+        event.getObs().removeIf(obs -> List.of("prep_hiv_testing", "prep_hiv_result")
+                .contains(obs.getFormSubmissionField()));
+        details.remove("prep_hiv_testing");
+        details.remove("prep_hiv_result");
+        draft.setVisitDetails(details);
+        stage();
+        assertFalse(acceptedFollowUp());
+        recordFollowUpHiv(false, "required");
+        assertFalse(acceptedFollowUp());
+        recordFollowUpHiv(true, "optional");
+        assertFalse(acceptedFollowUp());
+        recordFollowUpHiv(false, "optional");
+        assertTrue(acceptedFollowUp());
+        assertEquals(Set.of(DIABETES_TREATMENT), reasons());
+
+        replace("visit_type", "transfer_in");
+        stage();
+        assertFalse(acceptedFollowUp());
+    }
+
+    @Test
+    public void returnWithNoResultCannotBypassADueHivTest() throws Exception {
+        transferIn();
+        replace("visit_type", "returning_client");
+        replace("prep_hiv_testing", "refused_results");
+        event.getObs().removeIf(obs -> "prep_hiv_result".equals(obs.getFormSubmissionField()));
+        details.remove("prep_hiv_result");
+        add("hypertension_treatment", "referred");
+        draft.setVisitDetails(details);
+        stage();
+        assertEquals(Set.of(), reasons());
+        recordFollowUpHiv(false, "required");
+        assertEquals(Set.of(), reasons());
+        recordFollowUpHiv(false, "optional");
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+
+        replace("prep_hiv_testing", "refused_testing");
+        stage();
+        assertFalse(acceptedFollowUp());
+    }
+
+    @Test
+    public void cannotMakeAcuteHivOrInsufficientWeightEligibleWithPositiveReason() {
+        transferIn();
+        replace("visit_type", "returning_client");
+        add("nephrotoxic_drugs", "yes");
+        replace("acute_hiv", "yes");
+        stage();
+        assertFalse(acceptedFollowUp());
+        assertEquals(Set.of(), reasons());
+        replace("acute_hiv", "no");
+        replace("weight_35_or_above", "no");
+        stage();
+        assertFalse(acceptedFollowUp());
+        assertEquals(Set.of(), reasons());
+    }
+
+    @Test
+    public void ordinarySaveKeepsDueHivIndependentOfRestrictionReasons() throws Exception {
+        transferIn();
+        replace("visit_type", "returning_client");
+        replace("prep_hiv_testing", "refused_testing");
+        event.getObs().removeIf(obs -> "prep_hiv_result".equals(obs.getFormSubmissionField()));
+        add("nephrotoxic_drugs", "yes");
+        JSONObject global = new JSONObject().put("prep_part18_ordinary_screening", true)
+                .put("prep_hiv_first_test_required", false).put("prep_hiv_follow_up_timing", "required");
+        PrEPScreeningInjectableRestriction.enforceHivEligibility(event, new JSONObject().put("global", global));
+        assertTrue(event.getObs().stream().anyMatch(obs -> "should_initiate".equals(obs.getFormSubmissionField())
+                && List.of("no").equals(obs.getValues())));
+    }
+
+    private boolean acceptedFollowUp() {
+        return PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, CLINIC_DAY);
+    }
+
+    private void recordFollowUpHiv(Object required) throws Exception {
+        recordFollowUpHiv(required, "");
+    }
+
+    private void recordFollowUpHiv(Object required, String timing) throws Exception {
+        JSONObject prepared = new JSONObject().put("global", new JSONObject()
+                .put("prep_hiv_first_test_required", required).put("prep_hiv_follow_up_timing", timing));
+        PrEPScreeningInjectableRestriction.recordFollowUpHivEvidence(draft, event, prepared, CLINIC_DAY);
     }
 
     private void transferIn() {
@@ -277,7 +379,7 @@ public class PrEPScreeningInjectableRestrictionTest {
     }
 
     private Set<Reason> read(String client, String visit, String submission, LocalDate day) {
-        return PrEPScreeningInjectableRestriction.verifiedReasons(draft, details, client, visit, submission, day);
+        return PrEPScreeningInjectableRestriction.verifiedReasons(null, draft, details, client, visit, submission, day);
     }
 
     private void stage() {

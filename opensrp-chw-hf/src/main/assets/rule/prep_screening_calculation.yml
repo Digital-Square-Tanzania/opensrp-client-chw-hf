@@ -6,10 +6,14 @@ condition: "true"
 actions:
   - "calculation= ((global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
                     || (global_prep_hypertension_mode == 'legacy' && step1_blood_pressure == 'not_treated')
-                    || (step1_kidney_disease != '' && step1_kidney_disease == 'not_treated')
-                    || (step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs == 'yes')
-                    || (step1_weight_35_or_above != '' && step1_weight_35_or_above == 'no')
+                    || (!global_prep_part18_ordinary_screening && (step1_kidney_disease == 'not_treated'
+                        || step1_nephrotoxic_drugs == 'yes'))
                     || (!global_prep_crcl_numeric && step1_crcl_results == 'less_than_60')
+                    || (global_prep_part18_ordinary_screening && step1_prep_hiv_testing != ''
+                        && (step1_prep_hiv_testing == 'tested_received_results'
+                            ? (step1_prep_hiv_result != '' && step1_prep_hiv_result != 'negative')
+                            : (global_prep_hiv_first_test_required || global_prep_hiv_follow_up_timing == 'required')))
+                    || (step1_weight_35_or_above != '' && step1_weight_35_or_above == 'no')
                     || (step1_acute_hiv != '' && step1_acute_hiv == 'yes')) ? 'no' : 'yes'"
 ---
 name: step1_diabetes_treatment
@@ -55,7 +59,8 @@ condition: "true"
 actions:
   - "calculation = (step1_prep_hiv_testing == '' || (step1_prep_hiv_testing == 'tested_received_results' && step1_prep_hiv_result == ''))
         ? '' : (step1_prep_hiv_testing == 'tested_received_results' ? (step1_prep_hiv_result == 'negative' ? 'yes' : 'no')
-               : (global_prep_hiv_first_test_required ? 'no' : 'yes'))"
+               : (global_prep_hiv_first_test_required || (global_prep_part18_ordinary_screening
+                    && global_prep_hiv_follow_up_timing == 'required') ? 'no' : 'yes'))"
 ---
 name: step1_prep_hiv_test_date
 description: use the selected test date or the Tanzania clinic day at result entry
