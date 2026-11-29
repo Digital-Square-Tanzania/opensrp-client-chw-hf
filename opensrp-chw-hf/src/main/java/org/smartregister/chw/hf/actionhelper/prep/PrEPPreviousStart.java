@@ -67,6 +67,7 @@ final class PrEPPreviousStart {
 
         LocalDate previousDay = null;
         String latestStatus = null;
+        boolean hasScreeningOnlyFollowUp = false;
         try (Cursor cursor = earlierVisits(repository.getReadableDatabase(), clientId, visitId, submissionId,
                 today, zone, true)) {
             while (cursor != null && cursor.moveToNext()) {
@@ -83,6 +84,11 @@ final class PrEPPreviousStart {
                 String primary = codedValue(event, PRIMARY_STATUS);
                 String alternate = codedValue(event, ALTERNATE_STATUS);
 
+                if (latestStatus != null && RETURNING_CLIENT.equals(type) && isNonClosingScreeningOnly(event)) {
+                    previousDay = day;
+                    hasScreeningOnlyFollowUp = true;
+                    continue;
+                }
                 if (NOT_INITIATED.equals(status)) {
                     return previousDay == null && cursor.isLast() && NEW_CLIENT.equals(type)
                             && NOT_INITIATED.equals(primary) && alternate == null
@@ -97,7 +103,33 @@ final class PrEPPreviousStart {
                 latestStatus = status;
             }
         }
-        return DISCONTINUED_QUIT.equals(latestStatus) ? ReturningHistory.STOPPED_AFTER_START : ReturningHistory.UNKNOWN;
+        // Reuse the established follow-up picker when the register still projects Quit.
+        // A Screening-only Submit carries neither a new PrEP status nor a stop.
+        return hasScreeningOnlyFollowUp || DISCONTINUED_QUIT.equals(latestStatus)
+                ? ReturningHistory.STOPPED_AFTER_START : ReturningHistory.UNKNOWN;
+    }
+
+    private static boolean isNonClosingScreeningOnly(Event event) {
+        String eligibility = "should_initiate";
+        if (!"no".equals(codedValue(event, eligibility))) {
+            return false;
+        }
+        for (Obs obs : event.getObs()) {
+            if (obs == null || isInitiationEvidence(obs.getFormSubmissionField())
+                    || isInitiationEvidence(obs.getFieldCode())
+                    || (eligibility.equals(obs.getFieldCode()) && !eligibility.equals(obs.getFormSubmissionField()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isInitiationEvidence(String field) {
+        return STATUS.equals(field) || PRIMARY_STATUS.equals(field) || ALTERNATE_STATUS.equals(field)
+                || "reasons_stopping_prep".equals(field) || "prep_initiation_date".equals(field)
+                || "prep_preferred_type".equals(field) || PrEPDispensing.DRUG.equals(field)
+                || PrEPDispensing.PILLS.equals(field) || PrEPDispensing.isSupplyField(field)
+                || PrEPLenStockOut.STOCK.equals(field) || PrEPLenStockOut.NO_SUPPLY.equals(field);
     }
 
     private static boolean matchesDraft(VisitRepository repository, String clientId, String visitId,
