@@ -10,6 +10,7 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPLenStockOut;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPMedicineAdmission;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
@@ -43,24 +44,25 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         boolean elapsed = PrEPSuppliedAppointment.hasElapsedAdmissionMarker(primary)
                 || PrEPSuppliedAppointment.hasElapsedAdmissionMarker(
                         new com.google.gson.Gson().fromJson(visit.getJson(), org.smartregister.clientandeventmodel.Event.class));
-        if (stockOut || elapsed) {
-            Map<String, List<VisitDetail>> details = KvpLibrary.getInstance().visitDetailsRepository().getPrEPVisitDetails(visit.getVisitId())
-                    .stream().collect(java.util.stream.Collectors.groupingBy(
-                            org.smartregister.chw.kvp.domain.VisitDetail::getVisitKey));
-            if (elapsed) {
-                PrEPSuppliedAppointment.verifyElapsedProcessing(visit, details, primary);
-            }
-            if (stockOut) {
-                LocalDate day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
-                boolean accepted = !PrEPScreeningInjectableRestriction.verifiedReasons(
-                        KvpLibrary.getInstance().visitRepository(), visit, details, visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day).isEmpty();
-                PrEPLenStockOut.requireVerified(primary, accepted, day, details);
-                PrEPSuppliedAppointment appointment = PrEPSuppliedAppointment.evaluateSavedDraft(visit, details,
-                        visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day,
-                        PrEPLenStockOut.evidence(visit, primary, details, accepted, day));
-                if (appointment == null || !appointment.hasSavedDate()) {
-                    throw new IllegalStateException("The submitted stock-out referral or appointment changed");
-                }
+        Map<String, List<VisitDetail>> details = KvpLibrary.getInstance().visitDetailsRepository()
+                .getPrEPVisitDetails(visit.getVisitId()).stream().collect(java.util.stream.Collectors.groupingBy(
+                        VisitDetail::getVisitKey));
+        PrEPMedicineAdmission admission = PrEPMedicineAdmission.read(visit, primary, details);
+        if (elapsed) {
+            PrEPSuppliedAppointment.verifyElapsedProcessing(visit, details, primary);
+        }
+        if (stockOut) {
+            LocalDate day = admission == null
+                    ? PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()) : admission.clinicDay;
+            boolean accepted = admission == null ? !PrEPScreeningInjectableRestriction.verifiedReasons(
+                    KvpLibrary.getInstance().visitRepository(), visit, details, visit.getBaseEntityId(),
+                    visit.getVisitId(), visit.getFormSubmissionId(), day).isEmpty() : admission.injectableOnly;
+            PrEPLenStockOut.requireVerified(primary, accepted, day, details);
+            PrEPSuppliedAppointment appointment = PrEPSuppliedAppointment.evaluateSavedDraft(visit, details,
+                    visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day,
+                    PrEPLenStockOut.evidence(visit, primary, details, accepted, day));
+            if (appointment == null || !appointment.hasSavedDate()) {
+                throw new IllegalStateException("The submitted stock-out referral or appointment changed");
             }
         }
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE + " (item_id TEXT PRIMARY KEY NOT NULL,"

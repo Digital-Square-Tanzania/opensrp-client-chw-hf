@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Preserve the exact PrEP medicine decision from explicit Submit for processing and retries, including Continuing LEN stock-out across clinic-day rollover (UCSW-401).
+
 - Keep the PrEP Screening card completed and Initiation available when the exact accepted Transfer-in or Returning draft is reopened after clinic-day rollover (UCSW-401).
 
 - Preserve the exact accepted Screening restriction when reopening a PrEP draft after clinic-day rollover, with renal cadence evaluated on the current clinic day (UCSW-401).

@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.vijay.jsonwizard.constants.JsonFormConstants;
 import com.vijay.jsonwizard.domain.Form;
 
+import org.joda.time.DateTimeUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -67,7 +68,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
     public static void startPrEPVisitActivity(Activity activity, String baseEntityId, Boolean editMode) {
         if (Boolean.TRUE.equals(editMode)) {
             PrEPVisitDay day = KvpLibrary.getInstance().visitRepository()
-                    .getPrEPVisitDay(baseEntityId, new Date(), TimeZone.getDefault());
+                    .getPrEPVisitDay(baseEntityId, new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault());
             if (day.getStatus() == PrEPVisitStatus.DRAFT || day.getStatus() == PrEPVisitStatus.RETAINED_UNPROCESSED) {
                 continuePrEPVisitActivity(activity, baseEntityId, day.getVisitId(), day.getFormSubmissionId());
             }
@@ -95,7 +96,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.EDIT_MODE, visitId != null);
         intent.putExtra(VISIT_ID, visitId);
         intent.putExtra(SUBMISSION_ID, submissionId);
-        intent.putExtra(OPENED_DAY, PrEPVisitInteractor.deviceDay(new Date(), TimeZone.getDefault()));
+        intent.putExtra(OPENED_DAY, PrEPVisitInteractor.deviceDay(new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault()));
         intent.putExtra(HISTORY_EDIT, historyEdit);
         activity.startActivity(intent);
     }

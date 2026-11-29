@@ -29,6 +29,7 @@ import org.json.JSONObject;
 import org.smartregister.chw.core.utils.FormUtils;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPLenStockOut;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPMedicineAdmission;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons.Disposition;
@@ -89,6 +90,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import timber.log.Timber;
@@ -140,7 +142,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         this.callBack = callBack;
         appExecutors.diskIO().execute(() -> {
             try {
-                Date now = new Date();
+                Date now = new Date(DateTimeUtils.currentTimeMillis());
                 TimeZone zone = TimeZone.getDefault();
                 rebuildActions(resolveSelection(now, zone), now, zone);
             } catch (Exception e) {
@@ -268,6 +270,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             action, now, zone, () -> isEligible()
                                     && zone.getID().equals(TimeZone.getDefault().getID())
                                     && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone))
+                                    && (action != PrEPVisitWrite.SUBMIT
+                                        || PrEPScreeningHivHistory.clinicDay(now.getTime()).equals(
+                                                PrEPScreeningHivHistory.clinicDay(DateTimeUtils.currentTimeMillis())))
                                     && (previous != null || canStartOrdinaryVisit(now, zone)),
                             screeningCardSave);
                 }
@@ -345,14 +350,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             return;
         }
         appExecutors.diskIO().execute(() -> {
-            Date now = new Date();
+            Date now = new Date(DateTimeUtils.currentTimeMillis());
             TimeZone zone = TimeZone.getDefault();
             String clientId = memberObject.getBaseEntityId();
             try {
                 Visit saved = resolveScreeningSelection(clientId, savedVisitId, savedSubmissionId, now, zone);
                 Map<String, List<VisitDetail>> savedDetails = loadDetails(saved);
-                Set<PrEPScreeningInjectableRestriction.Reason> reasons = initiationRestrictions(saved, savedDetails,
-                        now, zone, savedRestrictions(saved, savedDetails, now, zone));
+                Set<PrEPScreeningInjectableRestriction.Reason> reasons = initiationRestrictions(saved, savedDetails, now, zone);
                 if (!reasons.isEmpty()) {
                     String warning = PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, context);
                     appExecutors.mainThread().execute(() -> {
@@ -378,8 +382,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     private Set<PrEPScreeningInjectableRestriction.Reason> initiationRestrictions(
-            Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone,
-            Set<PrEPScreeningInjectableRestriction.Reason> currentReasons) {
+            Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone) {
+        Set<PrEPScreeningInjectableRestriction.Reason> currentReasons = savedRestrictions(draft, savedDetails, now, zone);
         if (!currentReasons.isEmpty()) {
             return currentReasons;
         }
@@ -424,8 +428,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     private void validateOralInitiation(Event event, Visit draft, Map<String, List<VisitDetail>> savedDetails,
                                         Date now, TimeZone zone) throws InjectableOnly {
         if (!historyEdit && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)
-                && !initiationRestrictions(draft, savedDetails, now, zone,
-                        savedRestrictions(draft, savedDetails, now, zone)).isEmpty()) {
+                && !initiationRestrictions(draft, savedDetails, now, zone).isEmpty()) {
             throw new InjectableOnly();
         }
     }
@@ -578,6 +581,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private PrEPSuppliedAppointment suppliedAppointment(Visit draft, Map<String, List<VisitDetail>> savedDetails,
                                                        Date now, TimeZone zone) {
+        return suppliedAppointment(draft, savedDetails, now, zone,
+                () -> !initiationRestrictions(draft, savedDetails, now, zone).isEmpty());
+    }
+
+    private PrEPSuppliedAppointment suppliedAppointment(Visit draft, Map<String, List<VisitDetail>> savedDetails,
+                                                       Date now, TimeZone zone, BooleanSupplier injectableOnly) {
         if (historyEdit || !isActiveOrdinaryDraft(draft, now, zone) || !isExactDraft(draft, now, zone)) {
             return null;
         }
@@ -586,7 +595,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         PrEPSuppliedAppointment exact = PrEPSuppliedAppointment.evaluateSavedDraft(draft, savedDetails,
                 memberObject.getBaseEntityId(), visitId, expectedSubmissionId, day,
                 PrEPLenStockOut.evidence(draft, saved, savedDetails,
-                        PrEPLenStockOut.claimsNoSupply(saved) && !savedRestrictions(draft, savedDetails, now, zone).isEmpty(),
+                        PrEPLenStockOut.claimsNoSupply(saved) && injectableOnly.getAsBoolean(),
                         day));
         return exact == null ? null : exact.requireElapsedAdmission(draft);
     }
@@ -655,7 +664,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (action != actionList.get(context.getString(R.string.prep_screening)) || !isScreeningDayCurrent(zone)) {
                     throw new IllegalStateException("PrEP Screening card changed");
                 }
-                Date now = new Date();
+                Date now = new Date(DateTimeUtils.currentTimeMillis());
                 Visit selected = resolveScreeningSelection(clientId, selectedVisitId, selectedSubmissionId, now, zone);
                 if (isScreeningDayCurrent(zone)) {
                     launch = historyEdit ? historicalScreeningCopy(prepared, selected, now)
@@ -689,7 +698,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
         try {
             // Recheck storage at delivery. A save elsewhere can supersede a queued foreground result.
-            resolveScreeningSelection(clientId, selectedVisitId, selectedSubmissionId, new Date(), zone);
+            resolveScreeningSelection(clientId, selectedVisitId, selectedSubmissionId, new Date(DateTimeUtils.currentTimeMillis()), zone);
             return isScreeningDayCurrent(zone);
         } catch (RuntimeException e) {
             return false;
@@ -697,7 +706,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     private boolean isScreeningDayCurrent(TimeZone zone) {
-        return zone.equals(TimeZone.getDefault()) && openedDay.equals(deviceDay(new Date(), zone));
+        return zone.equals(TimeZone.getDefault()) && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone));
     }
 
     private Visit resolveScreeningSelection(String clientId, String selectedVisitId, String selectedSubmissionId,
@@ -771,8 +780,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             if (selected != null) {
                 PrEPInitiationRestrictionNotice.appendAcceptedScreening(launch,
-                        initiationRestrictions(selected, screeningDetails, now, zone,
-                                savedRestrictions(selected, screeningDetails, now, zone)), context);
+                        initiationRestrictions(selected, screeningDetails, now, zone), context);
             }
             return launch;
         } catch (JSONException | RuntimeException e) {
@@ -817,11 +825,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         if (!isExactDraft(selected, now, zone)) {
                             throw new IllegalStateException("PrEP Initiation draft changed while reading Screening");
                         }
-                        Set<PrEPScreeningInjectableRestriction.Reason> restrictions =
-                                PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), selected, savedDetails,
-                                        memberObject.getBaseEntityId(), visitId, expectedSubmissionId, clinicDay);
-                        PrEPInitiationRestrictionNotice.apply(copy,
-                                initiationRestrictions(selected, savedDetails, now, zone, restrictions), context);
+                        Set<PrEPScreeningInjectableRestriction.Reason> restrictions = initiationRestrictions(
+                                selected, savedDetails, now, zone);
+                        PrEPInitiationRestrictionNotice.apply(copy, restrictions, context);
                         PrEPLenStockOut.prepare(copy, !restrictions.isEmpty());
                         if (PrEPInitiationDate.isInitiated(exactDraft)) {
                             initiatedDay = PrEPInitiationDate.verifiedDay(selected, exactDraft,
@@ -878,7 +884,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     public void prepareOtherServicesLaunch(JSONObject prepared, Consumer<JSONObject> onReady) {
         appExecutors.diskIO().execute(() -> {
-            Date now = new Date();
+            Date now = new Date(DateTimeUtils.currentTimeMillis());
             TimeZone zone = TimeZone.getDefault();
             JSONObject launch = historyEdit ? historicalOtherServicesCopy(prepared, now, zone)
                     : otherServicesLaunchCopy(prepared, now, zone);
@@ -1064,7 +1070,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         boolean legacyDispensing = historyEdit && PrEPDispensing.needsHistoryCapture(event);
         boolean condomRule = previous == null || PrEPVisitsUtil.usesCondomCompletion(previous);
         Map<String, List<VisitDetail>> retained = previous == null ? Collections.emptyMap() : loadDetails(previous);
-        PrEPSuppliedAppointment savedSupply = suppliedAppointment(previous, retained, now, zone);
+        boolean submitting = !historyEdit && action == PrEPVisitWrite.SUBMIT;
+        boolean submitInjectableOnly = submitting && !initiationRestrictions(previous, retained, now, zone).isEmpty();
+        PrEPSuppliedAppointment savedSupply = submitting
+                ? suppliedAppointment(previous, retained, now, zone, () -> submitInjectableOnly)
+                : suppliedAppointment(previous, retained, now, zone);
         LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
         boolean movedAppointment = false;
         boolean requiresIneligibleAppointment = (action == PrEPVisitWrite.SUBMIT
@@ -1147,7 +1157,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (!historyEdit) {
                     noSupply = PrEPLenStockOut.prepareSave(savedCard,
                             PrEPLenStockOut.claimsNoSupply(savedCard)
-                                    && !savedRestrictions(previous, retained, now, zone).isEmpty(),
+                                    && !initiationRestrictions(previous, retained, now, zone).isEmpty(),
                             cardFields);
                     if (noSupply && PrEPLenStockOut.isRecorded(event)) {
                         // Reopening an unchanged stock-out keeps its provider-selected Other Services date.
@@ -1262,17 +1272,16 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         if (previous == null) {
             PrEPVisitsUtil.markCondomCompletionRule(event);
         }
-        if (action == PrEPVisitWrite.SUBMIT) {
-            if (!historyEdit) {
-                PrEPCreatinineInitiation.validateSubmit(event, visitRepository(), previous, now.getTime());
-                PrEPCreatinineLoss.validateSubmitted(visitRepository().getReadableDatabase(), event, clinicDay);
-                if (PrEPLenStockOut.claimsNoSupply(event) && savedSupply != null && !savedSupply.hasSavedDate()) {
-                    throw new SuppliedAppointmentRequired(savedSupply);
-                }
-                PrEPLenStockOut.requireVerified(event, !PrEPLenStockOut.claimsNoSupply(event)
-                        || !savedRestrictions(previous, retained, now, zone).isEmpty(), clinicDay, retained);
+        if (submitting) {
+            if (submitInjectableOnly && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)) {
+                throw new InjectableOnly();
             }
-            validateOralInitiation(event, previous, retained, now, zone);
+            PrEPCreatinineInitiation.validateSubmit(event, visitRepository(), previous, now.getTime());
+            PrEPCreatinineLoss.validateSubmitted(visitRepository().getReadableDatabase(), event, clinicDay);
+            if (PrEPLenStockOut.claimsNoSupply(event) && savedSupply != null && !savedSupply.hasSavedDate()) {
+                throw new SuppliedAppointmentRequired(savedSupply);
+            }
+            PrEPLenStockOut.requireVerified(event, submitInjectableOnly, clinicDay, retained);
         }
         if (!historyEdit && action == PrEPVisitWrite.SUBMIT && savedSupply != null && !savedSupply.hasSavedDate()) {
             throw new SuppliedAppointmentRequired(savedSupply);
@@ -1327,14 +1336,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         replacement.setPreProcessedJson(new JSONObject(replacement.getPreProcessedJson())
                 .put("eventDate", eventDate).toString());
         boolean otherServicesSave = cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES);
-        boolean submitting = action == PrEPVisitWrite.SUBMIT;
         if (!historyEdit && (movedAppointment || savedSupply != null && (otherServicesSave || submitting)
                 || submitting && PrEPLenStockOut.claimsNoSupply(event))) {
             Map<String, List<VisitDetail>> exactDetails = replacement.getVisitDetails();
             // The only ordinary writes here are Other Services Save and Submit. Screening proof
             // still belongs to the exact persisted draft until the replacement is committed.
-            boolean accepted = PrEPLenStockOut.claimsNoSupply(event)
-                    && savedScreening == null && !savedRestrictions(previous, retained, now, zone).isEmpty();
+            boolean accepted = PrEPLenStockOut.claimsNoSupply(event) && savedScreening == null
+                    && (submitting ? submitInjectableOnly : !initiationRestrictions(previous, retained, now, zone).isEmpty());
             PrEPSuppliedAppointment exact = PrEPSuppliedAppointment.evaluateSavedDraft(replacement, exactDetails,
                     memberObject.getBaseEntityId(), id, replacement.getFormSubmissionId(), clinicDay,
                     PrEPLenStockOut.evidence(replacement, event, exactDetails, accepted, clinicDay));
@@ -1348,6 +1356,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if ((submitting || otherServicesSave) && !exact.hasSavedDate()) {
                 throw new SuppliedAppointmentRequired(exact);
             }
+        }
+        if (submitting && (PrEPLenStockOut.claimsNoSupply(event) || PrEPDispensing.isDispensing(event))) {
+            PrEPMedicineAdmission.record(replacement, event, clinicDay, submitInjectableOnly);
+        } else if (historyEdit) {
+            PrEPMedicineAdmission.clearInheritedDecision(replacement);
         }
         return replacement;
     }
