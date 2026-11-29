@@ -53,7 +53,7 @@ public final class PrEPCreatinineFollowUp {
                 .put("text", "{{prep_crcl_follow_up_note}}");
         String text = new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context))
                 .getString("text");
-        var format = DateTimeFormat.forPattern("dd-MM-yyyy");
+        org.joda.time.format.DateTimeFormatter format = DateTimeFormat.forPattern("dd-MM-yyyy");
         note.put("text", text.replace("{date}", format.print(LocalDate.parse(linked.collectionDay)))
                 .replace("{value}", linked.clearance)
                 .replace("{due}", format.print(timing.getRoutineDueDate())));
@@ -130,7 +130,7 @@ public final class PrEPCreatinineFollowUp {
                 + " AND s.saved_at > 0 AND s.saved_at < CAST(? AS INTEGER) ORDER BY s.saved_at DESC";
         try (Cursor candidates = db.rawQuery(sql, new String[]{client, PrEP_FOLLOWUP_VISIT, selected, Long.toString(now)})) {
             while (candidates.moveToNext()) {
-                var visit = repository.getPrEPVisit(client, candidates.getString(0), candidates.getString(1));
+                org.smartregister.chw.kvp.domain.Visit visit = repository.getPrEPVisit(client, candidates.getString(0), candidates.getString(1));
                 if (visit == null) {
                     continue;
                 }

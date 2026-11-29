@@ -231,7 +231,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         if (!hasScreeningFlag(api, "prep_crcl_ordinary")) {
             return null;
         }
-        var fields = api.getStep(STEP1).optJSONArray(FIELDS);
+        org.json.JSONArray fields = api.getStep(STEP1).optJSONArray(FIELDS);
         JSONObject tested = JsonFormUtils.getFieldJSONObject(fields, "tested_crcl");
         if (tested != null && "no".equals(Utils.getValueAfterTranslation(tested))) {
             return JsonFormUtils.getFieldJSONObject(fields, "crcl_test_date");
