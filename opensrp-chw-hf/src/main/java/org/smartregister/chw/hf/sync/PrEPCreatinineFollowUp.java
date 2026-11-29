@@ -67,10 +67,11 @@ public final class PrEPCreatinineFollowUp {
     private static void prepareNoResult(JSONObject global, SQLiteDatabase db, String client, String currentVisit,
                                         long now, LocalDate clinicDay) throws JSONException {
         String previousResult = HfKvpDao.getCrclResults(client);
-        if ("less_than_60".equalsIgnoreCase(previousResult) || "greater_than_60".equalsIgnoreCase(previousResult)
+        if ("less_than_60".equalsIgnoreCase(previousResult)
                 || PrEPCreatinineSpecimens.results(db, client).stream().anyMatch(result ->
                     result.resultSource != null && result.resultSource.recordedAt <= now
-                        && (result.collectionDay != null || "below_60".equals(result.resultSource.outcome)))) {
+                        && ("below_60".equals(result.resultSource.outcome)
+                            || (result.collectionDay != null && result.collectionProof != null)))) {
             return;
         }
         LocalDate initiation = PrEPSubmittedInitiation.earlierDay(db, client, currentVisit, now);

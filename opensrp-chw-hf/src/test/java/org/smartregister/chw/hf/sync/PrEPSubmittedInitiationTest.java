@@ -14,12 +14,17 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationDate;
+import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.dao.AbstractDao;
+import org.smartregister.repository.Repository;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,6 +32,8 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assume.assumeTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
 @RunWith(RobolectricTestRunner.class)
@@ -81,6 +88,35 @@ public class PrEPSubmittedInitiationTest {
         followup.put("eventDate", "2026-12-02T09:00:00Z");
         insertVisit("intervening-screening", "non-initiation", followup, 1);
         assertEquals(DAY, read());
+    }
+
+    @Test
+    public void registerOnlyNormalDoesNotSuppressTheExactSubmittedStart() throws Exception {
+        seed();
+        db.execSQL("CREATE TABLE ec_prep_register(base_entity_id TEXT PRIMARY KEY, crcl_results TEXT)");
+        db.execSQL("INSERT INTO ec_prep_register VALUES (?, 'greater_than_60')", new Object[]{CLIENT});
+
+        Repository previous = ReflectionHelpers.getStaticField(AbstractDao.class, "repository");
+        Repository register = mock(Repository.class);
+        when(register.getReadableDatabase()).thenReturn(db);
+        ReflectionHelpers.setStaticField(AbstractDao.class, "repository", register);
+        try {
+            VisitRepository visits = new VisitRepository() {
+                @Override public SQLiteDatabase getReadableDatabase() {
+                    return db;
+                }
+            };
+            JSONObject globals = new JSONObject();
+            long before = changes();
+            PrEPCreatinineFollowUp.prepare(new JSONObject().put("global", globals), visits, CLIENT,
+                    "later-screening", NOW, RuntimeEnvironment.getApplication());
+            assertEquals("overdue", globals.getString("prep_crcl_no_result_stage"));
+            assertEquals("27-02-2027", globals.getString("prep_crcl_no_result_due_day"));
+            assertEquals("greater_than_60", HfKvpDao.getCrclResults(CLIENT));
+            assertEquals(before, changes());
+        } finally {
+            ReflectionHelpers.setStaticField(AbstractDao.class, "repository", previous);
+        }
     }
 
     @Test
