@@ -340,6 +340,81 @@ public class PrEPSuppliedAppointmentTest {
         return form.getJSONObject("step1").getJSONArray("fields").getJSONObject(0);
     }
 
+    @Test
+    public void admitExactLateNewDraftAndReopenItsOwnFutureDate() throws Exception {
+        LocalDate entered = new LocalDate(2026, 12, 15);
+        Fixture original = new Fixture("len", null, null, null);
+        Fixture admitted = new Fixture("len", "10-11-2026", "30", null);
+        admitted.visit.setCreatedAt(java.util.Date.from(Instant.parse("2026-12-15T09:00:00Z")));
+        PrEPSuppliedAppointment exact = admitted.evaluate(entered, null);
+        assertEquals(PrEPSuppliedAppointment.Decision.UNADMITTED_ELAPSED_WINDOW,
+                exact.requireElapsedAdmission(admitted.visit).getDecision());
+        exact.recordElapsedAdmission(admitted.visit, original.visit, original.details);
+        exact = admitted.evaluate(entered, null).requireElapsedAdmission(admitted.visit);
+        assertEquals(ELAPSED_WINDOW, exact.getDecision());
+        assertNull(exact.getCorrectionKey());
+        assertFalse(exact.hasSavedDate());
+        assertFalse(exact.allows("15-12-2026"));
+        assertTrue(exact.allows("16-12-2026"));
+
+        Fixture selected = new Fixture("len", "10-11-2026", "30", "16-12-2026");
+        selected.visit.setCreatedAt(admitted.visit.getCreatedAt());
+        String admission = new JSONObject(admitted.visit.getJson()).getJSONObject("details")
+                .getString(PrEPSuppliedAppointment.ELAPSED_ADMISSION);
+        selected.event.addDetails(PrEPSuppliedAppointment.ELAPSED_ADMISSION, admission);
+        selected.persist();
+        selected.visit.setVisitDetails(selected.details);
+        assertTrue(selected.evaluate(entered, null).requireElapsedAdmission(selected.visit).hasSavedDate());
+        selected.visit.setDate(selected.visit.getCreatedAt());
+        PrEPSuppliedAppointment.verifyElapsedProcessing(selected.visit, selected.details, selected.event);
+        Fixture wrongQueued = new Fixture("len", "10-11-2026", "30", "17-12-2026");
+        wrongQueued.event.addDetails(PrEPSuppliedAppointment.ELAPSED_ADMISSION, admission);
+        org.junit.Assert.assertThrows(IllegalStateException.class, () ->
+                PrEPSuppliedAppointment.verifyElapsedProcessing(selected.visit, selected.details, wrongQueued.event));
+        selected.visit.setProcessed(true);
+        PrEPSuppliedAppointment history = PrEPSuppliedAppointment.readElapsedHistory(selected.visit);
+        assertNotNull(history);
+        assertEquals("16-12-2026", history.getVerifiedSavedAppointment());
+        assertEquals(new LocalDate(2026, 12, 7), history.getOriginalWindowStart());
+        assertEquals(new LocalDate(2026, 12, 13), history.getOriginalWindowEnd());
+
+        selected.details.remove("prep_days_supplied");
+        assertNull(PrEPSuppliedAppointment.readElapsedHistory(selected.visit));
+    }
+
+    @Test
+    public void preexistingAppointmentAndOldDraftCannotAcquireElapsedAdmission() throws Exception {
+        LocalDate entered = new LocalDate(2026, 12, 15);
+        Fixture alreadyAppointed = new Fixture("tdf_ftc", "10-11-2026", "30", "13-12-2026");
+        alreadyAppointed.visit.setCreatedAt(java.util.Date.from(Instant.parse("2026-12-15T10:00:00Z")));
+        PrEPSuppliedAppointment late = alreadyAppointed.evaluate(entered, null);
+        late.recordElapsedAdmission(alreadyAppointed.visit, alreadyAppointed.visit, alreadyAppointed.details);
+        late = alreadyAppointed.evaluate(entered, null).requireElapsedAdmission(alreadyAppointed.visit);
+        assertEquals(PrEPSuppliedAppointment.Decision.UNADMITTED_ELAPSED_WINDOW, late.getDecision());
+        assertEquals("13-12-2026", late.getVerifiedSavedAppointment());
+        assertFalse(late.allows("16-12-2026"));
+
+        Fixture oldDraft = new Fixture("tdf_ftc", "10-11-2026", "30", null);
+        oldDraft.visit.setCreatedAt(java.util.Date.from(Instant.parse("2026-12-12T10:00:00Z")));
+        oldDraft.evaluate(entered, null).recordElapsedAdmission(oldDraft.visit, null, Collections.emptyMap());
+        assertEquals(PrEPSuppliedAppointment.Decision.UNADMITTED_ELAPSED_WINDOW,
+                oldDraft.evaluate(entered, null).requireElapsedAdmission(oldDraft.visit).getDecision());
+    }
+
+    @Test
+    public void admissionCannotMoveToAnotherVisitOrDispensingPair() {
+        LocalDate entered = new LocalDate(2026, 12, 15);
+        Fixture changed = new Fixture("len", "10-11-2026", "29", "16-12-2026");
+        changed.visit.setCreatedAt(java.util.Date.from(Instant.parse("2026-12-15T09:00:00Z")));
+        for (String marker : List.of("visit|2026-12-15|2026-11-10|30",
+                "foreign|2026-12-15|2026-11-10|29", "visit|2026-12-14|2026-11-10|29")) {
+            changed.event.addDetails(PrEPSuppliedAppointment.ELAPSED_ADMISSION, marker);
+            changed.persist();
+            assertEquals(PrEPSuppliedAppointment.Decision.UNADMITTED_ELAPSED_WINDOW,
+                    changed.evaluate(entered, null).requireElapsedAdmission(changed.visit).getDecision());
+        }
+    }
+
     static final class Fixture {
         final Visit visit = new Visit();
         final Event event = new Event();

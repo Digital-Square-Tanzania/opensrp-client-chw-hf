@@ -2051,4 +2051,6 @@
     <string name="cancel">Cancel</string>
     <string name="na">N/A</string>
 
+    <string name="prep_original_appointment_window">Original appointment window</string>
+    <string name="prep_original_appointment_window_dates">%1$s to %2$s</string>
 </resources>

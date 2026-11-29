@@ -485,11 +485,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
         LocalDate day = PrEPScreeningHivHistory.clinicDay(now.getTime());
         Event saved = MarpPepVisitInteractor.readEvent(draft);
-        return PrEPSuppliedAppointment.evaluateSavedDraft(draft, savedDetails,
+        PrEPSuppliedAppointment exact = PrEPSuppliedAppointment.evaluateSavedDraft(draft, savedDetails,
                 memberObject.getBaseEntityId(), visitId, expectedSubmissionId, day,
                 PrEPLenStockOut.evidence(draft, saved, savedDetails,
                         PrEPLenStockOut.claimsNoSupply(saved) && !savedRestrictions(draft, savedDetails, now, zone).isEmpty(),
                         day));
+        return exact == null ? null : exact.requireElapsedAdmission(draft);
     }
 
     private boolean isIneligibleWithoutSupply(Visit visit, Map<String, List<VisitDetail>> retained,
@@ -1009,8 +1010,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     }
                     if (movedAppointment) {
                         savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
-                        if (savedSupply != null && savedSupply.getDecision() == PrEPSuppliedAppointment.Decision.SUPPLIED) {
-                            // Keep the chosen Other Services date until the recomputed range is applied.
+                        if (recordedAppointment(event) != null || retained.containsKey(APPOINTMENT)) {
+                            // A new dispensing answer cannot erase an already recorded follow-up.
                             cardFields.remove(APPOINTMENT);
                         } else {
                             cardFields.add(APPOINTMENT);
@@ -1056,6 +1057,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
             }
             if (Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName)) {
+                if (!historyEdit && savedSupply != null && !clinicDay.equals(suppliedAppointmentDay(card.preparedForm))) {
+                    throw new SuppliedAppointmentRequired(savedSupply);
+                }
                 if (!historyEdit && PrEPLenStockOut.isRecorded(event)) {
                     PrEPLenStockOut.prepareOtherServicesSave(savedCard, event, new JSONObject(card.preparedForm),
                             cardFields, savedSupply, clinicDay);
@@ -1147,7 +1151,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         replacement.setJson(new JSONObject(replacement.getJson()).put("eventDate", eventDate).toString());
         replacement.setPreProcessedJson(new JSONObject(replacement.getPreProcessedJson())
                 .put("eventDate", eventDate).toString());
-        if (movedAppointment || !historyEdit && action == PrEPVisitWrite.SUBMIT && PrEPLenStockOut.claimsNoSupply(event)) {
+        boolean otherServicesSave = cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES);
+        boolean submitting = action == PrEPVisitWrite.SUBMIT;
+        if (!historyEdit && (movedAppointment || savedSupply != null && (otherServicesSave || submitting)
+                || submitting && PrEPLenStockOut.claimsNoSupply(event))) {
             Map<String, List<VisitDetail>> exactDetails = replacement.getVisitDetails();
             boolean accepted = PrEPLenStockOut.claimsNoSupply(event)
                     && !PrEPScreeningInjectableRestriction.verifiedReasons(replacement, exactDetails,
@@ -1158,7 +1165,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (exact == null || movedAppointment && exact.getDecision() == PrEPSuppliedAppointment.Decision.CORRECT_SUPPLY) {
                 throw new DispensingDetailsRequired();
             }
-            if (action == PrEPVisitWrite.SUBMIT && !exact.hasSavedDate()) {
+            if (movedAppointment) {
+                exact.recordElapsedAdmission(replacement, previous, retained);
+            }
+            exact = exact.requireElapsedAdmission(replacement);
+            boolean dateRequiredAtSave = otherServicesSave && !PrEPLenStockOut.isRecorded(event);
+            if ((submitting || dateRequiredAtSave) && !exact.hasSavedDate()) {
                 throw new SuppliedAppointmentRequired(exact);
             }
         }
@@ -1312,10 +1324,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
 
         private SuppliedAppointmentRequired(PrEPSuppliedAppointment appointment) {
-            var decision = appointment == null ? null : appointment.getDecision();
+            PrEPSuppliedAppointment.Decision decision = appointment == null ? null : appointment.getDecision();
             if (decision == PrEPSuppliedAppointment.Decision.CORRECT_SUPPLY) {
                 outcome = SaveOutcome.SUPPLY_CORRECTION_REQUIRED;
-            } else if (decision == PrEPSuppliedAppointment.Decision.ELAPSED_WINDOW) {
+            } else if (decision == PrEPSuppliedAppointment.Decision.WINDOW_ENDS_TODAY
+                    || decision == PrEPSuppliedAppointment.Decision.UNADMITTED_ELAPSED_WINDOW) {
                 outcome = SaveOutcome.SUPPLY_WINDOW_ELAPSED;
             } else if (decision == PrEPSuppliedAppointment.Decision.INCOMPLETE_STOCK_OUT) {
                 outcome = SaveOutcome.STOCK_OUT_REFERRAL_REQUIRED;

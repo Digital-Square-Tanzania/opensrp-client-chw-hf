@@ -36,6 +36,7 @@ public final class PrEPSuppliedAppointment {
     public static final String GUIDANCE_FIELD = "prep_appointment_guidance";
     public static final String CLINIC_DAY = "prep_supplied_appointment_day";
     private static final String GUIDANCE_TEMPLATE = "prep_supplied_appointment_guidance";
+    public static final String ELAPSED_ADMISSION = "prep_elapsed_appointment_admission_v1";
     private static final String ELAPSED_GUIDANCE = "prep_elapsed_appointment_guidance";
     private static final String RANGE_ERROR = "prep_supplied_appointment_range_error";
     private static final String FUTURE_ERROR = "next_visit_date_future";
@@ -54,7 +55,8 @@ public final class PrEPSuppliedAppointment {
         ELAPSED_WINDOW(null),
         CORRECT_SUPPLY("prep_appointment_correct_supply"),
         INCOMPLETE_STOCK_OUT("prep_appointment_correct_stock_out"),
-        WINDOW_ENDS_TODAY("prep_appointment_elapsed_window");
+        WINDOW_ENDS_TODAY("prep_appointment_elapsed_window"),
+        UNADMITTED_ELAPSED_WINDOW("prep_appointment_elapsed_window");
 
         private final String guidanceKey;
 
@@ -199,6 +201,135 @@ public final class PrEPSuppliedAppointment {
             return new PrEPSuppliedAppointment(outcome, clinicDay, actualDay, window, days, savedDate);
         } catch (RuntimeException e) {
             return blocked(explicitNoSupply ? Decision.INCOMPLETE_STOCK_OUT : Decision.CORRECT_SUPPLY, clinicDay);
+        }
+    }
+
+    /** Apply the ordinary writer's admission proof; older visits retain their recorded appointment. */
+    public PrEPSuppliedAppointment requireElapsedAdmission(Visit visit) {
+        if (decision != Decision.ELAPSED_WINDOW || hasElapsedAdmission(visit)) {
+            return this;
+        }
+        return new PrEPSuppliedAppointment(Decision.UNADMITTED_ELAPSED_WINDOW,
+                clinicDay, actualDay, window, days, savedDate);
+    }
+
+    /** Only Initiation Save may admit an exact new draft that has never recorded an appointment. */
+    public void recordElapsedAdmission(Visit replacement, Visit previous,
+                                       Map<String, List<VisitDetail>> previousDetails) throws JSONException {
+        JSONObject canonical = new JSONObject(replacement.getJson());
+        JSONObject pending = new JSONObject(replacement.getPreProcessedJson());
+        JSONObject canonicalDetails = canonical.optJSONObject("details");
+        JSONObject pendingDetails = pending.optJSONObject("details");
+        if (decision == Decision.ELAPSED_WINDOW && hasElapsedAdmission(replacement)) {
+            return;
+        }
+        if (canonicalDetails != null) {
+            canonicalDetails.remove(ELAPSED_ADMISSION);
+        }
+        if (pendingDetails != null) {
+            pendingDetails.remove(ELAPSED_ADMISSION);
+        }
+        if (decision == Decision.ELAPSED_WINDOW && createdOnClinicDay(replacement, clinicDay)
+                && (previous == null || replacement.getVisitId().equals(previous.getVisitId())
+                    && replacement.getBaseEntityId().equals(previous.getBaseEntityId())
+                    && previousHadNoAppointment(previous, previousDetails))) {
+            if (canonicalDetails == null) {
+                canonicalDetails = new JSONObject();
+                canonical.put("details", canonicalDetails);
+            }
+            if (pendingDetails == null) {
+                pendingDetails = new JSONObject();
+                pending.put("details", pendingDetails);
+            }
+            String admission = elapsedAdmission(replacement);
+            canonicalDetails.put(ELAPSED_ADMISSION, admission);
+            pendingDetails.put(ELAPSED_ADMISSION, admission);
+        }
+        replacement.setJson(canonical.toString());
+        replacement.setPreProcessedJson(pending.toString());
+    }
+
+    private static boolean previousHadNoAppointment(Visit previous, Map<String, List<VisitDetail>> details) {
+        try {
+            JsonObject canonical = GSON.fromJson(previous.getJson(), JsonObject.class);
+            JsonObject pending = GSON.fromJson(previous.getPreProcessedJson(), JsonObject.class);
+            Event event = GSON.fromJson(canonical, Event.class);
+            return matchesSnapshot(event, canonical, pending, previous.getBaseEntityId(), previous.getFormSubmissionId())
+                    && !details.containsKey(DATE_FIELD) && !hasObservation(event, DATE_FIELD);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean hasElapsedAdmission(Visit visit) {
+        if (!createdOnClinicDay(visit, clinicDay)) {
+            return false;
+        }
+        Event event = GSON.fromJson(visit.getJson(), Event.class);
+        return event.getDetails() != null && elapsedAdmission(visit).equals(event.getDetails().get(ELAPSED_ADMISSION));
+    }
+
+    private String elapsedAdmission(Visit visit) {
+        return visit.getVisitId() + "|" + clinicDay + "|" + actualDay + "|" + days;
+    }
+
+    private static boolean createdOnClinicDay(Visit visit, LocalDate day) {
+        return visit != null && visit.getCreatedAt() != null
+                && day.equals(PrEPScreeningHivHistory.clinicDay(visit.getCreatedAt().getTime()));
+    }
+
+    /** The processing receipt must queue the same admitted appointment as the submitted visit. */
+    public static void verifyElapsedProcessing(Visit submitted, Map<String, List<VisitDetail>> details, Event primary) {
+        LocalDate entryDay = PrEPScreeningHivHistory.clinicDay(submitted.getDate().getTime());
+        PrEPSuppliedAppointment saved = evaluateSavedDraft(submitted, details, submitted.getBaseEntityId(),
+                submitted.getVisitId(), submitted.getFormSubmissionId(), entryDay, null);
+        if (saved == null || saved.decision != Decision.ELAPSED_WINDOW || !saved.hasElapsedAdmission(submitted)
+                || !saved.hasSavedDate() || primary.getDetails() == null
+                || !saved.elapsedAdmission(submitted).equals(primary.getDetails().get(ELAPSED_ADMISSION))
+                || !submitted.getBaseEntityId().equals(primary.getBaseEntityId())
+                || !submitted.getFormSubmissionId().equals(primary.getFormSubmissionId())
+                || !PrEP_FOLLOWUP_VISIT.equals(primary.getEventType())
+                || !saved.actualDay.equals(actualDay(primary))
+                || !saved.days.equals(value(codedAnswer(primary, DAYS)))
+                || !saved.savedDate.equals(value(codedAnswer(primary, DATE_FIELD)))) {
+            throw new IllegalStateException("The submitted late PrEP appointment or its evidence changed");
+        }
+    }
+
+    public static boolean hasElapsedAdmissionMarker(Event event) {
+        return event != null && event.getDetails() != null && event.getDetails().containsKey(ELAPSED_ADMISSION);
+    }
+
+    /** Rebuild the recorded range from the selected row as it was entered, without today's clock. */
+    public static PrEPSuppliedAppointment readElapsedHistory(Visit visit) {
+        if (visit == null || visit.getCreatedAt() == null || visit.getVisitDetails() == null
+                || !PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())) {
+            return null;
+        }
+        try {
+            Event event = GSON.fromJson(visit.getJson(), Event.class);
+            if (event == null || StringUtils.isAnyBlank(visit.getBaseEntityId(), visit.getVisitId(),
+                    visit.getFormSubmissionId()) || !visit.getBaseEntityId().equals(event.getBaseEntityId())
+                    || !visit.getFormSubmissionId().equals(event.getFormSubmissionId())
+                    || !PrEP_FOLLOWUP_VISIT.equals(event.getEventType())
+                    || !matchesDetail(visit, visit.getVisitDetails(), codedAnswer(event, STATUS), STATUS)
+                    || !matchesSupplyDetails(visit, visit.getVisitDetails(), event)) {
+                return null;
+            }
+            LocalDate entered = PrEPScreeningHivHistory.clinicDay(visit.getCreatedAt().getTime());
+            LocalDate dispensed = actualDay(event);
+            String duration = value(codedAnswer(event, DAYS));
+            PrEPAppointmentWindow range = supplyWindow(event, dispensed, entered, duration);
+            Obs appointment = codedAnswer(event, DATE_FIELD);
+            if (range == null || !range.getLatestDate().isBefore(entered)
+                    || !matchesDetail(visit, visit.getVisitDetails(), appointment, DATE_FIELD)) {
+                return null;
+            }
+            PrEPSuppliedAppointment recorded = new PrEPSuppliedAppointment(
+                    Decision.ELAPSED_WINDOW, entered, dispensed, range, duration, value(appointment));
+            return recorded.hasElapsedAdmission(visit) ? recorded : null;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 

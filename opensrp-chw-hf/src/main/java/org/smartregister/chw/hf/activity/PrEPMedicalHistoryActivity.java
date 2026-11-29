@@ -26,6 +26,7 @@ import org.smartregister.chw.core.activity.CoreAncMedicalHistoryActivity;
 import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -406,6 +407,24 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     renderPreferredType(visits.get(x), context, visitDetailsLayout);
                     renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
+                    Visit displayed = visits.get(x);
+                    if (isClientPrEPVisit(displayed) && displayed.getJson() != null
+                            && displayed.getJson().contains(PrEPSuppliedAppointment.ELAPSED_ADMISSION)) {
+                        org.smartregister.chw.kvp.domain.Visit exact = org.smartregister.chw.kvp.KvpLibrary.getInstance()
+                                .visitRepository().getPrEPVisit(memberId, displayed.getVisitId(), displayed.getFormSubmissionId());
+                        if (exact != null) {
+                            exact.setVisitDetails(org.smartregister.chw.kvp.util.VisitUtils.getVisitGroups(
+                                    org.smartregister.chw.kvp.KvpLibrary.getInstance().visitDetailsRepository()
+                                            .getPrEPVisitDetails(exact.getVisitId())));
+                        }
+                        PrEPSuppliedAppointment elapsed = PrEPSuppliedAppointment.readElapsedHistory(exact);
+                        if (elapsed != null) {
+                            addLiteralRow(context, visitDetailsLayout, R.string.prep_original_appointment_window,
+                                    context.getString(R.string.prep_original_appointment_window_dates,
+                                            PrEPSuppliedAppointment.format(elapsed.getOriginalWindowStart()),
+                                            PrEPSuppliedAppointment.format(elapsed.getOriginalWindowEnd())));
+                        }
+                    }
 
                     for (LinkedHashMap.Entry<String, String> entry : vals.entrySet()) {
                         TextView visitDetailTv = new TextView(context);

@@ -3,6 +3,8 @@ package org.smartregister.chw.hf.sync;
 import android.content.ContentValues;
 import android.database.Cursor;
 
+import org.joda.time.LocalDate;
+
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.smartregister.chw.kvp.domain.Visit;
@@ -10,6 +12,7 @@ import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPLenStockOut;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
 import org.smartregister.chw.kvp.util.Constants;
@@ -17,6 +20,8 @@ import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import org.smartregister.chw.kvp.domain.VisitDetail;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
@@ -32,19 +37,28 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     public void record(SQLiteDatabase db, Visit visit, List<org.smartregister.clientandeventmodel.Event> events) {
         // Called within the transaction that persists the queued events and consumes the stage.
         org.smartregister.clientandeventmodel.Event primary = events.get(0);
-        if (PrEPLenStockOut.claimsNoSupply(primary)) {
-            var day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
-            var details = KvpLibrary.getInstance().visitDetailsRepository().getPrEPVisitDetails(visit.getVisitId())
+        boolean stockOut = PrEPLenStockOut.claimsNoSupply(primary);
+        boolean elapsed = PrEPSuppliedAppointment.hasElapsedAdmissionMarker(primary)
+                || PrEPSuppliedAppointment.hasElapsedAdmissionMarker(
+                        new com.google.gson.Gson().fromJson(visit.getJson(), org.smartregister.clientandeventmodel.Event.class));
+        if (stockOut || elapsed) {
+            Map<String, List<VisitDetail>> details = KvpLibrary.getInstance().visitDetailsRepository().getPrEPVisitDetails(visit.getVisitId())
                     .stream().collect(java.util.stream.Collectors.groupingBy(
                             org.smartregister.chw.kvp.domain.VisitDetail::getVisitKey));
-            boolean accepted = !PrEPScreeningInjectableRestriction.verifiedReasons(visit,
-                    details, visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day).isEmpty();
-            PrEPLenStockOut.requireVerified(primary, accepted, day, details);
-            var appointment = org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.evaluateSavedDraft(
-                    visit, details, visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day,
-                    PrEPLenStockOut.evidence(visit, primary, details, accepted, day));
-            if (appointment == null || !appointment.hasSavedDate()) {
-                throw new IllegalStateException("The submitted stock-out referral or appointment changed");
+            if (elapsed) {
+                PrEPSuppliedAppointment.verifyElapsedProcessing(visit, details, primary);
+            }
+            if (stockOut) {
+                LocalDate day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
+                boolean accepted = !PrEPScreeningInjectableRestriction.verifiedReasons(visit,
+                        details, visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day).isEmpty();
+                PrEPLenStockOut.requireVerified(primary, accepted, day, details);
+                PrEPSuppliedAppointment appointment = PrEPSuppliedAppointment.evaluateSavedDraft(visit, details,
+                        visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day,
+                        PrEPLenStockOut.evidence(visit, primary, details, accepted, day));
+                if (appointment == null || !appointment.hasSavedDate()) {
+                    throw new IllegalStateException("The submitted stock-out referral or appointment changed");
+                }
             }
         }
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE + " (item_id TEXT PRIMARY KEY NOT NULL,"
