@@ -66,7 +66,7 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
     @Override
     protected void getDetailsOnEdit(BaseKvpVisitContract.View view, MemberObject member) {
         String memberId = member.getBaseEntityId();
-        openedVisit = view.getEditMode() ? visitRepository().getLatestVisit(memberId, getEncounterType()) : null;
+        openedVisit = view.getEditMode() ? selectEditedVisit(memberId) : null;
         visitDate = openedVisit == null ? new Date() : openedVisit.getDate();
         if (openedVisit != null) {
             details = visitDetails(openedVisit);
@@ -76,6 +76,14 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
             peerVisit = onlyVisit(sameDayVisits(memberId, peerType));
             peerEvent = readEvent(peerVisit);
         }
+    }
+
+    protected Visit selectEditedVisit(String memberId) {
+        return visitRepository().getLatestVisit(memberId, getEncounterType());
+    }
+
+    protected Visit getOpenedVisit() {
+        return openedVisit;
     }
 
     static Map<String, List<VisitDetail>> visitDetails(Visit visit) {
@@ -196,9 +204,9 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
                          String parentEventType) throws Exception {
         List<Visit> currentCards = sameDayVisits(memberId, getEncounterType());
         List<Visit> otherCards = sameDayVisits(memberId, peerType);
-        Visit current = editMode ? visitRepository().getLatestVisit(memberId, getEncounterType())
+        Visit current = editMode ? selectEditedVisit(memberId)
                 : onlyVisit(currentCards);
-        if (currentCards.size() > 1 || otherCards.size() > 1
+        if ((editMode && openedVisit == null) || currentCards.size() > 1 || otherCards.size() > 1
                 || !sameSnapshot(openedVisit, current) || !sameSnapshot(peerVisit, onlyVisit(otherCards))) {
             throw new IllegalStateException("The MARP visit changed while its card was open");
         }

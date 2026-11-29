@@ -173,6 +173,11 @@ public class HfClientProcessor extends CoreClientProcessor {
             FamilyDao.fixClientsWithNullDob();
             return;
         }
+        if (org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT.equals(eventType)) {
+            projectBiomedicalVisit(eventClient, clientClassification);
+            FamilyDao.fixClientsWithNullDob();
+            return;
+        }
         super.processEvents(clientClassification, vaccineTable, serviceTable, eventClient, event, eventType);
 
         switch (eventType) {
@@ -197,7 +202,6 @@ public class HfClientProcessor extends CoreClientProcessor {
             case LD_POST_DELIVERY_MOTHER_MANAGEMENT:
             case ANC_PARTNER_TESTING:
             case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT:
-            case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT:
             case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT:
             case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT:
             case org.smartregister.chw.vmmc.util.Constants.EVENT_TYPE.VMMC_SERVICES:
@@ -248,6 +252,30 @@ public class HfClientProcessor extends CoreClientProcessor {
         Event event = eventClient.getEvent();
         PrEPVisitRevisions.project(db, eventClient,
                 () -> processEvent(event, eventClient.getClient(), classification), () -> completeProcessing(event));
+    }
+
+    private final ThreadLocal<Event> biomedicalProjection = new ThreadLocal<>();
+
+    private void projectBiomedicalVisit(EventClient eventClient, ClientClassification classification) throws Exception {
+        Event event = eventClient.getEvent();
+        SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getWritableDatabase();
+        biomedicalProjection.set(event);
+        try {
+            MarpBiomedicalVisitRevisions.project(db, eventClient,
+                    () -> processEvent(event, eventClient.getClient(), classification));
+        } finally {
+            biomedicalProjection.remove();
+        }
+        // Client-core normally acknowledges before classification and can advance the server
+        // watermark. Acknowledge here only after the projection transaction has committed.
+        completeProcessing(event);
+    }
+
+    @Override
+    public void completeProcessing(Event event) {
+        if (event != biomedicalProjection.get()) {
+            super.completeProcessing(event);
+        }
     }
 
     private final ThreadLocal<PrEPProjection> trackedPrEPProjection = new ThreadLocal<>();

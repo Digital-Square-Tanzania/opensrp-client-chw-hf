@@ -33,19 +33,25 @@ import timber.log.Timber;
 
 public class KvpBioMedicalServiceActivity extends BaseKvpVisitActivity {
 
+    private static final String SELECTED_VISIT_ID = "biomedical_visit_id";
+    private static final String SELECTED_SUBMISSION_ID = "biomedical_submission_id";
     private KvpBioMedicalServiceInteractor biomedicalInteractor;
 
-    public static void startKvpBioMedicalServiceActivity(Activity activity, String baseEntityId, Boolean editMode) {
+    public static void startKvpBioMedicalServiceActivity(Activity activity, String baseEntityId,
+                                                       String visitId, String submissionId) {
         Intent intent = new Intent(activity, KvpBioMedicalServiceActivity.class);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, baseEntityId);
-        intent.putExtra(Constants.ACTIVITY_PAYLOAD.EDIT_MODE, editMode);
+        intent.putExtra(Constants.ACTIVITY_PAYLOAD.EDIT_MODE, visitId != null);
+        intent.putExtra(SELECTED_VISIT_ID, visitId);
+        intent.putExtra(SELECTED_SUBMISSION_ID, submissionId);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.PROFILE_TYPE, Constants.PROFILE_TYPES.KVP_PROFILE);
         activity.startActivity(intent);
     }
 
     @Override
     protected void registerPresenter() {
-        biomedicalInteractor = new KvpBioMedicalServiceInteractor(getEditMode());
+        biomedicalInteractor = new KvpBioMedicalServiceInteractor(getEditMode(),
+                getIntent().getStringExtra(SELECTED_VISIT_ID), getIntent().getStringExtra(SELECTED_SUBMISSION_ID));
         presenter = new BaseKvpVisitPresenter(memberObject, this, biomedicalInteractor);
     }
 

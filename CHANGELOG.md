@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep one current MARP Biomedical visit and reporting row after a processed History edit or replay (UCSW-390).
+
 - Route typed PrEP creatinine mutations through a versioned event and recover retained operations without replacing legacy projections (UCSW-366).
 
 - Integrate the Kituoni MARP/PrEP changes, exact renal specimen and appointment processing, and reviewed Biomedical wording (UCSW-366). Select Core `2.2.7-KITUONI-UCSW-366-COMBINED-SNAPSHOT`.

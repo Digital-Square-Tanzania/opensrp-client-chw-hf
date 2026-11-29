@@ -230,7 +230,8 @@ public class KvpMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                         int position = x;
                         edit.setOnClickListener(view1 -> {
                             if (visits.get(position).getVisitType().equalsIgnoreCase("KVP Bio Medical Service Visit")) {
-                                KvpBioMedicalServiceActivity.startKvpBioMedicalServiceActivity((Activity) context, visits.get(position).getBaseEntityId(), true);
+                                KvpBioMedicalServiceActivity.startKvpBioMedicalServiceActivity((Activity) context,
+                                        visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId());
                             } else if (visits.get(position).getVisitType().equalsIgnoreCase("KVP Structural Service Visit")) {
                                 KvpStructuralServiceActivity.startKvpStructuralServiceActivity((Activity) context, visits.get(position).getBaseEntityId(), true);
                             } else if (visits.get(position).getVisitType().equalsIgnoreCase("KVP Other Service Visit")) {

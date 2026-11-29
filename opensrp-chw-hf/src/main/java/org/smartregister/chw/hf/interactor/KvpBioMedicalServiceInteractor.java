@@ -21,6 +21,7 @@ import org.smartregister.chw.hf.actionhelper.kvp.KvpStiScreeningActionHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpTbScreeningActionHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpVmmcActionHelper;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.sync.MarpBiomedicalVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpHtsSuggestion;
@@ -28,6 +29,7 @@ import org.smartregister.chw.hf.utils.MarpPep;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitCategories;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -54,6 +56,8 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
 
     protected BaseKvpVisitContract.InteractorCallBack callBack;
     private final boolean editingVisit;
+    private final String selectedVisitId;
+    private final String selectedSubmissionId;
     private boolean offerHtsSuggestion;
     private boolean sexualViolence;
     private KvpClientStatusActionHelper clientStatusActionHelper;
@@ -61,9 +65,47 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     private BaseKvpVisitAction cervicalScreeningAction;
     private String wasCondomGiven;
 
-    public KvpBioMedicalServiceInteractor(boolean editingVisit) {
+    public KvpBioMedicalServiceInteractor(boolean editingVisit, String selectedVisitId, String selectedSubmissionId) {
         super(BIOMEDICAL, STRUCTURAL);
         this.editingVisit = editingVisit;
+        this.selectedVisitId = selectedVisitId;
+        this.selectedSubmissionId = selectedSubmissionId;
+    }
+
+    @Override
+    protected Visit selectEditedVisit(String memberId) {
+        Visit latest = super.selectEditedVisit(memberId);
+        return latest != null && StringUtils.equals(selectedVisitId, latest.getVisitId())
+                && StringUtils.isNotBlank(selectedSubmissionId)
+                && selectedSubmissionId.equals(latest.getFormSubmissionId()) ? latest : null;
+    }
+
+    @Override
+    protected Visit saveVisit(boolean editMode, String memberId, String encounterType, Map<String, String> payloads,
+                              String parentEventType) throws Exception {
+        if (!editMode) {
+            return super.saveVisit(false, memberId, encounterType, payloads, parentEventType);
+        }
+        Visit selected = getOpenedVisit();
+        Event event = prepareVisitEvent(memberId, encounterType, payloads, parentEventType);
+        if (selected == null || event == null) {
+            throw new IllegalStateException("The selected Biomedical visit is unavailable");
+        }
+        MarpBiomedicalVisitRevisions.linkReplacement(event, originalEvent, selected);
+        Visit replacement = buildVisit(event, selected.getVisitId(), parentEventType);
+        MarpBiomedicalVisitRevisions.replaceLocal(visitRepository(), selected, replacement, event);
+        return replacement;
+    }
+
+    @Override
+    protected void saveVisitDetails(Visit visit, String payloadType, String payloadDetails) {
+        super.saveVisitDetails(visit, payloadType, payloadDetails);
+        if (getOpenedVisit() != null) {
+            int expected = visit.getVisitDetails().values().stream().mapToInt(List::size).sum();
+            if (expected != KvpLibrary.getInstance().visitDetailsRepository().getVisits(visit.getVisitId()).size()) {
+                throw new IllegalStateException("Could not save the corrected Biomedical visit details");
+            }
+        }
     }
 
     @Override
