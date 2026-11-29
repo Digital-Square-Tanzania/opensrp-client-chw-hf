@@ -98,7 +98,7 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
             if (!selected.revision.equals(committed.selection.revision)) {
                 queue.write(event);
                 JSONObject persisted = PrEPCreatinineRegistration.storedEvent(
-                        db, event.getFormSubmissionId(), chosen.client, TEST_RESULTS_EVENT);
+                        db, event.getFormSubmissionId(), chosen.client, PrEPCreatinineMutation.EVENT_TYPE);
                 if (!event.getDetails().get(TRACK).equals(persisted.getJSONObject("details").opt(TRACK))) {
                     throw new IllegalStateException("The exact creatinine operation was not queued");
                 }
@@ -113,18 +113,19 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
     }
 
     static boolean marked(org.smartregister.domain.Event event) {
-        return TEST_RESULTS_EVENT.equals(event.getEventType()) && event.getDetails() != null
-                && event.getDetails().containsKey(TRACK);
+        return PrEPCreatinineMutation.detail(event, TRACK) != null;
     }
 
-    static void replay(SQLiteDatabase db, org.smartregister.domain.Event event) throws JSONException {
-        if (!PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(event.getEntityType())
+    static void replay(SQLiteDatabase db, org.smartregister.domain.Event event, PrEPCreatinineMutation.Decoder decode)
+            throws JSONException {
+        if (!PrEPCreatinineMutation.EVENT_TYPE.equals(event.getEventType())
+                || !PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(event.getEntityType())
                 || !"crcl".equals(PrEPCreatinineRegistration.answer(event, "test_type"))) {
             throw new IllegalStateException("Unexpected creatinine result event");
         }
         JSONObject payload = new JSONObject(event.getDetails().get(TRACK));
         String rowId = PrEPCreatinineRegistration.answer(event, "visit_id");
-        if (!payload.getString("row").equals(rowId)) {
+        if (!payload.getString("row").equals(rowId) || !event.getBaseEntityId().equals(payload.getString("client"))) {
             throw new IllegalStateException("The result event has conflicting specimen identities");
         }
         String client = event.getBaseEntityId();
@@ -132,7 +133,8 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
                 payload.getString("visit"), payload.getString("source"), rowId, payload.getString("expected"));
         String projection = payload.getString("projection");
         if (!PrEPCreatinineRegistration.derivedCompanion(selected.sourceSubmissionId).equals(projection)
-                || !selected.next("result").revision.equals(event.getFormSubmissionId())) {
+                || !selected.next("result").revision.equals(event.getFormSubmissionId())
+                || !event.getFormSubmissionId().equals(payload.getString("committed"))) {
             throw new IllegalStateException("Invalid creatinine operation lineage");
         }
         PrepTestResults.Row original = PrepTestResults.find(db, client, rowId, PrepTestResults.CRCL);
@@ -140,10 +142,17 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
             throw new IllegalStateException("The original creatinine projection is not present");
         }
         if (PrEPCreatinineSpecimens.revision(db, selected) == null) {
-            // A legacy wait can be adopted from the uniquely matching downloaded primary and companion.
-            verifyOriginalWait(db, selected, original);
-            PrEPCreatinineSpecimens.register(db, client, selected.sourceVisitId, selected.sourceSubmissionId,
-                    rowId, null);
+            // The old receiver can retain both the ordinary registration and this mutation while only projecting the former.
+            JSONObject primary = PrEPCreatinineRegistration.storedEvent(db, selected.sourceSubmissionId,
+                    selected.clientId, PrEP_FOLLOWUP_VISIT);
+            if ("yes".equals(PrEPCreatinineRegistration.answer(primary, PrEPCreatinineCapture.CAPTURE))
+                    && decode != null) {
+                PrEPCreatinineMutation.recoverLinkedRegistration(db, client, selected.sourceSubmissionId, decode);
+            } else {
+                verifyOriginalWait(db, selected, original);
+                PrEPCreatinineSpecimens.register(db, client, selected.sourceVisitId, selected.sourceSubmissionId,
+                        rowId, null);
+            }
         }
         long recorded = payload.getLong("recorded");
         if (event.getEventDate() == null || event.getEventDate().getMillis() != recorded) {
@@ -195,16 +204,18 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
 
     private static Event resultEvent(PrEPCreatinineSpecimens.Selection selected, String projection,
                                      PrepCreatinineResults.Submission submission, long now) throws JSONException {
-        JSONObject payload = new JSONObject().put("row", selected.specimenId).put("visit", selected.sourceVisitId)
-                .put("source", selected.sourceSubmissionId).put("expected", selected.revision)
-                .put("projection", projection).put("recorded", now)
+        if (!PrEPCreatinineRegistration.derivedCompanion(selected.sourceSubmissionId).equals(projection)) {
+            throw new IllegalStateException("The projection does not match the exact creatinine specimen");
+        }
+        String committed = selected.next("result").revision;
+        JSONObject payload = PrEPCreatinineMutation.identity(selected, committed).put("recorded", now)
                 .put("collection", submission.collectionDay.toString()).put("proof", submission.collectionProvenance.name())
                 .put("result", PrEPCreatinineResultPayload.encode(submission.result));
         Event event = new Event();
-        event.setEventType(TEST_RESULTS_EVENT);
+        event.setEventType(PrEPCreatinineMutation.EVENT_TYPE);
         event.setEntityType(PREP_HEPATITIS_AND_CRCL_TEST_RESULTS);
         event.setBaseEntityId(selected.clientId);
-        event.setFormSubmissionId(selected.next("result").revision);
+        event.setFormSubmissionId(committed);
         event.setEventDate(new Date(now));
         event.addDetails(TRACK, payload.toString());
         add(event, "visit_id", selected.specimenId);

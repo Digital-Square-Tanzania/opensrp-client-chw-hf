@@ -109,10 +109,53 @@ public class HfClientProcessor extends CoreClientProcessor {
     }
 
     @Override
+    public synchronized void processClient(List<EventClient> eventClients) throws Exception {
+        super.processClient(eventClients);
+        replayRetainedCreatinineMutations();
+    }
+
+    public synchronized void replayRetainedCreatinineMutations() {
+        if (!HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()) {
+            return;
+        }
+        try {
+            SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getWritableDatabase();
+            // An older app may already have consumed these server versions. Recovery must not move the sync watermark.
+            PrEPCreatinineMutation.recoverRetained(db, this::decodeCreatinineEvent, event ->
+                    org.smartregister.CoreLibrary.getInstance().context().getEventClientRepository()
+                            .markEventAsProcessed(event.getFormSubmissionId()));
+        } catch (RuntimeException unavailable) {
+            Timber.d("Retained creatinine mutations unavailable (%s)", unavailable.getClass().getSimpleName());
+        }
+    }
+
+    private Event decodeCreatinineEvent(org.json.JSONObject json) {
+        return org.smartregister.chw.kvp.util.NCUtil.getSyncHelper().convert(json, Event.class);
+    }
+
+    @Override
     protected void processEvents(ClientClassification clientClassification, Table vaccineTable, Table serviceTable, EventClient eventClient, Event event, String eventType) throws Exception {
+        if (PrEPCreatinineMutation.EVENT_TYPE.equals(eventType)) {
+            if (HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()) {
+                SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getWritableDatabase();
+                try {
+                    PrEPCreatinineMutation.process(db, event, this::decodeCreatinineEvent, () -> completeProcessing(event));
+                } catch (Exception deferred) {
+                    // The exact mutation remains retryable. Let later events, including its predecessor, be ingested.
+                    Timber.w("Creatinine mutation was deferred (%s)", deferred.getClass().getSimpleName());
+                }
+            }
+            return;
+        }
         if (HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()
                 && (PrEP_FOLLOWUP_VISIT.equals(eventType) || TEST_RESULTS_EVENT.equals(eventType)
                 || PrEP_CLIENT_NOT_ELIGIBLE.equals(eventType))) {
+            if (TEST_RESULTS_EVENT.equals(eventType) && (PrEPCreatinineProfileStore.marked(event)
+                    || PrEPCreatinineRegistration.targetsPending(event)
+                    || PrEPCreatinineMutation.detail(event, PrEPCreatinineLoss.ROUTE) != null
+                    || PrEPCreatinineMutation.detail(event, PrEPCreatinineMutation.TARGET) != null)) {
+                throw new IllegalStateException("The creatinine mutation requires its versioned route");
+            }
             SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getWritableDatabase();
             if (PrEPProcessingReceipt.process(db, event,
                     () -> projectTrackedPrEPEvent(db, eventClient, clientClassification),
@@ -212,21 +255,14 @@ public class HfClientProcessor extends CoreClientProcessor {
     private boolean projectUntrackedCreatinine(SQLiteDatabase db, EventClient eventClient,
                                                  ClientClassification classification) throws Exception {
         Event event = eventClient.getEvent();
-        boolean profile = PrEPCreatinineProfileStore.marked(event);
         boolean screening = PrEPCreatinineRegistration.isLinked(event);
-        if (!profile && !screening && !PrEPCreatinineRegistration.targetsPending(event)
-                && !PrEPCreatinineRegistration.isKnownSpecimen(db, event)) {
+        if (!screening && !PrEPCreatinineRegistration.isKnownSpecimen(db, event)) {
             return false;
         }
         db.beginTransactionNonExclusive();
         try {
-            if (profile) {
-                if (screening || PrEPCreatinineRegistration.targetsPending(event)) {
-                    throw new IllegalStateException("Ambiguous creatinine event route");
-                }
-                PrEPCreatinineProfileStore.replay(db, event);
-            } else if (screening) {
-                boolean resultOnly = PrEPCreatinineRegistration.applyDownloaded(db, event);
+            if (screening) {
+                boolean resultOnly = PrEPCreatinineRegistration.applyDownloaded(db, event, null);
                 if (!resultOnly && !PrEPProcessingReceipt.hasProjection(db, event, PREP_HEPATITIS_AND_CRCL_TEST_RESULTS)) {
                     if (!Boolean.TRUE.equals(processEvent(event, eventClient.getClient(), classification))
                             || !PrEPProcessingReceipt.hasProjection(db, event, PREP_HEPATITIS_AND_CRCL_TEST_RESULTS)) {

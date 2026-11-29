@@ -134,11 +134,11 @@ public final class PrEPCreatinineLoss {
         }
     }
 
-    static void validateEnqueue(SQLiteDatabase db, Visit visit, JSONObject primary) throws JSONException {
+    static PrEPCreatinineSpecimens.State validateEnqueue(SQLiteDatabase db, Visit visit, JSONObject primary) throws JSONException {
         if ("yes".equals(PrEPCreatinineRegistration.answer(primary, "tested_crcl"))) {
             throw new IllegalArgumentException("The creatinine visit contains conflicting specimen actions");
         }
-        validate(db, visit.getBaseEntityId(), choice(PrEPCreatinineRegistration.answer(primary, LOST)),
+        return validate(db, visit.getBaseEntityId(), choice(PrEPCreatinineRegistration.answer(primary, LOST)),
                 choice(PrEPCreatinineRegistration.answer(primary, REPLACE)),
                 PrEPCreatinineRegistration.answer(primary, DAY),
                 PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()), true);
@@ -234,7 +234,7 @@ public final class PrEPCreatinineLoss {
         }
     }
 
-    private static String choice(String value) {
+    static String choice(String value) {
         return value == null || value.isEmpty() || NONE.equals(value) ? null : value;
     }
 }

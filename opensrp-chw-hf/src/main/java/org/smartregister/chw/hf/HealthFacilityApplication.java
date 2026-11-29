@@ -371,6 +371,10 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
         FamilyLibrary.getInstance().setClientProcessorForJava(facilityProcessor);
         if (flavor.hasKvpPrEP()) {
             KvpLibrary.getInstance().setClientProcessorForJava(facilityProcessor);
+            if (facilityProcessor instanceof HfClientProcessor) {
+                HfClientProcessor prepProcessor = (HfClientProcessor) facilityProcessor;
+                new org.smartregister.util.AppExecutors().diskIO().execute(prepProcessor::replayRetainedCreatinineMutations);
+            }
         }
 
         //initialize Map
