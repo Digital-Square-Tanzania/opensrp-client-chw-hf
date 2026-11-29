@@ -1155,6 +1155,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (savedScreening != null) {
                 PrEPInitialScreeningReasons.recordDisposition(previous, retained, replacement,
                         preparedScreening, returnedScreening, savedScreening);
+                PrEPScreeningInjectableRestriction.recordTransferHivEvidence(
+                        replacement, savedScreening, preparedScreening, clinicDay);
             }
         }
         // Keep the explicit UTC offset understood by the prior-supply reader.

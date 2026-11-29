@@ -6,6 +6,7 @@ import com.google.gson.Gson;
 
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.LocalDate;
+import org.json.JSONObject;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.clientandeventmodel.Event;
@@ -20,6 +21,12 @@ import java.util.Set;
 
 public final class PrEPScreeningInjectableRestriction {
     private static final Gson GSON = new Gson();
+    private static final String VISIT_TYPE = "visit_type";
+    private static final String TRANSFER_IN = "transfer_in";
+    private static final String ELIGIBILITY = "should_initiate";
+    private static final String TRANSFER_OPTIONAL_HIV = "prep_transfer_optional_hiv";
+    private static final String TESTING = PrEPScreeningHivHistory.TESTING;
+    private static final String RESULT = PrEPScreeningHivHistory.RESULT;
 
     public enum Reason {
         DIABETES_TREATMENT("diabetes_treatment", "discontinued", "referred"),
@@ -46,13 +53,22 @@ public final class PrEPScreeningInjectableRestriction {
                 || StringUtils.isAnyBlank(clientId, visitId, submissionId)
                 || !clientId.equals(draft.getBaseEntityId()) || !visitId.equals(draft.getVisitId())
                 || !submissionId.equals(draft.getFormSubmissionId()) || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())
-                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, clinicDay)
-                || !PrEPInitialScreeningReasons.draftHasEligibleScreening(draft, details)) {
+                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, clinicDay)) {
             return reasons;
         }
 
-        // The strict eligibility reader has already matched the saved and staged event identities and snapshots.
-        Event event = GSON.fromJson(draft.getJson(), Event.class);
+        Event event;
+        try {
+            event = PrEPInitialScreeningReasons.selectedEvent(draft);
+            if (event == null || event.getObs() == null
+                    || !PrEPInitialScreeningReasons.matchesStagedEvent(draft)
+                    || !(PrEPInitialScreeningReasons.draftHasEligibleScreening(draft, details)
+                            || eligibleTransfer(draft, details, event, clinicDay))) {
+                return reasons;
+            }
+        } catch (RuntimeException invalidSnapshot) {
+            return reasons;
+        }
         for (Reason reason : Reason.values()) {
             String answer = singleCodedAnswer(event, reason.field);
             if (answer != null && reason.codes.contains(answer) && sameDayDetail(details, reason.field, draft, clinicDay)
@@ -61,6 +77,65 @@ public final class PrEPScreeningInjectableRestriction {
             }
         }
         return reasons;
+    }
+
+    /**
+     * Records the application's optional HIV decision on the Screening detail, not in the synced event.
+     * The Visit Type detail ID survives unrelated saves, but changes when the Visit Type card is saved.
+     */
+    public static void recordTransferHivEvidence(Visit replacement, Event screening, JSONObject prepared,
+                                                  LocalDate clinicDay) {
+        JSONObject global = prepared.optJSONObject("global");
+        if (global == null || !Boolean.FALSE.equals(global.opt("prep_hiv_first_test_required"))) {
+            return;
+        }
+        Map<String, List<VisitDetail>> details = replacement.getVisitDetails();
+        Event event = PrEPInitialScreeningReasons.selectedEvent(replacement);
+        VisitDetail type = linkedDetail(replacement, details, event, VISIT_TYPE, TRANSFER_IN, clinicDay);
+        VisitDetail eligibility = linkedDetail(replacement, details, event, ELIGIBILITY, "yes", clinicDay);
+        String testing = singleCodedAnswer(screening, TESTING);
+        if (type != null && eligibility != null && "yes".equals(singleCodedAnswer(screening, ELIGIBILITY))
+                && optionalWithoutResult(screening, testing)
+                && linkedDetail(replacement, details, event, TESTING, testing, clinicDay) != null) {
+            eligibility.setPreProcessedType(TRANSFER_OPTIONAL_HIV);
+            eligibility.setPreProcessedJson(GSON.toJson(type.getVisitDetailsId()));
+        }
+    }
+
+    private static boolean eligibleTransfer(Visit draft, Map<String, List<VisitDetail>> details,
+                                            Event event, LocalDate clinicDay) {
+        VisitDetail type = linkedDetail(draft, details, event, VISIT_TYPE, TRANSFER_IN, clinicDay);
+        VisitDetail eligibility = linkedDetail(draft, details, event, ELIGIBILITY, "yes", clinicDay);
+        if (type == null || eligibility == null || eligibility.getCreatedAt().before(type.getUpdatedAt())) {
+            return false;
+        }
+        String testing = singleCodedAnswer(event, TESTING);
+        if (linkedDetail(draft, details, event, TESTING, testing, clinicDay) == null) {
+            return false;
+        }
+        if ("tested_received_results".equals(testing)) {
+            return linkedDetail(draft, details, event, RESULT, "negative", clinicDay) != null;
+        }
+        return optionalWithoutResult(event, testing) && !details.containsKey(RESULT)
+                && TRANSFER_OPTIONAL_HIV.equals(eligibility.getPreProcessedType())
+                && GSON.toJson(type.getVisitDetailsId()).equals(eligibility.getPreProcessedJson());
+    }
+
+    private static boolean optionalWithoutResult(Event event, String testing) {
+        return StringUtils.isNotBlank(testing) && !"tested_received_results".equals(testing)
+                && PrEPScreeningActionHelper.hivAllowsInitiation(testing, null, false)
+                && event.getObs().stream().noneMatch(obs -> obs != null
+                        && (RESULT.equals(obs.getFormSubmissionField()) || RESULT.equals(obs.getFieldCode())));
+    }
+
+    private static VisitDetail linkedDetail(Visit draft, Map<String, List<VisitDetail>> details, Event event,
+                                           String field, String answer, LocalDate clinicDay) {
+        if (answer == null || !answer.equals(singleCodedAnswer(event, field))
+                || !sameDayDetail(details, field, draft, clinicDay)) {
+            return null;
+        }
+        VisitDetail detail = details.get(field).get(0);
+        return linkedAnswer(detail, field, answer) ? detail : null;
     }
 
     /** Detects the two prohibited Initiation choices without matching the allergy checklist. */
@@ -97,6 +172,9 @@ public final class PrEPScreeningInjectableRestriction {
     }
 
     private static String singleCodedAnswer(Event event, String field) {
+        if (event == null || event.getObs() == null) {
+            return null;
+        }
         Obs match = null;
         for (Obs observation : event.getObs()) {
             if (observation != null && (field.equals(observation.getFormSubmissionField())

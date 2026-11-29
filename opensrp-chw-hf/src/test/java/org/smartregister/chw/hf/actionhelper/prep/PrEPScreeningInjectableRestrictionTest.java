@@ -11,6 +11,7 @@ import static org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectable
 import com.google.gson.Gson;
 
 import org.joda.time.LocalDate;
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason;
@@ -83,6 +84,114 @@ public class PrEPScreeningInjectableRestrictionTest {
             stage();
             assertEquals(Set.of(DIABETES_TREATMENT, HYPERTENSION_TREATMENT, NEPHROTOXIC_MEDICINE), reasons());
         }
+    }
+
+    @Test
+    public void acceptedTransferWithoutInitialMarkerUsesDedicatedCurrentAnswer() {
+        transferIn();
+        add("hypertension_treatment", "referred");
+        stage();
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+    }
+
+    @Test
+    public void transferRejectsGenericReferralIneligibleAndNonnegativeOrUnansweredHiv() {
+        transferIn();
+        add("treatment", "referred");
+        stage();
+        assertEquals(Set.of(), reasons());
+
+        add("diabetes_treatment", "referred");
+        replace("should_initiate", "no");
+        stage();
+        assertEquals(Set.of(), reasons());
+
+        replace("should_initiate", "yes");
+        for (String result : List.of("positive", "indeterminate", "")) {
+            replace("prep_hiv_result", result);
+            stage();
+            assertEquals(Set.of(), reasons());
+        }
+        replace("prep_hiv_result", "negative");
+        stage();
+        assertEquals(Set.of(DIABETES_TREATMENT), reasons());
+    }
+
+    @Test
+    public void transferRequiresExactCurrentEligibilityAndHivDetails() {
+        transferIn();
+        add("hypertension_treatment", "referred");
+        stage();
+        assertEquals(Set.of(), read(CLIENT, "wrong-visit", SUBMISSION, CLINIC_DAY));
+        assertEquals(Set.of(), read("wrong-client", VISIT, SUBMISSION, CLINIC_DAY));
+        assertEquals(Set.of(), read(CLIENT, VISIT, "old-submission", CLINIC_DAY));
+        assertEquals(Set.of(), read(CLIENT, VISIT, SUBMISSION, CLINIC_DAY.plusDays(1)));
+
+        VisitDetail decision = details.get("should_initiate").get(0);
+        details.put("should_initiate", List.of(decision, decision));
+        assertEquals(Set.of(), reasons());
+        details.put("should_initiate", List.of(decision));
+        decision.setJsonDetails(gson.toJson(code("should_initiate", "no")));
+        assertEquals(Set.of(), reasons());
+        decision.setJsonDetails(gson.toJson(code("should_initiate", "yes")));
+        draft.setPreProcessedJson(draft.getPreProcessedJson().replace(SUBMISSION, "superseded"));
+        assertEquals(Set.of(), reasons());
+        stage();
+        details.remove("prep_hiv_result");
+        assertEquals(Set.of(), reasons());
+    }
+
+    @Test
+    public void transferRequiresScreeningSavedAfterTheCurrentVisitType() {
+        transferIn();
+        add("hypertension_treatment", "referred");
+        stage();
+        details.get("visit_type").get(0).setUpdatedAt(new Date(SAVED.getTime() + 1));
+        assertEquals(Set.of(), reasons());
+
+        replace("visit_type", "returning_client");
+        stage();
+        assertEquals(Set.of(), reasons());
+    }
+
+    @Test
+    public void transferWithoutHivResultRequiresTrustedPreparedOptionalDecision() throws Exception {
+        transferIn();
+        add("hypertension_treatment", "referred");
+        replace("prep_hiv_testing", "not_tested");
+        event.getObs().removeIf(obs -> "prep_hiv_result".equals(obs.getFormSubmissionField()));
+        details.remove("prep_hiv_result");
+        draft.setVisitDetails(details);
+        stage();
+        assertEquals(Set.of(), reasons());
+
+        recordTransferHiv(true);
+        assertEquals(Set.of(), reasons());
+        recordTransferHiv("false");
+        assertEquals(Set.of(), reasons());
+        recordTransferHiv(false);
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+
+        // Other cards rotate the submission but retain the exact saved Screening/Visit Type details.
+        event.setFormSubmissionId("rebuilt-submission");
+        draft.setFormSubmissionId("rebuilt-submission");
+        stage();
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), read(CLIENT, VISIT, "rebuilt-submission", CLINIC_DAY));
+
+        details.get("visit_type").get(0).setVisitDetailsId("new-visit-type-detail");
+        assertEquals(Set.of(), read(CLIENT, VISIT, "rebuilt-submission", CLINIC_DAY));
+    }
+
+    private void recordTransferHiv(Object required) throws Exception {
+        JSONObject prepared = new JSONObject().put("global", new JSONObject().put("prep_hiv_first_test_required", required));
+        PrEPScreeningInjectableRestriction.recordTransferHivEvidence(draft, event, prepared, CLINIC_DAY);
+    }
+
+    private void transferIn() {
+        replace("visit_type", "transfer_in");
+        add("should_initiate", "yes");
+        weight().setPreProcessedType(null);
+        weight().setPreProcessedJson(null);
     }
 
     @Test

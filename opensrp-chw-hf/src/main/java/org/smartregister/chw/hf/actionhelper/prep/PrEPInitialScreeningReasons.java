@@ -345,7 +345,7 @@ public final class PrEPInitialScreeningReasons {
         }
     }
 
-    private static boolean matchesStagedEvent(Visit visit) {
+    static boolean matchesStagedEvent(Visit visit) {
         JsonObject saved = GSON.fromJson(visit.getJson(), JsonObject.class);
         JsonObject staged = GSON.fromJson(visit.getPreProcessedJson(), JsonObject.class);
         if (staged == null) {
@@ -371,7 +371,7 @@ public final class PrEPInitialScreeningReasons {
     }
 
     @Nullable
-    private static Event selectedEvent(Visit visit) {
+    static Event selectedEvent(Visit visit) {
         Event event = GSON.fromJson(visit.getJson(), Event.class);
         return event != null && visit.getBaseEntityId().equals(event.getBaseEntityId())
                 && Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(event.getEventType())
