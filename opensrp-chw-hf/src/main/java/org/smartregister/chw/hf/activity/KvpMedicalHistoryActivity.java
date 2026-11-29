@@ -224,8 +224,12 @@ public class KvpMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     Visit visit = visits.get(x);
                     tvTitle.setText(getVisitTitle(context, visit.getVisitType()) + " " + visit.getDate());
 
-                    if (shouldShowEditButton(visits.get(x).getDate()) &&
-                            Objects.equals(visits.get(x).getVisitId(), visitRepository.getLatestVisit(visits.get(x).getBaseEntityId(), visits.get(x).getVisitType()).getVisitId())) {
+                    org.smartregister.chw.kvp.domain.Visit latest = visit.getDate() != null && shouldShowEditButton(visit.getDate())
+                            ? visitRepository.getLatestVisit(visit.getBaseEntityId(), visit.getVisitType()) : null;
+                    boolean otherServices = EVENT_TYPE.KVP_OTHER_SERVICE_VISIT.equalsIgnoreCase(visit.getVisitType());
+                    if (latest != null && Objects.equals(visit.getVisitId(), latest.getVisitId())
+                            && (!otherServices || (latest.getDate() != null && StringUtils.isNotBlank(visit.getFormSubmissionId())
+                            && visit.getFormSubmissionId().equals(latest.getFormSubmissionId())))) {
                         edit.setVisibility(View.VISIBLE);
                         int position = x;
                         edit.setOnClickListener(view1 -> {
@@ -234,8 +238,10 @@ public class KvpMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                                         visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId());
                             } else if (visits.get(position).getVisitType().equalsIgnoreCase("KVP Structural Service Visit")) {
                                 KvpStructuralServiceActivity.startKvpStructuralServiceActivity((Activity) context, visits.get(position).getBaseEntityId(), true);
-                            } else if (visits.get(position).getVisitType().equalsIgnoreCase("KVP Other Service Visit")) {
-                                KvpOtherServiceActivity.startKvpOtherServiceActivity((Activity) context, visits.get(position).getBaseEntityId(), true);
+                            } else if (otherServices) {
+                                // The History display copy has second precision. Pass the repository instant.
+                                KvpOtherServiceActivity.startHistoryEdit((Activity) context, visit.getBaseEntityId(),
+                                        visit.getVisitId(), visit.getFormSubmissionId(), latest.getDate().getTime());
                             } else if (visits.get(position).getVisitType().equalsIgnoreCase("KVP Behavioral Service Visit")) {
                                 Visit selected = visits.get(position);
                                 KvpBehavioralServiceActivity.startKvpBehavioralServiceActivity((Activity) context,

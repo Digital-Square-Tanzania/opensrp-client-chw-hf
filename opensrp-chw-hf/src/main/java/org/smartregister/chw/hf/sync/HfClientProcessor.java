@@ -196,6 +196,12 @@ public class HfClientProcessor extends CoreClientProcessor {
             FamilyDao.fixClientsWithNullDob();
             return;
         }
+        if (org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT.equals(eventType)
+                && HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()
+                && projectOtherServicesHistory(eventClient, clientClassification)) {
+            FamilyDao.fixClientsWithNullDob();
+            return;
+        }
         super.processEvents(clientClassification, vaccineTable, serviceTable, eventClient, event, eventType);
 
         switch (eventType) {
@@ -273,6 +279,24 @@ public class HfClientProcessor extends CoreClientProcessor {
     }
 
     private final ThreadLocal<Event> biomedicalProjection = new ThreadLocal<>();
+    private final ThreadLocal<Event> otherServicesHistoryProjection = new ThreadLocal<>();
+
+    private boolean projectOtherServicesHistory(EventClient eventClient, ClientClassification classification) throws Exception {
+        Event event = eventClient.getEvent();
+        SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getWritableDatabase();
+        boolean tracked;
+        otherServicesHistoryProjection.set(event);
+        try {
+            tracked = MarpOtherServicesHistory.projectIfTracked(db, eventClient,
+                    () -> processEvent(event, eventClient.getClient(), classification));
+        } finally {
+            otherServicesHistoryProjection.remove();
+        }
+        if (tracked) {
+            completeProcessing(event);
+        }
+        return tracked;
+    }
 
     private void projectBiomedicalVisit(EventClient eventClient, ClientClassification classification) throws Exception {
         Event event = eventClient.getEvent();
@@ -291,7 +315,7 @@ public class HfClientProcessor extends CoreClientProcessor {
 
     @Override
     public void completeProcessing(Event event) {
-        if (event != biomedicalProjection.get()) {
+        if (event != biomedicalProjection.get() && event != otherServicesHistoryProjection.get()) {
             super.completeProcessing(event);
         }
     }
