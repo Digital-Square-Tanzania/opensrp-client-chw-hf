@@ -13,6 +13,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.fragment.PrepHepatitisTestResultsFragment;
 import org.smartregister.chw.kvp.KvpLibrary;
@@ -44,6 +46,7 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
     private static final String SELECTED_MARP_LINK = "SELECTED_MARP_LINK";
     private static final String SELECTED_CREATININE_DATE = "SELECTED_CREATININE_DATE";
     private static final String SELECTED_CREATININE_CATEGORY = "SELECTED_CREATININE_CATEGORY";
+    private static final String SELECTED_CREATININE_SPECIMEN = "SELECTED_CREATININE_SPECIMEN";
 
     private String baseEntityId;
     private boolean includeMarp;
@@ -57,6 +60,11 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
     }
 
     public static void startResultsForm(Context context, JSONObject form, PrepTestResults.Row row) {
+        startResultsForm(context, form, row, null);
+    }
+
+    public static void startResultsForm(Context context, JSONObject form, PrepTestResults.Row row,
+                                        PrepCreatinineResults.Selection specimen) {
         Intent intent = new Intent(context, PrepTestResultsViewActivity.class);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.KVP_FORM_NAME, form.toString());
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, row.clientId);
@@ -67,6 +75,9 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
         if (row.isCreatinine()) {
             intent.putExtra(SELECTED_CREATININE_DATE, row.date);
             intent.putExtra(SELECTED_CREATININE_CATEGORY, row.result);
+            if (specimen != null) {
+                intent.putExtra(SELECTED_CREATININE_SPECIMEN, specimen);
+            }
         }
         context.startActivity(intent);
     }
@@ -134,8 +145,14 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
         if (resultCode == Activity.RESULT_OK) {
             try {
                 saveResult(data == null ? null : data.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+            } catch (PrepCreatinineResults.WriterUnavailable e) {
+                Toast.makeText(this, R.string.prep_creatinine_waiting_unavailable, Toast.LENGTH_LONG).show();
             } catch (Exception e) {
-                Timber.e(e);
+                if (getIntent().hasExtra(SELECTED_CREATININE_SPECIMEN)) {
+                    Timber.w("Could not save the selected creatinine result (%s)", e.getClass().getSimpleName());
+                } else {
+                    Timber.e(e);
+                }
                 showSaveError();
             }
         }
@@ -147,6 +164,20 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
         String type = getIntent().getStringExtra(TEST_TYPE);
         String selectedSubmissionId = getIntent().getStringExtra(SELECTED_SUBMISSION_ID);
         String selectedMarpLink = getIntent().getStringExtra(SELECTED_MARP_LINK);
+        if (getIntent().hasExtra(SELECTED_CREATININE_SPECIMEN)) {
+            PrepCreatinineResults.Selection selected = (PrepCreatinineResults.Selection)
+                    getIntent().getSerializableExtra(SELECTED_CREATININE_SPECIMEN);
+            if (selected == null || !PrepTestResults.CRCL.equals(type) || selectedMarpLink != null
+                    || !Objects.equals(baseEntityId, selected.client) || !Objects.equals(rowId, selected.row)
+                    || !Objects.equals(selectedSubmissionId, selected.revision)) {
+                throw new IllegalStateException("The creatinine form selection changed");
+            }
+            PrepCreatinineResults.save(PrepCreatinineResults.store(this),
+                    (client, row) -> PrepTestResults.find(client, row, PrepTestResults.CRCL), selected,
+                    new JSONObject(json), PrEPScreeningHivHistory.clinicDay(),
+                    PrepCreatinineResults.registration(baseEntityId));
+            return;
+        }
         ClientProcessorForJava processor = NCUtil.getClientProcessorForJava();
         synchronized (processor) {
             PrepTestResults.Row row = findSelection(rowId, type, selectedMarpLink);

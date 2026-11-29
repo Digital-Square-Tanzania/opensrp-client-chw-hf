@@ -58,6 +58,10 @@ public final class PrepTestResults {
         return PrepPendingCreatinine.read(database(), selected);
     }
 
+    public static Row renderedCreatinine(String client, String row, String revision, String date, String result) {
+        return new Row(client, row, CRCL, revision, date, result);
+    }
+
     public static Map<String, PrEPMarpHepatitis.Source> linkedMarpSources(String clientId) {
         return PrEPMarpHepatitis.linkedSources(database(), clientId);
     }

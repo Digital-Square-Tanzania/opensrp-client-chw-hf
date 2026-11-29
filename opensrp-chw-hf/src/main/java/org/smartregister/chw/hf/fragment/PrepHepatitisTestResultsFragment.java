@@ -21,6 +21,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.PrepTestResultsViewActivity;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
 import org.smartregister.chw.hf.presenter.PrepHepatitisAndCrclTestResultsFragmentPresenter;
@@ -131,28 +133,75 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         boolean waiting = StringUtils.isBlank(result);
         boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30
                 && (!PrepTestResults.CRCL.equals(type) || PrepTestResults.isCreatinineCategory(result));
+        boolean showSpecimen = false;
+        PrepCreatinineResults.Selection exact = null;
+        if (PrepTestResults.CRCL.equals(type)
+                && "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT))) {
+            try {
+                exact = PrepCreatinineResults.readSelected(PrepCreatinineResults.store(requireContext()),
+                        PrepTestResults.renderedCreatinine(row.get(DBConstants.KEY.BASE_ENTITY_ID),
+                                row.get(DBConstants.KEY.ENTITY_ID), row.get(FORM_SUBMISSION_ID), date, result));
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                Timber.w("Could not verify the displayed creatinine row");
+            }
+            if (exact != null || waiting) {
+                showSpecimen = true;
+                String unknownDate = getString(R.string.prep_creatinine_collection_unknown);
+                String unknownId = getString(R.string.prep_creatinine_identifier_unavailable);
+                holder.testDate.setText(getString(R.string.prep_creatinine_specimen_label,
+                        exact == null ? unknownDate : exact.collectionLabel(unknownDate),
+                        exact == null ? unknownId : exact.identifierLabel(unknownId)));
+                if (exact != null) {
+                    waiting = exact.status == PrepCreatinineResults.SpecimenStatus.PENDING;
+                    editable = !waiting && exact.canEdit();
+                    if (exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
+                        holder.testResult.setText(R.string.prep_creatinine_lab_confirmed_lost);
+                    } else if (exact.result != null) {
+                        holder.testResult.setText(getString(R.string.prep_creatinine_clearance_label,
+                                exact.result.displayedClearance()));
+                    }
+                }
+            }
+        }
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title)
+                .setVisibility(showSpecimen ? View.GONE : View.VISIBLE);
+        holder.testDate.setSingleLine(!showSpecimen);
+        holder.testDate.setMaxLines(showSpecimen ? Integer.MAX_VALUE : 1);
+        holder.testResult.setSingleLine(!showSpecimen);
+        holder.testResult.setMaxLines(showSpecimen ? Integer.MAX_VALUE : 1);
         holder.testResultsWrapper.setVisibility(waiting ? View.GONE : View.VISIBLE);
-        holder.dueWrapper.setVisibility(waiting || editable ? View.VISIBLE : View.GONE);
+        holder.dueWrapper.setVisibility((waiting || editable) && (!showSpecimen || exact != null)
+                ? View.VISIBLE : View.GONE);
         holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
-        holder.recordTestResults.setTag(client);
+        holder.recordTestResults.setTag(exact == null ? client : new RenderedSpecimen(client, exact));
         holder.recordTestResults.setTag(org.smartregister.chw.kvp.R.id.VIEW_ID, CLICK_VIEW_NORMAL);
         holder.recordTestResults.setOnClickListener(registerActionHandler);
     }
 
     @Override
     protected void onViewClicked(View view) {
+        Object selection = view.getTag();
         if (view.getTag(org.smartregister.chw.kvp.R.id.VIEW_ID) == CLICK_VIEW_NORMAL
-                && view.getTag() instanceof CommonPersonObjectClient) {
+                && (selection instanceof CommonPersonObjectClient || selection instanceof RenderedSpecimen)) {
             long now = SystemClock.elapsedRealtime();
             if (lastClick == 0 || now - lastClick >= 5000) {
                 lastClick = now;
-                openResultsForm((CommonPersonObjectClient) view.getTag());
+                if (selection instanceof RenderedSpecimen) {
+                    RenderedSpecimen specimen = (RenderedSpecimen) selection;
+                    openResultsForm(specimen.client, specimen.selection);
+                } else {
+                    openResultsForm((CommonPersonObjectClient) selection);
+                }
             }
         }
     }
 
     @Override
     public void openResultsForm(CommonPersonObjectClient client) {
+        openResultsForm(client, null);
+    }
+
+    private void openResultsForm(CommonPersonObjectClient client, PrepCreatinineResults.Selection rendered) {
         Map<String, String> columns = client.getColumnmaps();
         if (!baseEntityId.equals(columns.get(DBConstants.KEY.BASE_ENTITY_ID))) {
             return;
@@ -185,19 +234,31 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                 || !Objects.equals(row.submissionId, columns.get(FORM_SUBMISSION_ID))))) {
             return;
         }
-        if (row.isCreatinine() && !row.canEditCreatinineCategory()) {
-            int message = PrepTestResults.readRecordedCreatinineWait(row) == null
-                    ? R.string.prep_creatinine_result_unverified : R.string.prep_creatinine_waiting_unavailable;
-            showCreatinineMessage(message);
-            return;
-        }
         try {
+            PrepCreatinineResults.Selection specimen = null;
+            if (row.isCreatinine()) {
+                specimen = PrepCreatinineResults.readSelected(PrepCreatinineResults.store(requireContext()), row);
+                if (rendered == null ? specimen != null || !row.canEditCreatinineCategory()
+                        : specimen == null || !specimen.canEdit() || !specimen.matchesRenderedSelection(rendered)) {
+                    showCreatinineMessage(R.string.prep_creatinine_selection_changed);
+                    filterandSortExecute();
+                    return;
+                }
+            }
             JSONObject raw = new FormUtils().getFormJsonFromRepositoryOrAssets(requireContext(),
                     PrepTestResults.formName(type));
             if (raw == null) {
                 return;
             }
-            JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(raw.toString()));
+            if (row.isCreatinine()) {
+                raw = new JSONObject(raw.toString());
+                PrepCreatinineResults.prepareForm(raw, specimen,
+                        specimen == null ? null : PrepCreatinineResults.registration(row.clientId),
+                        PrEPScreeningHivHistory.clinicDay());
+            }
+            JSONObject form = new JSONObject(row.isCreatinine()
+                    ? NativeFormLangUtils.getTranslatedString(raw.toString(), requireContext())
+                    : NativeFormLangUtils.getTranslatedString(raw.toString()));
             if (row.marpLink != null) {
                 String formName = PrepTestResults.HBV.equals(type)
                         ? Constants.FORMS.HEPATITIS_B_RESULTS : Constants.FORMS.HEPATITIS_C_RESULTS;
@@ -206,13 +267,28 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                     return;
                 }
                 form = prepareMarpResultForm(marp, form, row);
-            } else if (row.accepts(row.result)) {
+            } else if (specimen == null && row.accepts(row.result)) {
                 JsonFormUtils.getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), row.answerKey())
                         .put("value", row.result);
             }
-            PrepTestResultsViewActivity.startResultsForm(requireContext(), form, row);
-        } catch (JSONException e) {
-            Timber.e(e);
+            PrepTestResultsViewActivity.startResultsForm(requireContext(), form, row, specimen);
+        } catch (JSONException | IllegalArgumentException | IllegalStateException e) {
+            if (row.isCreatinine()) {
+                Timber.w("Could not open the selected creatinine result (%s)", e.getClass().getSimpleName());
+                showCreatinineMessage(R.string.prep_creatinine_result_unverified);
+            } else {
+                Timber.e(e);
+            }
+        }
+    }
+
+    private static final class RenderedSpecimen {
+        final CommonPersonObjectClient client;
+        final PrepCreatinineResults.Selection selection;
+
+        RenderedSpecimen(CommonPersonObjectClient client, PrepCreatinineResults.Selection selection) {
+            this.client = client;
+            this.selection = selection;
         }
     }
 
