@@ -38,7 +38,7 @@ actions:
 name: step2_prep_drug_offered
 description: prep_drug_offered
 priority: 1
-condition: "step1_prep_status != '' && (!(step1_prep_status == 'not_initiated' || step1_prep_status == 'discontinued_quit' ))"
+condition: "(step1_prep_status != '' && (!(step1_prep_status == 'not_initiated' || step1_prep_status == 'discontinued_quit' ))) && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true "
 
@@ -55,28 +55,28 @@ actions:
 name: step2_other_prep_drug_offered
 description: other_prep_drug_offered
 priority: 1
-condition: "step2_prep_drug_offered != '' && step2_prep_drug_offered == 'other_drugs'"
+condition: "(step2_prep_drug_offered != '' && step2_prep_drug_offered == 'other_drugs') && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true "
 ---
 name: step2_prep_pills_number
 description: prep_pills_number
 priority: 1
-condition: "step2_prep_drug_offered != '' && step2_prep_drug_offered != 'injectable' && step2_prep_drug_offered != 'len'"
+condition: "(step2_prep_drug_offered != '' && step2_prep_drug_offered != 'injectable' && step2_prep_drug_offered != 'len') && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true "
 ---
 name: step2_prep_dispensing_date
 description: Actual dispensing date for recorded PrEP supply
 priority: 1
-condition: "step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start'"
+condition: "(step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step2_prep_days_supplied
 description: Explicit duration for recorded PrEP supply
 priority: 1
-condition: "step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start'"
+condition: "(step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true"
 ---
@@ -91,11 +91,7 @@ name: step2_next_visit_date
 description: step2_next_visit_date
 priority: 1
 condition: "step1_prep_status != '' && step1_prep_status != 'discontinued_quit' && step1_prep_status != 'not_initiated'
-            && !(global_prep_supplied_appointment_day != '' && step2_prep_dispensing_date == global_prep_supplied_appointment_day
-              && step2_prep_days_supplied != '' && step2_prep_days_supplied.matches('0*(?:[1-9][0-9]?|[12][0-9]{2}|3[0-5][0-9]|36[0-5])')
-              && (step2_prep_drug_offered == 'tdf_ftc' || step2_prep_drug_offered == 'len'
-                || (step2_prep_drug_offered == 'injectable' && global_prep_exact_legacy_len == 'yes')
-                || (step2_prep_drug_offered == 'other_drugs' && step2_other_prep_drug_offered != '')))"
+            && global_prep_supplied_appointment_day == '' && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true "
 ---
@@ -159,5 +155,19 @@ name: step2_prep_crcl_select_earlier_result
 description: require the exact earlier result the provider confirms
 priority: 1
 condition: "global_prep_crcl_earlier_results_available && step1_prep_status == 'initiated' && step2_prep_crcl_use_earlier_result == 'yes'"
+actions:
+  - "isRelevant = true"
+---
+name: step2_prep_len_stock_out
+description: confirm stock-out after accepted injectable-only Screening
+priority: 1
+condition: "global_prep_len_stock_out_available && step1_prep_status == 'continuing'"
+actions:
+  - "isRelevant = true"
+---
+name: step2_prep_len_no_medicine_supplied
+description: record explicit no supply independently of stock availability
+priority: 1
+condition: "global_prep_len_stock_out_available && step1_prep_status == 'continuing' && step2_prep_len_stock_out == 'yes'"
 actions:
   - "isRelevant = true"

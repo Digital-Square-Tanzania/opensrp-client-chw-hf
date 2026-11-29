@@ -169,7 +169,7 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
                     getIntent().getSerializableExtra(SELECTED_CREATININE_SPECIMEN);
             if (selected == null || !PrepTestResults.CRCL.equals(type) || selectedMarpLink != null
                     || !Objects.equals(baseEntityId, selected.client) || !Objects.equals(rowId, selected.row)
-                    || !Objects.equals(selectedSubmissionId, selected.revision)) {
+                    || !Objects.equals(selectedSubmissionId, selected.projectionSubmission)) {
                 throw new IllegalStateException("The creatinine form selection changed");
             }
             PrepCreatinineResults.save(PrepCreatinineResults.store(this),
@@ -184,6 +184,10 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
             if (row == null || !Objects.equals(selectedSubmissionId, row.submissionId)
                     || (row.marpLink != null && !row.canRecordLinkedMarpResult())) {
                 throw new IllegalStateException("The selected test changed or is unavailable for editing");
+            }
+            if (row.isCreatinine() && PrepCreatinineResults.readSelected(
+                    PrepCreatinineResults.store(this), row) != null) {
+                throw new IllegalStateException("Reopen the exact creatinine editor before saving");
             }
             if (row.isCreatinine() && (!row.canEditCreatinineCategory()
                     || !row.matchesCreatinineSelection(selectedSubmissionId,

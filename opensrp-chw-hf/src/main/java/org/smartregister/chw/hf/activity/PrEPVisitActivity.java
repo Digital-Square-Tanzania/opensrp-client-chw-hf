@@ -440,10 +440,27 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
             displayToast(getString(getIntent().getBooleanExtra(HISTORY_EDIT, false)
                     ? R.string.prep_save_history_dispensing_before_submit
                     : R.string.prep_dispensing_pair_required));
+        } else if (outcome == SaveOutcome.SUPPLY_CORRECTION_REQUIRED) {
+            showAppointmentMessage("prep_appointment_correct_supply");
+        } else if (outcome == SaveOutcome.SUPPLY_WINDOW_ELAPSED) {
+            showAppointmentMessage("prep_appointment_elapsed_window");
+        } else if (outcome == SaveOutcome.STOCK_OUT_REFERRAL_REQUIRED) {
+            showAppointmentMessage("prep_appointment_correct_stock_out");
         } else if (outcome == SaveOutcome.INJECTABLE_ONLY) {
             showAcceptedScreeningWarning(getIntent().getStringExtra(VISIT_ID), getIntent().getStringExtra(SUBMISSION_ID));
         } else if (outcome == SaveOutcome.FAILED) {
             displayToast(getString(org.smartregister.chw.kvp.R.string.error_unable_save_visit));
+        }
+    }
+
+    private void showAppointmentMessage(String key) {
+        try {
+            JSONObject message = new JSONObject().put("properties_file_name", "prep_other_services")
+                    .put("text", "{{" + key + "}}");
+            displayToast(new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
+                    .getTranslatedString(message.toString(), this)).getString("text"));
+        } catch (JSONException e) {
+            displayToast(getString(R.string.prep_save_other_services_before_submit));
         }
     }
 

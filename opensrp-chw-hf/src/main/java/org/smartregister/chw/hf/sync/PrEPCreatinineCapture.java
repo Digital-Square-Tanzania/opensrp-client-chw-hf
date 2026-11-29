@@ -25,6 +25,8 @@ public final class PrEPCreatinineCapture {
     public static final String COLLECTION_DAY = "prep_crcl_collection_day";
     static final String DOCUMENTED = "prep_crcl_collection_documented";
     public static final String CLEARANCE = "prep_crcl_canonical_ml_min";
+    static final String RESULT_AGE = "prep_crcl_result_age";
+    static final String RESULT_SEX = "prep_crcl_result_sex";
     static final String OUTCOME = "prep_crcl_exact_outcome";
     public static final String CAPTURE = "prep_crcl_documented_specimen";
     static final String TARGET = "prep_crcl_exact_pending_revision";
@@ -92,6 +94,8 @@ public final class PrEPCreatinineCapture {
         changed.add(COLLECTION_DAY);
         changed.add(CLEARANCE);
         changed.add(OUTCOME);
+        changed.add(RESULT_AGE);
+        changed.add(RESULT_SEX);
         changed.add(CAPTURE);
         changed.add(TARGET);
         card.getObs().removeIf(obs -> isDerivedCapture(obs)
@@ -135,6 +139,10 @@ public final class PrEPCreatinineCapture {
             }
             add(card, CLEARANCE, clearance);
             add(card, OUTCOME, outcome);
+            if ("serum".equals(method)) {
+                add(card, RESULT_AGE, age);
+                add(card, RESULT_SEX, sex);
+            }
         }
     }
 
@@ -151,7 +159,8 @@ public final class PrEPCreatinineCapture {
 
     private static boolean isDerivedCapture(Obs obs) {
         return CLEARANCE.equals(obs.getFormSubmissionField()) || CAPTURE.equals(obs.getFormSubmissionField())
-                || TARGET.equals(obs.getFormSubmissionField()) || OUTCOME.equals(obs.getFormSubmissionField());
+                || TARGET.equals(obs.getFormSubmissionField()) || OUTCOME.equals(obs.getFormSubmissionField())
+                || RESULT_AGE.equals(obs.getFormSubmissionField()) || RESULT_SEX.equals(obs.getFormSubmissionField());
     }
 
     private static void add(Event card, String field, String value) {

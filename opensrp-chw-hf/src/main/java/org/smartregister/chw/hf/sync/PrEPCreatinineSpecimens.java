@@ -6,6 +6,7 @@ import android.database.Cursor;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.LocalDate;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -19,7 +20,7 @@ public final class PrEPCreatinineSpecimens {
     private static final String TABLE = "prep_creatinine_specimen_revision";
     private static final String COLUMNS = "client_id, source_visit, source_submission, specimen_id, revision,"
             + " status, collection_day, method, clearance, replaces_specimen, result_visit, result_submission,"
-            + " result_recorded_at, result_outcome";
+            + " result_recorded_at, result_outcome, prior_revision, typed_result, collection_proof";
     private static final String SPECIMEN = "client_id = ? AND source_visit = ? AND source_submission = ?"
             + " AND specimen_id = ?";
     private static final String CREATININE_DECIMAL = "[0-9]+(?:\\.[0-9]+)?";
@@ -51,7 +52,7 @@ public final class PrEPCreatinineSpecimens {
             return new String[]{clientId, sourceVisitId, sourceSubmissionId, specimenId};
         }
 
-        private Selection next(String operation) {
+        Selection next(String operation) {
             return new Selection(clientId, sourceVisitId, sourceSubmissionId, specimenId, revisionId(operation, this));
         }
     }
@@ -64,9 +65,12 @@ public final class PrEPCreatinineSpecimens {
         public final String clearance;
         public final String replacesSpecimen;
         final ResultSource resultSource;
+        final String previousRevision;
+        final PrepCreatinineResults.CollectionProvenance collectionProof;
 
         private State(Selection selection, Status status, String collectionDay, String method, String clearance,
-                      String replacesSpecimen, ResultSource resultSource) {
+                      String replacesSpecimen, ResultSource resultSource, String previousRevision,
+                      PrepCreatinineResults.CollectionProvenance collectionProof) {
             this.selection = selection;
             this.status = status;
             this.collectionDay = collectionDay;
@@ -74,6 +78,8 @@ public final class PrEPCreatinineSpecimens {
             this.clearance = clearance;
             this.replacesSpecimen = replacesSpecimen;
             this.resultSource = resultSource;
+            this.previousRevision = previousRevision;
+            this.collectionProof = collectionProof;
         }
     }
 
@@ -83,7 +89,14 @@ public final class PrEPCreatinineSpecimens {
         final long recordedAt;
         final String outcome;
 
+        final PrepCreatinineResults.Result input;
+
         ResultSource(String visitId, String submissionId, long recordedAt, String outcome) {
+            this(visitId, submissionId, recordedAt, outcome, null);
+        }
+
+        ResultSource(String visitId, String submissionId, long recordedAt, String outcome,
+                     PrepCreatinineResults.Result input) {
             this.visitId = required(visitId);
             this.submissionId = required(submissionId);
             if (recordedAt <= 0) {
@@ -94,6 +107,7 @@ public final class PrEPCreatinineSpecimens {
                 throw new IllegalArgumentException("Missing or invalid exact creatinine outcome");
             }
             this.outcome = outcome;
+            this.input = input;
         }
     }
 
@@ -113,12 +127,26 @@ public final class PrEPCreatinineSpecimens {
         return hasTable(db) ? one(db, "client_id = ? AND revision = ?", new String[]{clientId, opaqueRevision}) : null;
     }
 
+    static State forProjection(SQLiteDatabase db, String clientId, String specimenId) {
+        return hasTable(db) ? one(db, "client_id = ? AND specimen_id = ?", new String[]{clientId, specimenId}) : null;
+    }
+
+    static Selection original(String clientId, String visitId, String sourceSubmission, String specimenId) {
+        return new Selection(clientId, visitId, sourceSubmission, specimenId, "registration").next("register");
+    }
+
     public static List<State> pending(SQLiteDatabase db, String clientId) {
         return latest(db, clientId, Status.PENDING);
     }
 
     public static List<State> results(SQLiteDatabase db, String clientId) {
         return latest(db, clientId, Status.RESULT);
+    }
+
+    static List<State> unreplacedLosses(SQLiteDatabase db, String clientId) {
+        List<State> states = latest(db, clientId, Status.LOST);
+        states.removeIf(state -> one(db, "replaces_specimen = ?", new String[]{state.selection.specimenId}) != null);
+        return states;
     }
 
     private static List<State> latest(SQLiteDatabase db, String clientId, Status status) {
@@ -148,9 +176,9 @@ public final class PrEPCreatinineSpecimens {
 
     private static State register(SQLiteDatabase db, String clientId, String visitId, String sourceSubmission,
                                   String specimenId, String collectionDay, String replaces) {
-        Selection origin = new Selection(clientId, visitId, sourceSubmission, specimenId, "registration");
-        Selection selected = origin.next("register");
-        State state = new State(selected, Status.PENDING, collectionDay, null, null, replaces, null);
+        Selection selected = original(clientId, visitId, sourceSubmission, specimenId);
+        State state = new State(selected, Status.PENDING, collectionDay, null, null, replaces, null, null, collectionDay == null ? null
+                        : PrepCreatinineResults.CollectionProvenance.EXPLICITLY_RECORDED);
         State existing = exactRevision(db, selected);
         if (existing != null) {
             return verifyReplay(existing, state);
@@ -164,19 +192,26 @@ public final class PrEPCreatinineSpecimens {
 
     public static State recordResult(SQLiteDatabase db, Selection selected, String documentedCollectionDay,
                                      String method, String canonicalClearance) {
-        return recordResult(db, selected, documentedCollectionDay, method, canonicalClearance, null, false);
+        return recordResult(db, selected, documentedCollectionDay, method, canonicalClearance, null, false, null);
     }
 
     static State recordProcessedResult(SQLiteDatabase db, Selection selected, String documentedCollectionDay,
                                        String method, String canonicalClearance, ResultSource source,
                                        boolean requiresSinglePending) {
         return recordResult(db, selected, documentedCollectionDay, method, canonicalClearance,
-                Objects.requireNonNull(source), requiresSinglePending);
+                Objects.requireNonNull(source), requiresSinglePending, null);
+    }
+
+    static State recordProfileResult(SQLiteDatabase db, Selection selected, String documentedCollectionDay,
+                                     ResultSource source, PrepCreatinineResults.CollectionProvenance proof) {
+        Objects.requireNonNull(source.input);
+        return recordResult(db, selected, documentedCollectionDay, source.input.method, source.input.clearanceMlMin,
+                source, false, Objects.requireNonNull(proof));
     }
 
     private static State recordResult(SQLiteDatabase db, Selection selected, String documentedCollectionDay,
                                       String method, String canonicalClearance, ResultSource resultSource,
-                                      boolean requiresSinglePending) {
+                                      boolean requiresSinglePending, PrepCreatinineResults.CollectionProvenance suppliedProof) {
         if (!"lab".equals(method) && !"serum".equals(method)) {
             throw new IllegalArgumentException("Missing creatinine result method");
         }
@@ -194,14 +229,23 @@ public final class PrEPCreatinineSpecimens {
                 }
                 collectionDay = suppliedDay;
             }
+            PrepCreatinineResults.CollectionProvenance proof = source.collectionProof;
+            if (proof == null && collectionDay != null) {
+                proof = suppliedProof != null ? suppliedProof : PrepCreatinineResults.CollectionProvenance.EXPLICITLY_RECORDED;
+            }
+            if (suppliedProof != null && (suppliedProof != proof || collectionDay == null)) {
+                throw new IllegalArgumentException("Collection provenance does not match the selected specimen");
+            }
             // An unchanged Save does not create a result revision.
             if (source.status == Status.RESULT && Objects.equals(source.collectionDay, collectionDay)
                     && method.equals(source.method) && numeric.equals(source.clearance)
+                    && (resultSource == null || resultSource.input == null
+                        || source.resultSource != null && Objects.equals(resultSource.input, source.resultSource.input))
                     && isCurrent(db, selected)) {
                 return source;
             }
             State next = new State(selected.next("result"), Status.RESULT, collectionDay, method, numeric,
-                    source.replacesSpecimen, resultSource);
+                    source.replacesSpecimen, resultSource, selected.revision, proof);
             if (requiresSinglePending && exactRevision(db, next.selection) == null) {
                 List<State> pending = pending(db, selected.clientId);
                 if (pending.size() != 1 || !pending.get(0).selection.revision.equals(selected.revision)) {
@@ -220,7 +264,7 @@ public final class PrEPCreatinineSpecimens {
                 throw new IllegalStateException("The selected creatinine specimen is not pending");
             }
             return advance(db, selected, new State(selected.next("loss"), Status.LOST, source.collectionDay,
-                    null, null, source.replacesSpecimen, null));
+                    null, null, source.replacesSpecimen, null, selected.revision, source.collectionProof));
         });
     }
 
@@ -256,6 +300,8 @@ public final class PrEPCreatinineSpecimens {
         if (existing.status != next.status || !Objects.equals(existing.collectionDay, next.collectionDay)
                 || !Objects.equals(existing.method, next.method) || !Objects.equals(existing.clearance, next.clearance)
                 || !Objects.equals(existing.replacesSpecimen, next.replacesSpecimen)
+                || existing.collectionProof != next.collectionProof
+                || !Objects.equals(existing.previousRevision, next.previousRevision)
                 || !sameResultSource(existing.resultSource, next.resultSource)) {
             throw new IllegalStateException("A different creatinine operation already used this revision");
         }
@@ -265,10 +311,10 @@ public final class PrEPCreatinineSpecimens {
     private static boolean sameResultSource(ResultSource first, ResultSource second) {
         return first == second || first != null && second != null && first.visitId.equals(second.visitId)
                 && first.submissionId.equals(second.submissionId) && first.recordedAt == second.recordedAt
-                && first.outcome.equals(second.outcome);
+                && first.outcome.equals(second.outcome) && Objects.equals(first.input, second.input);
     }
 
-    private static boolean isCurrent(SQLiteDatabase db, Selection selected) {
+    static boolean isCurrent(SQLiteDatabase db, Selection selected) {
         State current = one(db, SPECIMEN, selected.keys());
         return current != null && current.selection.revision.equals(selected.revision);
     }
@@ -289,9 +335,11 @@ public final class PrEPCreatinineSpecimens {
         Selection selected = new Selection(row.getString(0), row.getString(1), row.getString(2),
                 row.getString(3), row.getString(4));
         ResultSource resultSource = row.isNull(10) ? null
-                : new ResultSource(row.getString(10), row.getString(11), row.getLong(12), row.getString(13));
+                : new ResultSource(row.getString(10), row.getString(11), row.getLong(12), row.getString(13),
+                        PrEPCreatinineResultPayload.decode(row.getString(15)));
         return new State(selected, Status.valueOf(row.getString(5)), row.getString(6), row.getString(7),
-                row.getString(8), row.getString(9), resultSource);
+                row.getString(8), row.getString(9), resultSource, row.getString(14),
+                row.isNull(16) ? null : PrepCreatinineResults.CollectionProvenance.valueOf(row.getString(16)));
     }
 
     private static void insert(SQLiteDatabase db, State state, String previousRevision) {
@@ -308,11 +356,15 @@ public final class PrEPCreatinineSpecimens {
         row.put("method", state.method);
         row.put("clearance", state.clearance);
         row.put("replaces_specimen", state.replacesSpecimen);
+        if (state.collectionProof != null) {
+            row.put("collection_proof", state.collectionProof.name());
+        }
         if (state.resultSource != null) {
             row.put("result_visit", state.resultSource.visitId);
             row.put("result_submission", state.resultSource.submissionId);
             row.put("result_recorded_at", state.resultSource.recordedAt);
             row.put("result_outcome", state.resultSource.outcome);
+            row.put("typed_result", PrEPCreatinineResultPayload.encode(state.resultSource.input));
         }
         db.insertOrThrow(TABLE, null, row);
     }
@@ -324,7 +376,8 @@ public final class PrEPCreatinineSpecimens {
                     + " client_id TEXT NOT NULL, source_visit TEXT NOT NULL, source_submission TEXT NOT NULL,"
                     + " specimen_id TEXT NOT NULL, prior_revision TEXT UNIQUE, status TEXT NOT NULL,"
                     + " collection_day TEXT, method TEXT, clearance TEXT, replaces_specimen TEXT,"
-                    + " result_visit TEXT, result_submission TEXT, result_recorded_at INTEGER, result_outcome TEXT)");
+                    + " result_visit TEXT, result_submission TEXT, result_recorded_at INTEGER, result_outcome TEXT,"
+                    + " typed_result TEXT, collection_proof TEXT)");
             db.execSQL("CREATE INDEX IF NOT EXISTS prep_creatinine_specimen_identity ON " + TABLE
                     + " (specimen_id, client_id, source_visit, source_submission)");
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS prep_creatinine_single_replacement ON " + TABLE

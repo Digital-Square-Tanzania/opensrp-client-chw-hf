@@ -77,7 +77,7 @@ public final class PrepTestResults {
                 : null;
     }
 
-    static Row find(SQLiteDatabase db, String clientId, String rowId, String type) {
+    public static Row find(SQLiteDatabase db, String clientId, String rowId, String type) {
         if (StringUtils.isBlank(clientId) || StringUtils.isBlank(rowId) || formName(type) == null) {
             return null;
         }

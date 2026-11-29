@@ -47,6 +47,7 @@
     "prep_supplied_appointment_day": "",
     "prep_exact_legacy_len": "no",
     "prep_crcl_earlier_results_available": false,
+    "prep_len_stock_out_available": false,
     "prep_allergy_reminder": "{{prep_allergy_reminder}}",
     "prep_allergy_other": "{{prep_allergy_other}}"
   },
@@ -441,6 +442,68 @@
               "rules-file": "prep_initiation_relevance.yml"
             }
           }
+        }
+      },
+      {
+        "key": "prep_len_stock_out",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_len_stock_out",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_len_stock_out}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_len_stock_out_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_len_stock_out_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_len_no_medicine_supplied",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_len_no_medicine_supplied",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_len_no_medicine_supplied}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_len_stock_out_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_len_stock_out_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_len_stock_out_confirm_supply}}"
         }
       },
       {

@@ -316,7 +316,7 @@ public final class PrepCreatinineResults {
     public static final class Selection implements Serializable {
         private static final long serialVersionUID = 1L;
         public final String client, row, visit, source, revision;
-        public final String projectedDate, projectedResult, specimenIdentifier;
+        public final String projectionSubmission, projectedDate, projectedResult, specimenIdentifier;
         public final LocalDate collectionDay;
         public final CollectionProvenance collectionProvenance;
         public final SpecimenStatus status;
@@ -327,17 +327,24 @@ public final class PrepCreatinineResults {
         public Selection(PrepTestResults.Row projection, String visit, String source, String specimenIdentifier,
                          LocalDate collectionDay, CollectionProvenance collectionProvenance, SpecimenStatus status,
                          Result result, String previousRevision, boolean revisionAllowed) {
+            this(projection, visit, source, specimenIdentifier, collectionDay, collectionProvenance, status,
+                    result, projection.submissionId, previousRevision, revisionAllowed);
+        }
+
+        public Selection(PrepTestResults.Row projection, String visit, String source, String specimenIdentifier,
+                         LocalDate collectionDay, CollectionProvenance collectionProvenance, SpecimenStatus status,
+                         Result result, String revision, String previousRevision, boolean revisionAllowed) {
             if (!projection.isCreatinine() || projection.marpLink != null
-                    || StringUtils.isAnyBlank(projection.clientId, projection.rowId, projection.submissionId, visit, source)
+                    || StringUtils.isAnyBlank(projection.clientId, projection.rowId, projection.submissionId, visit, source, revision)
                     || (collectionDay == null) != (collectionProvenance == null)
                     || status == null || (status == SpecimenStatus.COMPLETED) != (result != null)
-                    || (result != null && collectionDay == null)
                     || (status == SpecimenStatus.PENDING && StringUtils.isNotBlank(projection.result))) {
                 throw new IllegalArgumentException("Incomplete creatinine specimen state");
             }
             client = projection.clientId;
             row = projection.rowId;
-            revision = projection.submissionId;
+            this.revision = revision;
+            projectionSubmission = projection.submissionId;
             projectedDate = projection.date;
             projectedResult = projection.result;
             this.visit = visit;
@@ -353,7 +360,7 @@ public final class PrepCreatinineResults {
 
         public boolean matches(PrepTestResults.Row projection) {
             return client.equals(projection.clientId) && row.equals(projection.rowId)
-                    && projection.matchesCreatinineSelection(revision, projectedDate, projectedResult);
+                    && projection.matchesCreatinineSelection(projectionSubmission, projectedDate, projectedResult);
         }
 
         public boolean canEdit() {
@@ -375,7 +382,7 @@ public final class PrepCreatinineResults {
 
         public boolean matchesRenderedSelection(Selection other) {
             return other != null && sameSpecimen(other) && revision.equals(other.revision)
-                    && status == other.status
+                    && projectionSubmission.equals(other.projectionSubmission) && status == other.status
                     && revisionAllowed == other.revisionAllowed
                     && Objects.equals(projectedDate, other.projectedDate)
                     && Objects.equals(projectedResult, other.projectedResult)

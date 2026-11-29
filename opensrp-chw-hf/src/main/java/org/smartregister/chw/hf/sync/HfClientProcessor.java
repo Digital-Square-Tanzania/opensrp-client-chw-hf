@@ -119,9 +119,10 @@ public class HfClientProcessor extends CoreClientProcessor {
                     () -> completeProcessing(event))) {
                 return;
             }
-        }
-        if (PrEPCreatinineRegistration.targetsPending(event)) {
-            throw new IllegalStateException("The selected creatinine result requires an exact processing receipt");
+            if (TEST_RESULTS_EVENT.equals(eventType)
+                    && projectUntrackedCreatinine(db, eventClient, clientClassification)) {
+                return;
+            }
         }
         if (PrEP_FOLLOWUP_VISIT.equals(eventType)) {
             projectPrEPVisit(KvpLibrary.getInstance().visitRepository().getWritableDatabase(),
@@ -207,6 +208,41 @@ public class HfClientProcessor extends CoreClientProcessor {
     }
 
     private final ThreadLocal<PrEPProjection> trackedPrEPProjection = new ThreadLocal<>();
+
+    private boolean projectUntrackedCreatinine(SQLiteDatabase db, EventClient eventClient,
+                                                 ClientClassification classification) throws Exception {
+        Event event = eventClient.getEvent();
+        boolean profile = PrEPCreatinineProfileStore.marked(event);
+        boolean screening = PrEPCreatinineRegistration.isLinked(event);
+        if (!profile && !screening && !PrEPCreatinineRegistration.targetsPending(event)
+                && !PrEPCreatinineRegistration.isKnownSpecimen(db, event)) {
+            return false;
+        }
+        db.beginTransactionNonExclusive();
+        try {
+            if (profile) {
+                if (screening || PrEPCreatinineRegistration.targetsPending(event)) {
+                    throw new IllegalStateException("Ambiguous creatinine event route");
+                }
+                PrEPCreatinineProfileStore.replay(db, event);
+            } else if (screening) {
+                boolean resultOnly = PrEPCreatinineRegistration.applyDownloaded(db, event);
+                if (!resultOnly && !PrEPProcessingReceipt.hasProjection(db, event, PREP_HEPATITIS_AND_CRCL_TEST_RESULTS)) {
+                    if (!Boolean.TRUE.equals(processEvent(event, eventClient.getClient(), classification))
+                            || !PrEPProcessingReceipt.hasProjection(db, event, PREP_HEPATITIS_AND_CRCL_TEST_RESULTS)) {
+                        throw new IllegalStateException("The downloaded creatinine projection did not commit");
+                    }
+                }
+            } else if (!PrEPCreatinineRegistration.isOriginalProjection(db, event)) {
+                throw new IllegalStateException("The creatinine operation requires a verified lineage marker");
+            }
+            completeProcessing(event);
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
 
     private void projectTrackedPrEPEvent(SQLiteDatabase db, EventClient eventClient,
                                          ClientClassification classification) throws Exception {

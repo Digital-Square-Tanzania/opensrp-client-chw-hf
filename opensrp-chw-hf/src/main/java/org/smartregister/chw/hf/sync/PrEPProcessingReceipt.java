@@ -6,6 +6,10 @@ import android.database.Cursor;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPLenStockOut;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
 import org.smartregister.chw.kvp.util.Constants;
@@ -27,6 +31,22 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     @Override
     public void record(SQLiteDatabase db, Visit visit, List<org.smartregister.clientandeventmodel.Event> events) {
         // Called within the transaction that persists the queued events and consumes the stage.
+        org.smartregister.clientandeventmodel.Event primary = events.get(0);
+        if (PrEPLenStockOut.claimsNoSupply(primary)) {
+            var day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
+            var details = KvpLibrary.getInstance().visitDetailsRepository().getPrEPVisitDetails(visit.getVisitId())
+                    .stream().collect(java.util.stream.Collectors.groupingBy(
+                            org.smartregister.chw.kvp.domain.VisitDetail::getVisitKey));
+            boolean accepted = !PrEPScreeningInjectableRestriction.verifiedReasons(visit,
+                    details, visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day).isEmpty();
+            PrEPLenStockOut.requireVerified(primary, accepted, day, details);
+            var appointment = org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.evaluateSavedDraft(
+                    visit, details, visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day,
+                    PrEPLenStockOut.evidence(visit, primary, details, accepted, day));
+            if (appointment == null || !appointment.hasSavedDate()) {
+                throw new IllegalStateException("The submitted stock-out referral or appointment changed");
+            }
+        }
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE + " (item_id TEXT PRIMARY KEY NOT NULL,"
                 + " client_id TEXT NOT NULL, encounter TEXT NOT NULL, visit_id TEXT NOT NULL,"
                 + " primary_id TEXT NOT NULL, event_type TEXT NOT NULL, position INTEGER NOT NULL,"
@@ -44,6 +64,15 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
             values.put("event_type", event.getEventType());
             values.put("position", position++);
             db.insertOrThrow(TABLE, null, values);
+        }
+    }
+
+    @Override
+    public boolean hasCreatinineTransition(Visit visit) {
+        try {
+            return PrEPCreatinineLoss.hasAction(new org.json.JSONObject(visit.getJson()));
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException("Cannot read the selected creatinine actions", e);
         }
     }
 
