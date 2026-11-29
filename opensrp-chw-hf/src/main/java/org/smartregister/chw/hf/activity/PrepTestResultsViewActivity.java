@@ -83,8 +83,11 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
     }
 
     public static int title(String clientId, boolean includeMarp) {
-        return !includeMarp && PrepTestResults.hasCreatinine(clientId)
-                ? R.string.prep_test_results : R.string.prep_hepatitis_test_results;
+        if (includeMarp) {
+            return R.string.kvp_heptitis_test;
+        }
+        return PrepTestResults.hasCreatinine(clientId) ? R.string.prep_test_results
+                : R.string.prep_hepatitis_test_results;
     }
 
     @Override

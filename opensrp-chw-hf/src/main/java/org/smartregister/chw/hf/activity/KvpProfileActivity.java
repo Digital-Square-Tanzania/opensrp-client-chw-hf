@@ -476,8 +476,7 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
         String clientId = memberObject.getBaseEntityId();
         boolean hasPrepHepatitis = PrepTestResults.hasHepatitis(clientId);
         if (hasPrepHepatitis || KvpDao.hasTestResults(clientId)) {
-            ((TextView) findViewById(R.id.textview_baseline_results)).setText(hasPrepHepatitis
-                    ? R.string.prep_hepatitis_test_results : org.smartregister.chw.kvp.R.string.hepatitis_test_results);
+            ((TextView) findViewById(R.id.textview_baseline_results)).setText(R.string.kvp_heptitis_test);
             rlTestResults.setVisibility(View.VISIBLE);
             viewSeparator1.setVisibility(View.VISIBLE);
         } else {
