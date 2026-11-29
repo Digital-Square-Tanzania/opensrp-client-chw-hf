@@ -55,6 +55,7 @@
     "prep_diabetes_evidence": "unverified",
     "prep_hypertension_mode": "ordinary",
     "prep_hypertension_evidence": "unverified",
+    "prep_kidney_treatment_evidence": "off",
     "prep_crcl_ordinary": false,
     "prep_crcl_numeric": false,
     "prep_crcl_pending_mode": "",
@@ -1093,6 +1094,63 @@
         }
       },
       {
+        "key": "kidney_disease_treatment_known",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_kidney_disease_treatment}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "started",
+            "text": "{{prep_diabetes_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "started"
+          },
+          {
+            "key": "continuing",
+            "text": "{{prep_diabetes_continuing}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "continuing"
+          },
+          {
+            "key": "discontinued",
+            "text": "{{prep_diabetes_discontinued}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "discontinued"
+          },
+          {
+            "key": "referred",
+            "text": "{{prep_diabetes_referred}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "referred"
+          },
+          {
+            "key": "not_started",
+            "text": "{{prep_diabetes_not_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_started"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_diabetes_answer_required}}"
+        }
+      },
+      {
         "key": "nephrotoxic_drugs",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1899,6 +1957,65 @@
         "type": "toaster_notes",
         "text": "{{prep_crcl_below_60}}",
         "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "kidney_disease_treatment_new",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_kidney_disease_treatment}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "started",
+            "text": "{{prep_diabetes_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "started"
+          },
+          {
+            "key": "referred",
+            "text": "{{prep_diabetes_referred}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "referred"
+          },
+          {
+            "key": "not_started",
+            "text": "{{prep_diabetes_not_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_started"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_diabetes_answer_required}}"
+        }
+      },
+      {
+        "key": "kidney_disease_treatment_unverified",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_kidney_disease_treatment_unverified}}",
+        "toaster_type": "info",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

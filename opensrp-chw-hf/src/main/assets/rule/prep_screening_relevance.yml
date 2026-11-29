@@ -232,6 +232,14 @@ condition: "(global_prep_hypertension_mode == 'legacy' && step1_blood_pressure !
 actions:
   - "isRelevant = true"
 ---
+name: step1_kidney_disease_treatment_known
+description: offer treatment choices for explicitly known kidney disease
+priority: 1
+condition: "global_prep_kidney_treatment_evidence == 'verified' && step1_hypertension_screening != ''
+            && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease)"
+actions:
+  - "isRelevant = true"
+---
 name: step1_nephrotoxic_drugs
 description: nephrotoxic_drugs relevance
 priority: 1
@@ -395,6 +403,35 @@ condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl
               step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
               global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'below_60'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_kidney_disease_treatment_new
+description: offer treatment choices for a newly detected finding on the current creatinine screen
+priority: 1
+condition: "global_prep_kidney_treatment_evidence == 'verified' && global_prep_crcl_numeric
+            && global_prep_crcl_pending_mode != 'multiple' && step1_hypertension_screening != ''
+            && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
+            && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+            && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
+              step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
+              global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+              step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'below_60'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_kidney_disease_treatment_unverified
+description: explain why treatment choices are held for a positive kidney context
+priority: 1
+condition: "global_prep_kidney_treatment_evidence == 'unverified' && step1_hypertension_screening != ''
+            && (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease)
+              || (global_prep_crcl_numeric && global_prep_crcl_pending_mode != 'multiple'
+                && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
+                && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+                && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
+                  step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
+                  global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+                  step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'below_60'))"
 actions:
   - "isRelevant = true"
 ---
