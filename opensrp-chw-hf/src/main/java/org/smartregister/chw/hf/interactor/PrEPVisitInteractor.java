@@ -766,14 +766,31 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     public void prepareOtherServicesLaunch(JSONObject prepared, Consumer<JSONObject> onReady) {
-        if (historyEdit) {
-            onReady.accept(prepared);
-            return;
-        }
         appExecutors.diskIO().execute(() -> {
-            JSONObject launch = otherServicesLaunchCopy(prepared, new Date(), TimeZone.getDefault());
+            Date now = new Date();
+            TimeZone zone = TimeZone.getDefault();
+            JSONObject launch = historyEdit ? historicalOtherServicesCopy(prepared, now, zone)
+                    : otherServicesLaunchCopy(prepared, now, zone);
             appExecutors.mainThread().execute(() -> onReady.accept(launch));
         });
+    }
+
+    private JSONObject historicalOtherServicesCopy(JSONObject prepared, Date now, TimeZone zone) {
+        try {
+            Visit selected = resolveSelection(now, zone);
+            Event saved = MarpPepVisitInteractor.readEvent(selected);
+            if (!isExactSavedEvent(selected, saved)) {
+                return null;
+            }
+            if (!PrEPOtherServicesActionHelper.hasLegacyPepReferral(saved.getObs())) {
+                return prepared;
+            }
+            return PrEPOtherServicesActionHelper.withSavedReferral(prepared, saved.getObs(),
+                    savedDetailFields(loadDetails(selected)));
+        } catch (JSONException | RuntimeException e) {
+            Timber.d("PrEP Other Services History selection unavailable (%s)", e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private JSONObject otherServicesLaunchCopy(JSONObject prepared, Date now, TimeZone zone) {
