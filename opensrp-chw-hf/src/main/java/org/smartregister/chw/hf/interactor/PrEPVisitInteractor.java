@@ -984,7 +984,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 cardFields.add("crcl_test_date");
                 savedCard.getObs().removeIf(obs -> "crcl_test_date".equals(obs.getFormSubmissionField()));
             }
-            if (!historyEdit && previous != null && Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName)) {
+            if (previous != null && Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName)
+                    && (!historyEdit || PrEPOtherServicesActionHelper.hasLegacyPepReferral(event.getObs()))) {
                 if (!isExactSavedEvent(previous, event)) {
                     throw new IllegalStateException("The saved PrEP event does not match the selected visit");
                 }

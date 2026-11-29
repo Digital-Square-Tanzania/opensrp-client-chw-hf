@@ -30,7 +30,7 @@ final class PrEPOtherServicesCodedReferralPrefill {
     private static final String DESTINATION_REFERRAL_OTHER = "services_and_referral_other";
     private static final String DESTINATION_VACCINATION = "vaccination";
     private static final List<String> CODED_REFERRALS =
-            Arrays.asList("psychosocial", "legal_service", "iga1", "sti", "rch", "pep");
+            Arrays.asList("psychosocial", "legal_service", "iga1", "sti", "rch");
     private static final Map<String, String> LOCALIZED_CAPTION_KEYS;
 
     static {

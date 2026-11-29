@@ -18,6 +18,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.clientandeventmodel.Event;
@@ -145,6 +146,34 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
         return new JSONObject(new String(fixture, StandardCharsets.UTF_8));
     }
 
+    @Test
+    public void ignoresMarpPepWhilePreservingTheOtherReferralMappings() throws Exception {
+        for (String app : List.of("en", "sw")) {
+            String phone = "en".equals(app) ? "sw" : "en";
+            JSONObject form = prepared();
+            for (String code : List.of("pep", "none")) {
+                Visit source = source(SOURCE, code);
+                String stored = source.getJson();
+                assertTrue(project(app, phone, form, source).isEmpty());
+                assertEquals(stored, source.getJson());
+            }
+            Visit mixed = source(SOURCE, "mat", "sti", "pep", "cecap", "fp", "iga1", COVID, "vmmc",
+                    "legal_service", "rch", "psychosocial", "hvbc");
+            String stored = mixed.getJson();
+            String vaccination = "en".equals(app) ? "COVID vaccination" : "Chanjo ya UVIKO";
+            String other = "en".equals(app) ? "VMMC\nFamily Planning\nHepatitis B & C\nCECAP\nMAT"
+                    : "VMMC\nUzazi wa Mpango\nHoma ya Ini B & C\nSaratani ya shingo ya kizazi\nHuduma za MAT";
+            assertProjection(project(app, phone, form, mixed),
+                    Set.of("other", VACCINATION, "psychosocial", "legal_service", "iga1", "sti", "rch"),
+                    vaccination, other);
+            JSONObject male = PrEPOtherServicesActionHelper.withNewCardOptions(form, "Male", List.of(), Set.of());
+            assertProjection(project(app, phone, male, mixed),
+                    Set.of("other", VACCINATION, "psychosocial", "legal_service", "iga1", "sti"),
+                    vaccination, other);
+            assertEquals(stored, mixed.getJson());
+        }
+    }
+
     private static JSONObject field(JSONObject form, String key) throws Exception {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         for (int index = 0; index < fields.length(); index++) {
@@ -163,8 +192,9 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
         assertTrue(PreferenceManager.getDefaultSharedPreferences(context).edit().putString("locale", app).commit());
         Calendar day = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
         day.setTime(Date.from(SUBMITTED_AT));
-        return PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(form,
-                Map.of(), Arrays.asList(rows), CLIENT, day, context);
+        List<Visit> visits = Arrays.asList(rows);
+        var vmmc = PrEPOtherServicesVmmcPrefill.project(visits, CLIENT, day);
+        return PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(form, vmmc, visits, CLIENT, day, context);
     }
 
     private static void assertProjection(Map<String, List<VisitDetail>> result, Set<String> codes,

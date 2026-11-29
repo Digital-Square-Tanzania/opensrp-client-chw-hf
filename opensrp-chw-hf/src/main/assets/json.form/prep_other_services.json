@@ -53,6 +53,7 @@
     "next_visit_date_future": "{{next_visit_date_future}}",
     "prep_appointment_correct_supply": "{{prep_appointment_correct_supply}}",
     "prep_appointment_correct_stock_out": "{{prep_appointment_correct_stock_out}}",
+    "prep_legacy_pep_referral": "{{referrals_legacy_pep}}",
     "prep_stock_out_referral_active": false,
     "prep_stock_out_referral_required": "{{prep_stock_out_referral_required}}",
     "prep_stock_out_appointment_guidance": "{{prep_stock_out_appointment_guidance}}",
@@ -498,11 +499,11 @@
             "openmrs_entity_id": "iga1"
           },
           {
-            "key": "pep",
-            "text": "PEP",
+            "key": "prep",
+            "text": "{{referrals_prep}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
-            "openmrs_entity_id": "pep"
+            "openmrs_entity_id": "prep"
           },
           {
             "key": "sti",

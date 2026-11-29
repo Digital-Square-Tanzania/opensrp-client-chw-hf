@@ -39,6 +39,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
     private static final String REFERRALS = "services_and_referral";
     private static final String RCH = "rch";
     private static final String REFERRAL_OTHER = "services_and_referral_other";
+    private static final String LEGACY_PEP = "pep";
     private static final String OTHER = "other";
     private static final String PREFILL_NOTICE = "prep_condom_prefill_notice";
 
@@ -325,6 +326,10 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             return prepared;
         }
         List<String> savedCodes = exactReferralValues(observations, REFERRALS);
+        boolean legacyPep = savedCodes.contains(LEGACY_PEP);
+        if (legacyPep) {
+            savedCodes.remove(LEGACY_PEP);
+        }
         List<String> savedText = exactReferralValues(observations, REFERRAL_OTHER);
         boolean restoreText = !detailAnswers.contains(REFERRAL_OTHER) && !hasPreparedValue(specify)
                 && savedText.size() == 1 && (savedCodes.isEmpty() || savedCodes.contains(OTHER));
@@ -334,14 +339,25 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
                 && (!savedCodes.contains("none") || savedCodes.size() == 1)
                 && (!savedCodes.contains(OTHER) || hasPreparedValue(specify) || restoreText);
         restoreText = restoreText && (checked.contains(OTHER) || (restoreChoice && savedCodes.contains(OTHER)));
-        if (!restoreChoice && !restoreText) {
+        if (!restoreChoice && !restoreText && !legacyPep) {
             return prepared;
         }
 
         JSONObject copy = new JSONObject(prepared.toString());
         JSONArray copyFields = copy.getJSONObject("step1").getJSONArray("fields");
+        JSONObject choice = uniqueByKey(copyFields, REFERRALS);
+        if (legacyPep) {
+            String note = "\n" + copy.getJSONObject("global").getString("prep_legacy_pep_referral");
+            String label = choice.getString("label");
+            if (!label.endsWith(note)) {
+                choice.put("label", label + note);
+            }
+            if (savedCodes.isEmpty()) {
+                // The exact saved PEP already answers this list. Stock-out reapplies its actual-referral rule.
+                choice.remove("v_required");
+            }
+        }
         if (restoreChoice) {
-            JSONObject choice = uniqueByKey(copyFields, REFERRALS);
             JSONArray options = choice.getJSONArray("options");
             for (int i = 0; i < options.length(); i++) {
                 JSONObject option = options.getJSONObject(i);
@@ -355,10 +371,21 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
         return copy;
     }
 
+    public static boolean hasLegacyPepReferral(List<Obs> observations) {
+        return exactReferralValues(observations, REFERRALS).contains(LEGACY_PEP);
+    }
+
     public static Set<String> hiddenReferralAnswers(JSONObject prepared, List<Obs> previous, List<Obs> submitted)
             throws JSONException {
         JSONObject referrals = uniqueByKey(prepared.getJSONObject("step1").getJSONArray("fields"), REFERRALS);
+        List<String> savedCodes = exactReferralValues(previous, REFERRALS);
+        Set<String> mappedCodes = mappedReferralCodes(referrals);
         Set<String> checked = checkedOptions(referrals);
+        if (savedCodes.contains(LEGACY_PEP)) {
+            // Compare with the original editable answers, even when History reopened a staged edit.
+            checked = new HashSet<>(savedCodes);
+            checked.retainAll(mappedCodes);
+        }
         if (!checked.equals(new HashSet<>(exactReferralValues(submitted, REFERRALS)))) {
             return Collections.emptySet();
         }
@@ -366,8 +393,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
         // The provider left the referral selection alone. Blank output cannot clear a stored answer
         // the form did not show, and recognized choices cannot replace an unrendered legacy code.
         Set<String> retained = new HashSet<>();
-        List<String> savedCodes = exactReferralValues(previous, REFERRALS);
-        if ((checked.isEmpty() || savedCodes.isEmpty() || !mappedReferralCodes(referrals).containsAll(savedCodes))
+        if ((checked.isEmpty() || savedCodes.isEmpty() || !mappedCodes.containsAll(savedCodes))
                 && hasStoredAnswer(previous, REFERRALS)) {
             retained.add(REFERRALS);
         }
