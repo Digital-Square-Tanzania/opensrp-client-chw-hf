@@ -37,7 +37,7 @@ public final class PrEPAppointmentWindow {
         }
 
         LocalDate suggestedDate = actualDay.plusDays(Integer.parseInt(daysSupplied));
-        LocalDate earliestDate = suggestedDate.minusDays(DAYS_EITHER_SIDE);
+        LocalDate earliestDate = originalEarliestDate(suggestedDate);
         LocalDate tomorrow = clinicDay.plusDays(1);
         if (earliestDate.isBefore(tomorrow)) {
             earliestDate = tomorrow;
@@ -51,6 +51,15 @@ public final class PrEPAppointmentWindow {
 
     public LocalDate getEarliestDate() {
         return earliestDate;
+    }
+
+    /** Lower bound before applying the facility clinic-day floor. */
+    public LocalDate getOriginalEarliestDate() {
+        return originalEarliestDate(suggestedDate);
+    }
+
+    private static LocalDate originalEarliestDate(LocalDate suggestedDate) {
+        return suggestedDate.minusDays(DAYS_EITHER_SIDE);
     }
 
     public LocalDate getLatestDate() {

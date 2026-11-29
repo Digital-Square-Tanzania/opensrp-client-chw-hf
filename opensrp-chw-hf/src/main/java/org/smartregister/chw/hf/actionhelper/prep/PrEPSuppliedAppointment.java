@@ -36,6 +36,7 @@ public final class PrEPSuppliedAppointment {
     public static final String GUIDANCE_FIELD = "prep_appointment_guidance";
     public static final String CLINIC_DAY = "prep_supplied_appointment_day";
     private static final String GUIDANCE_TEMPLATE = "prep_supplied_appointment_guidance";
+    private static final String ELAPSED_GUIDANCE = "prep_elapsed_appointment_guidance";
     private static final String RANGE_ERROR = "prep_supplied_appointment_range_error";
     private static final String FUTURE_ERROR = "next_visit_date_future";
     private static final String STATUS = "prep_status";
@@ -50,9 +51,10 @@ public final class PrEPSuppliedAppointment {
     public enum Decision {
         SUPPLIED(null),
         STOCK_OUT(null),
+        ELAPSED_WINDOW(null),
         CORRECT_SUPPLY("prep_appointment_correct_supply"),
         INCOMPLETE_STOCK_OUT("prep_appointment_correct_stock_out"),
-        ELAPSED_WINDOW("prep_appointment_elapsed_window");
+        WINDOW_ENDS_TODAY("prep_appointment_elapsed_window");
 
         private final String guidanceKey;
 
@@ -187,10 +189,14 @@ public final class PrEPSuppliedAppointment {
             if (window == null || !matchesSupplyDetails(draft, details, event)) {
                 return blocked(Decision.CORRECT_SUPPLY, clinicDay);
             }
-            if (!window.hasSelectableDate()) {
-                return blocked(Decision.ELAPSED_WINDOW, clinicDay);
+            Decision outcome = Decision.SUPPLIED;
+            if (window.getLatestDate().isBefore(clinicDay)) {
+                outcome = Decision.ELAPSED_WINDOW;
+            } else if (!window.hasSelectableDate()) {
+                // The last calendar date is today, so the original window has not fully passed.
+                outcome = Decision.WINDOW_ENDS_TODAY;
             }
-            return new PrEPSuppliedAppointment(Decision.SUPPLIED, clinicDay, actualDay, window, days, savedDate);
+            return new PrEPSuppliedAppointment(outcome, clinicDay, actualDay, window, days, savedDate);
         } catch (RuntimeException e) {
             return blocked(explicitNoSupply ? Decision.INCOMPLETE_STOCK_OUT : Decision.CORRECT_SUPPLY, clinicDay);
         }
@@ -298,6 +304,23 @@ public final class PrEPSuppliedAppointment {
         return decision.guidanceKey;
     }
 
+    public LocalDate getActualDispensingDay() {
+        return actualDay;
+    }
+
+    /** Returns the verified Part 21 duration in its saved form. */
+    public String getDaysSupplied() {
+        return days;
+    }
+
+    public LocalDate getOriginalWindowStart() {
+        return window == null ? null : window.getOriginalEarliestDate();
+    }
+
+    public LocalDate getOriginalWindowEnd() {
+        return window == null ? null : window.getLatestDate();
+    }
+
     /** Validates the returned date from an already scoped Other Services card. */
     public boolean allows(Event card) {
         return allows(value(codedAnswer(card, DATE_FIELD)));
@@ -305,8 +328,17 @@ public final class PrEPSuppliedAppointment {
 
     public boolean allows(String date) {
         LocalDate enteredDate = PrEPScreeningHivHistory.parseFormDate(date);
-        return decision == Decision.STOCK_OUT ? enteredDate != null && enteredDate.isAfter(clinicDay)
+        return requiresFutureDate() ? enteredDate != null && enteredDate.isAfter(clinicDay)
                 : decision == Decision.SUPPLIED && window.allows(enteredDate);
+    }
+
+    private boolean requiresFutureDate() {
+        return decision == Decision.STOCK_OUT || decision == Decision.ELAPSED_WINDOW;
+    }
+
+    /** Returns the exact saved appointment in form format, independent of current date validation. */
+    public String getVerifiedSavedAppointment() {
+        return savedDate;
     }
 
     public boolean hasSavedDate() {
@@ -330,7 +362,12 @@ public final class PrEPSuppliedAppointment {
             }
             return;
         }
-        if (decision == Decision.STOCK_OUT) {
+        if (requiresFutureDate()) {
+            if (decision == Decision.ELAPSED_WINDOW) {
+                guidance.put("text", global.getString(ELAPSED_GUIDANCE)
+                        .replace("{min}", format(getOriginalWindowStart()))
+                        .replace("{max}", format(getOriginalWindowEnd())));
+            }
             appointment.remove("max_date");
             appointment.remove("value");
             appointment.put("min_date", format(clinicDay.plusDays(1)))

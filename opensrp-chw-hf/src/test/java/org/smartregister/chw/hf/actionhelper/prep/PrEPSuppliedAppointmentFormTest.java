@@ -57,6 +57,53 @@ import java.util.concurrent.TimeUnit;
 @Config(application = Application.class, sdk = 28)
 public class PrEPSuppliedAppointmentFormTest {
     @Test
+    public void elapsedWindowShowsOriginalBoundsAndRequiresABlankStartFutureChoiceInBothLocales() throws Exception {
+        assertTrue(android.os.SystemClock.setCurrentTimeMillis(Instant.parse("2026-12-15T10:06:00Z").toEpochMilli()));
+        org.joda.time.LocalDate clinicDay = new org.joda.time.LocalDate(2026, 12, 15);
+        for (String language : List.of("en", "sw")) {
+            Fixture fixture = new Fixture("len", "10-11-2026", "30", null);
+            JSONObject prepared = prepareOtherServices(language, fixture, fixture.evaluate(clinicDay, null));
+            JSONObject appointment = otherField(prepared, DATE_FIELD);
+            String guidance = language.equals("sw")
+                    ? "Muda wa awali wa hudhurio (07-12-2026 hadi 13-12-2026) umepita. Chagua tarehe mpya baada ya leo."
+                    : "The original appointment window (07-12-2026 to 13-12-2026) has passed. Choose a new date after today.";
+            assertEquals(guidance, otherField(prepared, GUIDANCE_FIELD).getString("text"));
+            assertFalse(appointment.has("value"));
+            assertEquals("16-12-2026", appointment.getString("min_date"));
+            assertFalse(appointment.has("max_date"));
+
+            String required = appointment.getJSONObject("v_required").getString("err");
+            String future = language.equals("sw") ? "Chagua tarehe baada ya leo" : "Choose a date after today";
+            for (LocalDate date : List.of(LocalDate.of(2026, 12, 16), LocalDate.of(2027, 1, 14))) {
+                try (ActivityController<KvpJsonWizardFormActivity> controller = open(prepared)) {
+                    KvpJsonWizardFormActivity activity = controller.get();
+                    assertTrue(widget(activity, EditText.class, DATE_FIELD, null).getText().toString().isEmpty());
+                    select(activity, "condoms_given", "no");
+                    assertDateRejected(activity, required);
+                    assertPickerBounds(activity, LocalDate.of(2026, 12, 16), null);
+                    chooseDate(activity, DATE_FIELD, date);
+                    String selected = otherField(save(activity), DATE_FIELD).getString("value");
+                    assertEquals(date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")), selected);
+                    Fixture retained = new Fixture("len", "10-11-2026", "30", selected);
+                    JSONObject reopened = prepareOtherServices(language, retained, retained.evaluate(clinicDay, null));
+                    assertEquals(selected, otherField(reopened, DATE_FIELD).getString("value"));
+                    assertEquals(guidance, otherField(reopened, GUIDANCE_FIELD).getString("text"));
+                }
+            }
+            for (String invalid : List.of("14-12-2026", "15-12-2026")) {
+                JSONObject restored = new JSONObject(prepared.toString());
+                otherField(restored, DATE_FIELD).put("value", invalid);
+                try (ActivityController<KvpJsonWizardFormActivity> controller = open(restored)) {
+                    KvpJsonWizardFormActivity activity = controller.get();
+                    select(activity, "condoms_given", "no");
+                    settle(activity);
+                    assertDateRejected(activity, restoredDateError(activity, required, future));
+                }
+            }
+        }
+    }
+
+    @Test
     public void ordinaryStockOutStartsBlankAndNativeSaveRequiresAFutureClinicDate() throws Exception {
         assertTrue(android.os.SystemClock.setCurrentTimeMillis(Instant.parse("2026-11-29T10:06:00Z").toEpochMilli()));
         org.joda.time.LocalDate clinicDay = new org.joda.time.LocalDate(2026, 11, 29);

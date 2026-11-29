@@ -10,6 +10,7 @@ import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.INCOMPLETE_STOCK_OUT;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.STOCK_OUT;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.SUPPLIED;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.WINDOW_ENDS_TODAY;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
 import com.google.gson.Gson;
@@ -160,6 +161,59 @@ public class PrEPSuppliedAppointmentTest {
         assertFalse(replacement.hasSavedDate());
         assertFalse(replacement.allows("07-12-2026"));
         assertTrue(replacement.allows("26-12-2026"));
+    }
+
+    @Test
+    public void elapsedWindowRequiresNewFutureAppointmentAndRetainsVerifiedSupplyForReadback() {
+        LocalDate clinicDay = new LocalDate(2026, 12, 15);
+        Fixture fresh = new Fixture("len", "10-11-2026", "30", null);
+        PrEPSuppliedAppointment elapsed = fresh.evaluate(clinicDay, null);
+        assertEquals(ELAPSED_WINDOW, elapsed.getDecision());
+        assertNull(elapsed.getCorrectionKey());
+        assertEquals(new LocalDate(2026, 11, 10), elapsed.getActualDispensingDay());
+        assertEquals("30", elapsed.getDaysSupplied());
+        assertEquals(new LocalDate(2026, 12, 7), elapsed.getOriginalWindowStart());
+        assertEquals(new LocalDate(2026, 12, 13), elapsed.getOriginalWindowEnd());
+        assertNull(elapsed.getVerifiedSavedAppointment());
+        for (String invalid : new String[]{null, "", "13-12-2026", "14-12-2026", "15-12-2026", "16/12/2026"}) {
+            assertFalse(elapsed.allows(invalid));
+        }
+        assertTrue(elapsed.allows("16-12-2026"));
+        assertTrue(elapsed.allows("14-01-2027"));
+        assertFalse(elapsed.hasSavedDate());
+
+        Fixture reopened = new Fixture("len", "10-11-2026", "30", "16-12-2026");
+        PrEPSuppliedAppointment exact = reopened.evaluate(clinicDay, null);
+        assertTrue(exact.hasSavedDate());
+        assertEquals("16-12-2026", exact.getVerifiedSavedAppointment());
+        reopened.details.get("next_visit_date").get(0).setVisitId("other-visit");
+        assertFalse(reopened.evaluate(clinicDay, null).hasSavedDate());
+        assertNull(reopened.evaluate(clinicDay, null).getVerifiedSavedAppointment());
+        Fixture stale = new Fixture("len", "10-11-2026", "30", "13-12-2026");
+        PrEPSuppliedAppointment staleDate = stale.evaluate(clinicDay, null);
+        assertEquals("13-12-2026", staleDate.getVerifiedSavedAppointment());
+        assertFalse(staleDate.hasSavedDate());
+    }
+
+    @Test
+    public void futureSliceLastClinicDayAndUnverifiedPairKeepSeparateDecisions() {
+        Fixture fixture = new Fixture("len", "10-11-2026", "30", null);
+        PrEPSuppliedAppointment stillOpen = fixture.evaluate(new LocalDate(2026, 12, 12), null);
+        assertEquals(SUPPLIED, stillOpen.getDecision());
+        assertEquals(new LocalDate(2026, 12, 7), stillOpen.getOriginalWindowStart());
+        assertFalse(stillOpen.allows("12-12-2026"));
+        assertTrue(stillOpen.allows("13-12-2026"));
+        assertFalse(stillOpen.allows("14-12-2026"));
+
+        PrEPSuppliedAppointment endsToday = fixture.evaluate(new LocalDate(2026, 12, 13), null);
+        assertEquals(WINDOW_ENDS_TODAY, endsToday.getDecision());
+        assertFalse(endsToday.allows("14-12-2026"));
+
+        fixture.details.remove("prep_days_supplied");
+        PrEPSuppliedAppointment correction = fixture.evaluate(new LocalDate(2026, 12, 15), null);
+        assertEquals(CORRECT_SUPPLY, correction.getDecision());
+        assertNull(correction.getOriginalWindowStart());
+        assertFalse(correction.allows("16-12-2026"));
     }
 
     @Test

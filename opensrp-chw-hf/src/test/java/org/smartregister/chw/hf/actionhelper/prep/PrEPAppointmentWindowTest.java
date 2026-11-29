@@ -94,6 +94,7 @@ public class PrEPAppointmentWindowTest {
         assertEquals(new LocalDate(2026, 12, 13), normal.getLatestDate());
         PrEPAppointmentWindow clipped = PrEPAppointmentWindow.fromSavedSupply(dispensed, entered, "1");
         assertEquals(new LocalDate(2026, 11, 11), clipped.getSuggestedDate());
+        assertEquals(new LocalDate(2026, 11, 8), clipped.getOriginalEarliestDate());
         assertEquals(new LocalDate(2026, 11, 13), clipped.getEarliestDate());
         assertTrue(clipped.hasSelectableDate());
         assertFalse(clipped.allows(entered));
