@@ -20,7 +20,6 @@ import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.interactors.JsonFormInteractor;
 import com.vijay.jsonwizard.interfaces.JsonApi;
 import com.vijay.jsonwizard.presenters.JsonWizardFormFragmentPresenter;
-import com.vijay.jsonwizard.rules.RulesEngineDateUtil;
 import com.vijay.jsonwizard.utils.Utils;
 import com.vijay.jsonwizard.utils.ValidationStatus;
 
@@ -28,6 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationDate;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.utils.MarpAgywScreening;
@@ -116,7 +116,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                     && MarpPregnancyScreening.ENROLLMENT_STEP.equals(mStepName)) {
                 JSONObject clientGroup = JsonFormUtils.getFieldJSONObject(step.optJSONArray(FIELDS), "client_group");
                 clientGroup.put(VALUE, MarpPregnancyScreening.GROUP_CODE);
-            } else if (currentJsonState.getString(ENCOUNTER_TYPE).equalsIgnoreCase(formFragment.getString(R.string.prep_initiation)) && mStepName.equals("step2")) {
+            } else if ("PrEP Initiation".equals(currentJsonState.optString(ENCOUNTER_TYPE)) && mStepName.equals("step2")) {
                     JSONObject prepStatusObj = JsonFormUtils.getFieldJSONObject(currentJsonState.getJSONObject("step1").getJSONArray(FIELDS), "prep_status");
                     String prepStatus = "";
                     if (prepStatusObj.has(VALUE)) {
@@ -128,9 +128,11 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                         originalPrepInitiationDate = originalPrepInitiationDateObj.getString(VALUE);
                     }
 
-                    JSONObject prepInitiationDateObj = JsonFormUtils.getFieldJSONObject(step.getJSONArray(FIELDS), "prep_initiation_date");
+                    JSONObject prepInitiationDateObj = JsonFormUtils.getFieldJSONObject(step.getJSONArray(FIELDS), PrEPInitiationDate.FIELD);
                     if (prepStatus.equalsIgnoreCase("initiated")) {
-                        prepInitiationDateObj.put(VALUE, new RulesEngineDateUtil().getDateToday());
+                        JSONObject global = currentJsonState.optJSONObject("global");
+                        prepInitiationDateObj.put(VALUE, global == null ? ""
+                                : global.optString(PrEPInitiationDate.FORM_DAY));
                     } else if (prepStatus.equalsIgnoreCase("continuing") || prepStatus.equalsIgnoreCase("re_start")) {
                         prepInitiationDateObj.put(VALUE, originalPrepInitiationDate);
                     } else {
@@ -139,8 +141,8 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
                     try {
                         JSONObject numberOfPillsObj = JsonFormUtils.getFieldJSONObject(step.getJSONArray(FIELDS), "prep_pills_number");
-                        if (prepInitiationDateObj.has(VALUE)) {
-                            int monthsBetween = monthsBetween(new SimpleDateFormat(
+                        if (prepStatus.equalsIgnoreCase("initiated") || prepInitiationDateObj.has(VALUE)) {
+                            int monthsBetween = prepStatus.equalsIgnoreCase("initiated") ? 0 : monthsBetween(new SimpleDateFormat(
                                     NATIIVE_FORM_DATE_FORMAT_PATTERN, Locale.ENGLISH).parse(prepInitiationDateObj.getString(VALUE)));
                             if (monthsBetween >= 6) {
                                 numberOfPillsObj.put(V_MAX, new JSONObject("{\"value\":\"90\",\"err\":\"Number of pills must be equal to or less than  90\"}"));

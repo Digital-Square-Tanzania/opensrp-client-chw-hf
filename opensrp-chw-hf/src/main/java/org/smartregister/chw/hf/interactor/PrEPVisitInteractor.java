@@ -13,8 +13,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
+
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTime;
+import org.joda.time.DateTimeUtils;
 import org.joda.time.DateTimeZone;
 import org.joda.time.LocalDate;
 import org.joda.time.format.DateTimeFormat;
@@ -30,6 +33,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons.Disposition;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationDate;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHepatitis;
@@ -71,6 +75,7 @@ import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
@@ -91,6 +96,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     private static final String VISIT_TYPE_FIELD = "visit_type";
     private static final String STOPPING_REASONS_FIELD = "reasons_stopping_prep";
     private static final String HIV_POSITIVE_REASON = "hiv_positive";
+    private static final List<String> INITIATION_FORM_METADATA = Arrays.asList("start", "end",
+            "deviceid", "subscriberid", "simserial", "phonenumber",
+            "minimum_date_for_next_visit", "maximum_date_for_next_visit",
+            "original_prep_initiation_date_for_continuing_clients");
     private static final String[] RETURNING_SUBMIT_FIELDS = {VISIT_TYPE_FIELD, "place", "diabetes",
             "should_initiate", "prep_hiv_testing", "prep_hiv_result", "prep_status", "condoms_given", APPOINTMENT};
     private static final DateTimeFormatter APPOINTMENT_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
@@ -229,7 +238,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private void write(Map<String, CardSave> cards, PrEPVisitWrite action, SaveResult callback) {
         appExecutors.diskIO().execute(() -> {
-            Date now = new Date();
+            Date now = new Date(DateTimeUtils.currentTimeMillis());
             TimeZone zone = TimeZone.getDefault();
             boolean success = false;
             try {
@@ -243,7 +252,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     }
                 }
                 Visit replacement = prepareReplacement(previous, cards, action, now, zone);
-                if (replacement == null) {
+                if (historyEdit && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.INITIATION)) {
+                    replaceInitiationHistory(previous, replacement, now, zone);
+                } else if (replacement == null) {
                     // A History Submit with unchanged clinical answers keeps the selected revision.
                     resolveSelection(now, zone);
                 } else if (historyEdit) {
@@ -254,7 +265,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     visitRepository().savePrEPVisit(replacement, previous != null, expectedSubmissionId,
                             action, now, zone, () -> isEligible()
                                     && zone.getID().equals(TimeZone.getDefault().getID())
-                                    && openedDay.equals(deviceDay(new Date(), zone)), screeningCardSave);
+                                    && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone)),
+                            screeningCardSave);
                 }
                 if (replacement != null) {
                     visitId = replacement.getVisitId();
@@ -293,6 +305,36 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             String savedSubmissionId = expectedSubmissionId;
             appExecutors.mainThread().execute(() -> callback.complete(outcome, savedVisitId, savedSubmissionId));
         });
+    }
+
+    private void replaceInitiationHistory(Visit previous, Visit replacement, Date now, TimeZone zone) {
+        VisitRepository repository = visitRepository();
+        SQLiteDatabase db = repository.getWritableDatabase();
+        db.beginTransactionNonExclusive();
+        try {
+            Visit current = resolveSelection(now, zone);
+            if (current.getDate() == null || StringUtils.isNotBlank(current.getParentVisitID())
+                    || !Objects.equals(current.getDate(), previous.getDate())
+                    || !Objects.equals(current.getJson(), previous.getJson())
+                    || !Objects.equals(current.getPreProcessedJson(), previous.getPreProcessedJson())) {
+                throw new IllegalStateException("The selected PrEP Initiation History visit changed");
+            }
+            for (Visit visit : repository.getVisits(current.getBaseEntityId(), getEncounterType())) {
+                if (!current.getVisitId().equals(visit.getVisitId())
+                        && (current.getFormSubmissionId().equals(visit.getFormSubmissionId())
+                                || visit.getDate() != null && !visit.getDate().before(current.getDate())
+                                        && StringUtils.isBlank(visit.getParentVisitID())
+                                        && !repository.isPrEPVisitDraft(visit.getVisitId()))) {
+                    throw new IllegalStateException("The selected PrEP Initiation History visit is no longer current");
+                }
+            }
+            if (replacement != null) {
+                PrEPVisitRevisions.replace(repository, previous, replacement);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void readAcceptedScreeningWarning(String savedVisitId, String savedSubmissionId, Consumer<String> onReady) {
@@ -698,7 +740,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         appExecutors.diskIO().execute(() -> {
             JSONObject launch = null;
             Visit selected = null;
-            Date now = new Date();
+            Date now = new Date(DateTimeUtils.currentTimeMillis());
             TimeZone zone = TimeZone.getDefault();
             LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
             try {
@@ -706,6 +748,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     selected = resolveSelection(now, zone);
                     JSONObject copy = new JSONObject(prepared.toString());
                     PrEPInitiationActionHelper.prepareSideEffectEligibility(copy, visitRepository(), selected, now.getTime());
+                    Event exactDraft = MarpPepVisitInteractor.readEvent(selected);
+                    String initiatedDay = PrEPSuppliedAppointment.format(clinicDay);
                     if (selected != null && visitRepository().isPrEPVisitDraft(selected.getVisitId())) {
                         Map<String, List<VisitDetail>> savedDetails = loadDetails(selected);
                         if (!isExactDraft(selected, now, zone)) {
@@ -716,7 +760,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                                         memberObject.getBaseEntityId(), visitId, expectedSubmissionId, clinicDay);
                         PrEPInitiationRestrictionNotice.apply(copy, restrictions, context);
                         PrEPLenStockOut.prepare(copy, !restrictions.isEmpty());
+                        if (PrEPInitiationDate.isInitiated(exactDraft)) {
+                            initiatedDay = PrEPInitiationDate.verifiedDay(selected, exactDraft,
+                                    savedDetails.get(PrEPInitiationDate.FIELD));
+                        }
                     }
+                    copy.getJSONObject("global").put(PrEPInitiationDate.FORM_DAY, initiatedDay);
                     if (isActiveOrdinaryDraft(selected, now, zone)) {
                         String formattedDay = PrEPSuppliedAppointment.format(clinicDay);
                         copy.getJSONObject("global").put(PrEPSuppliedAppointment.CLINIC_DAY, formattedDay);
@@ -727,7 +776,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                                     .put("max_date", formattedDay);
                         }
                     }
-                    Event exactDraft = MarpPepVisitInteractor.readEvent(selected);
                     if (isExactSavedEvent(selected, exactDraft)) {
                         PrEPCreatinineInitiation.prepare(copy, visitRepository(), selected, exactDraft,
                                 now.getTime());
@@ -746,7 +794,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private boolean isInitiationSelectionCurrent(BaseKvpVisitAction action, Visit opened, TimeZone zone,
                                                  LocalDate clinicDay) {
-        Date now = new Date();
+        Date now = new Date(DateTimeUtils.currentTimeMillis());
         if (historyEdit || action != actionList.get(context.getString(R.string.prep_initiation))
                 || !zone.equals(TimeZone.getDefault())
                 || !clinicDay.equals(PrEPScreeningHivHistory.clinicDay(now.getTime()))) {
@@ -1011,6 +1059,27 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 cardFields.removeAll(hiddenReferralAnswers);
             }
             if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)) {
+                boolean initiated = PrEPInitiationDate.isInitiated(savedCard);
+                String previousStatus = singleAnswer(event, "prep_status");
+                boolean retainDate = initiated && (PrEPInitiationDate.isInitiated(event)
+                        || historyEdit && (previousStatus == null || "initiated".equals(previousStatus)));
+                if (retainDate) {
+                    // Keep the original observation and detail, including absent legacy evidence.
+                    cardFields.remove(PrEPInitiationDate.FIELD);
+                    if (historyEdit) {
+                        // Reopening calculates fresh form metadata and widget bounds. They are not edits.
+                        cardFields.removeAll(INITIATION_FORM_METADATA);
+                    }
+                } else {
+                    Event visitEvent = event == null ? savedCard : event;
+                    if (visitEvent.getDetails() != null) {
+                        visitEvent.getDetails().remove(PrEPInitiationDate.PROOF);
+                    }
+                    if (!historyEdit && initiated) {
+                        PrEPInitiationDate.record(savedCard, visitEvent, clinicDay);
+                        cardFields.add(PrEPInitiationDate.FIELD);
+                    }
+                }
                 boolean noSupply = false;
                 if (!historyEdit) {
                     noSupply = PrEPLenStockOut.prepareSave(savedCard,
@@ -1174,7 +1243,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             replacement.getVisitDetails().keySet().removeAll(hiddenReferralAnswers);
             // Preserve missing legacy detail evidence instead of synthesizing it on an unrelated save.
             replacement.getVisitDetails().keySet().removeIf(field ->
-                    ("diabetes".equals(field) || "blood_pressure".equals(field))
+                    ("diabetes".equals(field) || "blood_pressure".equals(field) || PrEPInitiationDate.FIELD.equals(field))
                             && !changedFields.contains(field) && !retained.containsKey(field));
             retained.forEach((field, values) -> {
                 if (!changedFields.contains(field)) {
@@ -1505,6 +1574,18 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             if (historyEdit) {
                 PrEPDispensing.prepareHistoryInitiation(prepInitiation, legacyDispensingHistory);
+                String previousStatus = singleAnswer(selectedInitiationEvent, "prep_status");
+                String initiatedDay = "";
+                if ("initiated".equals(previousStatus)) {
+                    Visit selected = visitRepository().getPrEPVisit(memberObject.getBaseEntityId(), visitId,
+                            expectedSubmissionId);
+                    initiatedDay = PrEPInitiationDate.verifiedDay(selected, selectedInitiationEvent,
+                            details.get(PrEPInitiationDate.FIELD));
+                } else if (previousStatus != null) {
+                    // Preserve the existing date calculation for a deliberate History status change.
+                    initiatedDay = PrEPSuppliedAppointment.format(new LocalDate());
+                }
+                prepInitiation.getJSONObject("global").put(PrEPInitiationDate.FORM_DAY, initiatedDay);
                 PrEPCreatinineInitiation.showHistory(prepInitiation, visitRepository().getReadableDatabase(),
                         selectedInitiationEvent, context);
                 PrEPLenStockOut.showHistory(prepInitiation, selectedInitiationEvent, context);

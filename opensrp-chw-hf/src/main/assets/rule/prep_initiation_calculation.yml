@@ -4,7 +4,7 @@ description: prep_initiation_date calculation
 priority: 1
 condition: "!step1_prep_status.isEmpty() && (step1_prep_status.equals('initiated') || step1_prep_status.equals('continuing') || step1_prep_status.equals('re_start'))"
 actions:
-  - "calculation = step1_prep_status.equals('initiated') ? helper.getDateToday() : 
+  - "calculation = step1_prep_status.equals('initiated') ? (global_prep_initiated_day instanceof String ? global_prep_initiated_day : '') :
         step1_prep_status.equals('continuing') || step1_prep_status.equals('re_start') ? step1_original_prep_initiation_date_for_continuing_clients :'-' "
 ---
 name: step2_maximum_date_for_next_visit
