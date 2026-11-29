@@ -14,6 +14,7 @@ import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
+import org.joda.time.DateTimeUtils;
 import org.json.JSONObject;
 import org.smartregister.chw.core.activity.CoreKvpProfileActivity;
 import org.smartregister.chw.core.utils.CoreConstants;
@@ -21,17 +22,17 @@ import org.smartregister.chw.core.utils.UpdateDetailsUtil;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.dao.PrepTestResults;
-import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
 import org.smartregister.chw.hf.utils.LFTUFormUtils;
+import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
+import org.smartregister.chw.hf.utils.PrEPProfileVisitState.Action;
 import org.smartregister.chw.hivst.dao.HivstDao;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.listener.OnClickFloatingMenu;
-import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
-import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitStatus;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
+import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.commonregistry.CommonPersonObject;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
 import org.smartregister.commonregistry.CommonRepository;
@@ -44,11 +45,13 @@ import timber.log.Timber;
 
 public class PrEPProfileActivity extends CoreKvpProfileActivity {
 
+    private PrEPProfileVisitState renderedVisitState;
+    private boolean launchingVisit;
+
     private final BroadcastReceiver deviceDateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             setupButtons();
-            hideButtonsOnClosed();
         }
     };
 
@@ -62,6 +65,10 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
     @Override
     protected void setupViews() {
         super.setupViews();
+        refreshTestResults();
+    }
+
+    private void refreshTestResults() {
         String clientId = memberObject.getBaseEntityId();
         boolean hasResults = PrepTestResults.hasHepatitis(clientId) || PrepTestResults.hasCreatinine(clientId);
         rlTestResults.setVisibility(hasResults ? View.VISIBLE : View.GONE);
@@ -73,64 +80,87 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
     }
 
     @Override
+    protected void setupPrEPProfile() {
+        // Keep scheduled processing on entry and resume. Facility owns all three action views.
+        try {
+            PrEPVisitsUtil.processVisits();
+        } catch (Exception e) {
+            Timber.e(e);
+        }
+    }
+
+    @Override
     protected void setupButtons() {
-        renderPrEPVisitActions(readPrEPVisitDay());
+        renderPrEPVisitActions(readVisitState());
     }
 
-    private PrEPVisitDay readPrEPVisitDay() {
-        return KvpLibrary.getInstance().visitRepository().getPrEPVisitDay(
-                memberObject.getBaseEntityId(), new Date(), TimeZone.getDefault());
-    }
-
-    private void renderPrEPVisitActions(PrEPVisitDay visitDay) {
-        PrEPVisitStatus status = visitDay.getStatus();
-        boolean canStart = status == PrEPVisitStatus.NO_VISIT;
-        boolean canContinue = canContinuePrEPVisit(status);
-        boolean conducted = !canStart && !canContinue && PrEPProcessingReceipt.isComplete(
-                KvpLibrary.getInstance().visitRepository().getReadableDatabase(),
-                memberObject.getBaseEntityId(), visitDay);
-        textViewRecordKvp.setText(canStart ? R.string.prep_visit_provide_services
-                : R.string.prep_visit_services_conducted);
-        textViewRecordKvp.setEnabled(canStart);
-        textViewRecordKvp.setAlpha(canStart ? 1f : 0.6f);
-        textViewRecordKvp.setVisibility(canStart || conducted ? View.VISIBLE : View.GONE);
-        visitInProgress.setVisibility(canContinue ? View.VISIBLE : View.GONE);
-    }
-
-    private static boolean canContinuePrEPVisit(PrEPVisitStatus status) {
-        return status == PrEPVisitStatus.DRAFT || status == PrEPVisitStatus.RETAINED_UNPROCESSED;
-    }
-
-    private void openPrEPVisit(boolean continueVisit) {
-        PrEPVisitDay visitDay = readPrEPVisitDay();
+    private PrEPProfileVisitState readVisitState() {
         String clientId = memberObject.getBaseEntityId();
-        if (KvpDao.isClientClosed(clientId, profileType)) {
-            hideButtonsOnClosed();
+        return PrEPProfileVisitState.read(KvpLibrary.getInstance().visitRepository(), clientId,
+                new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault(),
+                !KvpDao.isClientClosed(clientId, profileType));
+    }
+
+    private void renderPrEPVisitActions(PrEPProfileVisitState state) {
+        renderedVisitState = state;
+        boolean canStart = state.action == Action.PROVIDE;
+        boolean canProcess = state.action == Action.OPEN_SUBMIT || state.action == Action.PROCESS;
+        textViewRecordKvp.setText(R.string.prep_visit_provide_services);
+        textViewRecordKvp.setEnabled(canStart);
+        textViewRecordKvp.setOnClickListener(canStart ? view -> runVisitAction(state) : null);
+        textViewRecordKvp.setAlpha(canStart ? 1f : 0.6f);
+        textViewRecordKvp.setVisibility(canStart || state.action == Action.PROCESSED_TODAY ? View.VISIBLE : View.GONE);
+        boolean canContinue = state.action == Action.CONTINUE;
+        visitInProgress.setVisibility(canContinue ? View.VISIBLE : View.GONE);
+        textViewContinue.setOnClickListener(canContinue ? view -> runVisitAction(state) : null);
+        manualProcessVisit.setVisibility(canProcess ? View.VISIBLE : View.GONE);
+        manualProcessVisit.setEnabled(canProcess);
+        manualProcessVisit.setOnClickListener(canProcess ? view -> runVisitAction(state) : null);
+
+        textViewVisitDone.setText(R.string.prep_visit_services_conducted);
+        textViewVisitDoneEdit.setVisibility(View.GONE);
+        visitDone.setVisibility(state.conductedToday ? View.VISIBLE : View.GONE);
+    }
+
+    private void runVisitAction(PrEPProfileVisitState shown) {
+        if (launchingVisit || shown != renderedVisitState) {
+            return;
+        }
+        PrEPProfileVisitState current = readVisitState();
+        renderPrEPVisitActions(current);
+        if (!shown.sameAction(current)) {
             return;
         }
 
-        PrEPVisitStatus status = visitDay.getStatus();
-        renderPrEPVisitActions(visitDay);
-        if (continueVisit && canContinuePrEPVisit(status)) {
-            PrEPVisitActivity.continuePrEPVisitActivity(this, clientId, visitDay.getVisitId(),
-                    visitDay.getFormSubmissionId());
-        } else if (!continueVisit && status == PrEPVisitStatus.NO_VISIT) {
+        String clientId = memberObject.getBaseEntityId();
+        Action requested = shown.action;
+        if (requested == Action.PROVIDE) {
+            launchingVisit = true;
             PrEPVisitActivity.startPrEPVisitActivity(this, clientId, false);
+        } else if (requested == Action.CONTINUE || requested == Action.OPEN_SUBMIT) {
+            launchingVisit = true;
+            // A complete draft opens the existing cards and explicit Submit button.
+            PrEPVisitActivity.continuePrEPVisitActivity(this, clientId, current.visit.getVisitId(),
+                    current.visit.getFormSubmissionId());
+        } else if (requested == Action.PROCESS) {
+            try {
+                PrEPVisitsUtil.manualProcessVisit(current.visit);
+                displayToast(org.smartregister.chw.kvp.R.string.prep_visit_conducted);
+            } catch (Exception e) {
+                Timber.e(e);
+            } finally {
+                setupButtons();
+                refreshMedicalHistory(true);
+                refreshTestResults();
+                showInitiatedStatusForPrep(profileType, clientId);
+            }
         }
     }
 
     @Override
     public void openFollowupVisit() {
-        openPrEPVisit(false);
-    }
-
-    @Override
-    public void onClick(View view) {
-        int id = view.getId();
-        if (id == R.id.textview_continue) {
-            openPrEPVisit(true);
-        } else {
-            super.onClick(view);
+        if (renderedVisitState != null && renderedVisitState.action == Action.PROVIDE) {
+            runVisitAction(renderedVisitState);
         }
     }
 
@@ -224,8 +254,8 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
 
     @Override
     protected void onResume() {
+        launchingVisit = false;
         super.onResume();
-        setupViews();
         fetchProfileData();
         profilePresenter.refreshProfileBottom();
     }

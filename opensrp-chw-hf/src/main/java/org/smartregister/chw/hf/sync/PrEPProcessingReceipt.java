@@ -19,8 +19,10 @@ import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
@@ -108,6 +110,20 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
             }
         }
         return ids;
+    }
+
+    public static Set<String> unfinishedPrEPVisits(SQLiteDatabase db, String clientId) {
+        Set<String> submissions = new HashSet<>();
+        if (hasTable(db)) {
+            try (Cursor rows = db.rawQuery("SELECT DISTINCT primary_id FROM " + TABLE
+                    + " r WHERE r.client_id = ? AND r.encounter = ? AND r.succeeded = 0 AND " + CURRENT,
+                    new String[]{clientId, PrEP_FOLLOWUP_VISIT})) {
+                while (rows.moveToNext()) {
+                    submissions.add(rows.getString(0));
+                }
+            }
+        }
+        return submissions;
     }
 
     public static boolean isComplete(SQLiteDatabase db, String clientId, PrEPVisitDay selected) {

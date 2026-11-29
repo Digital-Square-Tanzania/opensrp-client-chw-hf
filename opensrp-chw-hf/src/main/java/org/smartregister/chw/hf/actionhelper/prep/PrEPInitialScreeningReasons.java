@@ -27,7 +27,6 @@ import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.repository.VisitRepository;
-import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitStatus;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
@@ -90,12 +89,10 @@ public final class PrEPInitialScreeningReasons {
             VisitRepository visits = KvpLibrary.getInstance().visitRepository();
             Date now = new Date();
             TimeZone zone = TimeZone.getDefault();
-            VisitRepository.PrEPVisitDay day = visits.getPrEPVisitDay(clientId, now, zone);
-            if (day.getStatus() != PrEPVisitStatus.DRAFT || !visitId.equals(day.getVisitId())
-                    || !submissionId.equals(day.getFormSubmissionId())) {
+            Visit draft = visits.getPrEPDraft(clientId, visitId, submissionId, now, zone);
+            if (draft == null || !visits.isPrEPVisitDraft(visitId)) {
                 return;
             }
-            Visit draft = visits.getPrEPDraft(clientId, visitId, submissionId, now, zone);
             if (!hasNewClientObservation(draft)) {
                 return;
             }

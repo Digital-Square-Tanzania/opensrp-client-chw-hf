@@ -55,6 +55,7 @@ import org.smartregister.chw.hf.sync.PrEPCreatinineRegistration;
 import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
+import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.dao.KvpDao;
@@ -266,7 +267,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     visitRepository().savePrEPVisit(replacement, previous != null, expectedSubmissionId,
                             action, now, zone, () -> isEligible()
                                     && zone.getID().equals(TimeZone.getDefault().getID())
-                                    && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone)),
+                                    && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone))
+                                    && (previous != null || canStartOrdinaryVisit(now, zone)),
                             screeningCardSave);
                 }
                 if (replacement != null) {
@@ -571,7 +573,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
         } else if (deviceDay(now, zone).equals(openedDay) && isEligible()) {
             if (visitId == null) {
-                if (repository.getPrEPVisitDay(clientId, now, zone).getStatus() == PrEPVisitStatus.NO_VISIT) {
+                if (canStartOrdinaryVisit(now, zone)) {
                     return null;
                 }
             } else {
@@ -582,6 +584,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
         }
         throw new IllegalStateException("The PrEP visit selection is no longer available");
+    }
+
+    private boolean canStartOrdinaryVisit(Date now, TimeZone zone) {
+        return PrEPProfileVisitState.read(visitRepository(), memberObject.getBaseEntityId(), now, zone, true)
+                .action == PrEPProfileVisitState.Action.PROVIDE;
     }
 
     private boolean isEligible() {
