@@ -7,6 +7,7 @@ import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
+import org.apache.commons.lang3.StringUtils;
 import org.joda.time.LocalDate;
 import org.joda.time.format.DateTimeFormat;
 import org.json.JSONArray;
@@ -70,18 +71,21 @@ public final class PrEPCreatinineFollowUp {
         if ("less_than_60".equalsIgnoreCase(previousResult)
                 || PrEPCreatinineSpecimens.results(db, client).stream().anyMatch(result ->
                     result.resultSource != null && result.resultSource.recordedAt <= now
-                        && ("below_60".equals(result.resultSource.outcome)
-                            || (result.collectionDay != null && result.collectionProof != null)))) {
+                        && "below_60".equals(result.resultSource.outcome))
+                || PrEPCreatinineRestrictionEvidence.earlierMeasurements(
+                        db, client, currentVisit, now, clinicDay).hasVerifiedResult) {
             return;
         }
-        LocalDate initiation = PrEPSubmittedInitiation.earlierDay(db, client, currentVisit, now);
-        if (initiation == null) {
-            if ("first_screening".equals(global.optString("prep_screening_history_disposition"))) {
+        PrEPSubmittedInitiation.EarlierStart initiation =
+                PrEPSubmittedInitiation.earlierStart(db, client, currentVisit, now);
+        if (initiation.day == null) {
+            if (initiation.verified && global.optBoolean("prep_crcl_new_visit")
+                    && StringUtils.isBlank(HfKvpDao.getPrepInitiationDate(client))) {
                 global.put(NO_RESULT_STAGE, "before_start");
             }
             return;
         }
-        LocalDate due = initiation.plusMonths(3);
+        LocalDate due = initiation.day.plusMonths(3);
         global.put(NO_RESULT_STAGE, clinicDay.isBefore(due) ? "due_by" : "overdue");
         global.put(NO_RESULT_DUE_DAY, DateTimeFormat.forPattern("dd-MM-yyyy").print(due));
     }

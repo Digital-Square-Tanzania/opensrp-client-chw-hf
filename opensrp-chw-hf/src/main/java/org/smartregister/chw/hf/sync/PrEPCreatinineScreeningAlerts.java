@@ -1,0 +1,88 @@
+package org.smartregister.chw.hf.sync;
+
+import android.content.Context;
+
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
+
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
+
+import org.joda.time.LocalDate;
+import org.joda.time.format.DateTimeFormat;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+
+import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
+
+/** Prepares display-only reminders for the ordinary numeric Screening question. */
+public final class PrEPCreatinineScreeningAlerts {
+    private PrEPCreatinineScreeningAlerts() {
+    }
+
+    public static void prepare(JSONObject form, SQLiteDatabase db, String client, String visit,
+                               long now, Context context) throws JSONException {
+        JSONObject global = form.getJSONObject("global");
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now);
+        var latest = PrEPCreatinineRestrictionEvidence.earlierMeasurements(db, client, visit, now, clinicDay).latest;
+        if (latest != null && latest.low()) {
+            global.put("prep_crcl_repeat_alert_applicable", true);
+            global.put("prep_crcl_repeat_due", !clinicDay.isBefore(latest.collectionDay.plusWeeks(2)));
+            setNote(form, "prep_crcl_repeat_alert", "repeat", format(latest.collectionDay), context);
+            return;
+        }
+
+        if (latest != null && !clinicDay.isBefore(latest.collectionDay.plusMonths(6))) {
+            global.put("prep_crcl_diabetes_due", true);
+            setNote(form, "prep_crcl_diabetes_alert", "diabetes", format(latest.collectionDay), context);
+        }
+
+        if (global.optBoolean("prep_crcl_linked_normal")) {
+            // Retain the already verified linked sample as the anchor for the non-diabetic schedule.
+            if (global.optBoolean("prep_crcl_linked_due")) {
+                var linked = PrEPCreatinineSpecimens.revision(db, client, global.getString("prep_crcl_follow_up_revision"));
+                if (linked != null && linked.collectionDay != null) {
+                    annual(form, global, LocalDate.parse(linked.collectionDay), context);
+                }
+            }
+        } else if (latest != null && !clinicDay.isBefore(latest.collectionDay.plusMonths(12))) {
+            annual(form, global, latest.collectionDay, context);
+        }
+
+        String stage = global.optString("prep_crcl_no_result_stage");
+        if ("before_start".equals(stage) || "due_by".equals(stage) || "overdue".equals(stage)) {
+            setNote(form, "prep_crcl_no_result_alert", stage,
+                    global.optString("prep_crcl_no_result_due_day"), context);
+        }
+    }
+
+    public static boolean testDue(String noResultStage, boolean repeat, boolean diabetes,
+                                  boolean annual, Object status, Object glucose) {
+        return repeat || "before_start".equals(noResultStage) || "due_by".equals(noResultStage)
+                || "overdue".equals(noResultStage) || (hasDiabetes(status, glucose) ? diabetes : annual);
+    }
+
+    public static boolean hasDiabetes(Object status, Object glucose) {
+        return Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(
+                status == null ? null : status.toString(), glucose));
+    }
+
+    private static void annual(JSONObject form, JSONObject global, LocalDate collection, Context context)
+            throws JSONException {
+        global.put("prep_crcl_yearly_due", true);
+        setNote(form, "prep_crcl_yearly_alert", "yearly", format(collection), context);
+    }
+
+    private static String format(LocalDate date) {
+        return DateTimeFormat.forPattern("dd-MM-yyyy").print(date);
+    }
+
+    private static void setNote(JSONObject form, String field, String stage, String date, Context context)
+            throws JSONException {
+        JSONObject template = new JSONObject().put("properties_file_name", "prep_screening")
+                .put("text", "{{prep_crcl_alert_" + stage + "}}");
+        String text = new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context))
+                .getString("text").replace("{d}", date);
+        getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), field).put("text", text);
+    }
+}

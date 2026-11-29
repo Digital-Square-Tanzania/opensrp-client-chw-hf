@@ -50,6 +50,7 @@ import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
 import org.smartregister.chw.hf.sync.PrEPCreatinineInitiation;
 import org.smartregister.chw.hf.sync.PrEPCreatinineLoss;
 import org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp;
+import org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.PrEPCreatinineRegistration;
 import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
@@ -687,7 +688,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             && ("new_client".equals(clientVisitType)
                                 || PrEPScreeningInjectableRestriction.isFollowUpType(clientVisitType)));
             if (global.optBoolean("prep_crcl_numeric") && global.optString("prep_crcl_pending_mode").isEmpty()) {
+                global.put("prep_crcl_new_visit", exactEvent && "new_client".equals(clientVisitType)
+                        && isSavedNewVisitType(saved));
                 PrEPCreatinineFollowUp.prepare(launch, repository, clientId, visitId, now.getTime(), context);
+                if (selected != null) {
+                    PrEPCreatinineScreeningAlerts.prepare(launch, repository.getReadableDatabase(),
+                            clientId, selected.getVisitId(), now.getTime(), context);
+                }
             }
             Map<String, List<VisitDetail>> screeningDetails = selected == null ? Collections.emptyMap() : loadDetails(selected);
             PrEPScreeningKidneyTreatment.prepare(launch, true, repository, clientId,

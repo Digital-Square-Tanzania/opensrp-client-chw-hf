@@ -42,7 +42,22 @@ final class PrEPSubmittedInitiation {
     private PrEPSubmittedInitiation() {
     }
 
+    static final class EarlierStart {
+        static final EarlierStart UNKNOWN = new EarlierStart(null, false);
+        final LocalDate day;
+        final boolean verified;
+
+        EarlierStart(LocalDate day, boolean verified) {
+            this.day = day;
+            this.verified = verified;
+        }
+    }
+
     static LocalDate earlierDay(SQLiteDatabase db, String client, String currentVisit, long now) {
+        return earlierStart(db, client, currentVisit, now).day;
+    }
+
+    static EarlierStart earlierStart(SQLiteDatabase db, String client, String currentVisit, long now) {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(now);
         boolean hasState = hasTable(db, STATE);
         boolean hasReceipt = hasTable(db, RECEIPT);
@@ -50,10 +65,11 @@ final class PrEPSubmittedInitiation {
         String sql = "SELECT v.visit_id, v.form_submission_id, v.visit_date, v.visit_json, "
                 + (hasState ? "s.submitted, s.saved_at" : "NULL, NULL")
                 + ", NOT EXISTS (SELECT 1 FROM " + VISITS + " duplicate WHERE duplicate.rowid <> v.rowid"
-                + " AND (duplicate.visit_id = v.visit_id OR duplicate.form_submission_id = v.form_submission_id))"
+                + " AND (duplicate.visit_id = v.visit_id OR duplicate.form_submission_id = v.form_submission_id)), v.processed"
                 + " FROM " + VISITS + " v "
                 + (hasState ? "LEFT JOIN " + STATE + " s ON s.visit_id = v.visit_id " : "")
-                + "WHERE v.base_entity_id = ? AND v.visit_type = ? AND v.visit_id <> ? AND v.processed = 1";
+                + "WHERE v.base_entity_id = ? AND v.visit_type = ? AND v.visit_id <> ?"
+                + (hasState ? " AND (v.processed = 1 OR s.submitted = 1)" : " AND v.processed = 1");
         String[] args = {client, PrEP_FOLLOWUP_VISIT, StringUtils.defaultString(currentVisit)};
         LocalDate verified = null;
         try (Cursor candidates = db.rawQuery(sql, args)) {
@@ -80,7 +96,8 @@ final class PrEPSubmittedInitiation {
                     require(!claimsInitiation(event));
                     continue;
                 }
-                require(verified == null && (!hasRetired || archived(db, visit, submission) == null));
+                require(candidates.getInt(7) == 1 && verified == null
+                        && (!hasRetired || archived(db, visit, submission) == null));
 
                 boolean explicitlySubmitted = submitted == 1;
                 long savedAt = candidates.getLong(5);
@@ -102,9 +119,9 @@ final class PrEPSubmittedInitiation {
                 require(!verified.isBefore(serviceDay) && verified.isBefore(today)
                         && (!explicitlySubmitted || !verified.isAfter(PrEPScreeningHivHistory.clinicDay(savedAt))));
             }
-            return verified;
+            return new EarlierStart(verified, true);
         } catch (IllegalStateException | IllegalArgumentException | JSONException | JsonParseException invalid) {
-            return null;
+            return EarlierStart.UNKNOWN;
         }
     }
 

@@ -63,6 +63,13 @@
     "prep_crcl_loss_options": false,
     "prep_crcl_linked_normal": false,
     "prep_crcl_linked_due": false,
+    "prep_crcl_new_visit": false,
+    "prep_crcl_no_result_stage": "",
+    "prep_crcl_no_result_due_day": "",
+    "prep_crcl_repeat_due": false,
+    "prep_crcl_repeat_alert_applicable": false,
+    "prep_crcl_diabetes_due": false,
+    "prep_crcl_yearly_due": false,
     "prep_crcl_replacement_options": false,
     "prep_crcl_known_collection": false,
     "prep_crcl_age": "",
@@ -1622,6 +1629,70 @@
           "value": "true",
           "err": "Please select an answer"
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_no_result_alert",
+        "type": "toaster_notes",
+        "text": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_repeat_alert",
+        "type": "toaster_notes",
+        "text": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_diabetes_alert",
+        "type": "toaster_notes",
+        "text": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_yearly_alert",
+        "type": "toaster_notes",
+        "text": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

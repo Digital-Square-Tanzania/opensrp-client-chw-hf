@@ -89,7 +89,7 @@ public final class PrEPCreatinineRestrictionEvidence {
             this.current = current;
         }
 
-        private boolean low() {
+        boolean low() {
             return new BigDecimal(clearanceMlMin).compareTo(BigDecimal.valueOf(60)) < 0;
         }
     }
@@ -285,6 +285,38 @@ public final class PrEPCreatinineRestrictionEvidence {
         // An older submission carrying the same visit ID is outside the current and historical scopes.
         return visit.getVisitId().equals(state.selection.sourceVisitId)
                 || state.resultSource != null && visit.getVisitId().equals(state.resultSource.visitId);
+    }
+
+    static final class EarlierMeasurements {
+        final boolean hasVerifiedResult;
+        final Measurement latest;
+
+        EarlierMeasurements(boolean hasVerifiedResult, Measurement latest) {
+            this.hasVerifiedResult = hasVerifiedResult;
+            this.latest = latest;
+        }
+    }
+
+    static EarlierMeasurements earlierMeasurements(SQLiteDatabase db, String client, String currentVisit,
+                                                   long now, LocalDate clinicDay) {
+        List<Measurement> verified = new ArrayList<>();
+        boolean incomplete = false;
+        for (State state : PrEPCreatinineSpecimens.results(db, client)) {
+            if (Objects.equals(currentVisit, state.selection.sourceVisitId)
+                    || state.resultSource != null && (Objects.equals(currentVisit, state.resultSource.visitId)
+                        || state.resultSource.recordedAt >= now)) {
+                continue;
+            }
+            try {
+                verified.add(historicalMeasurement(db, state, clinicDay));
+            } catch (JSONException | RuntimeException unverified) {
+                incomplete = true;
+            }
+        }
+        Measurement latest = latest(verified);
+        boolean unambiguous = !incomplete && latest != null && verified.stream().noneMatch(other ->
+                other.collectionDay.equals(latest.collectionDay) && other.low() != latest.low());
+        return new EarlierMeasurements(!verified.isEmpty(), unambiguous ? latest : null);
     }
 
     private static Measurement historicalMeasurement(SQLiteDatabase db, State state, LocalDate clinicDay)
