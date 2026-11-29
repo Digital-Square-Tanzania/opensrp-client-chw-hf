@@ -362,6 +362,10 @@
         "label": "{{services_label}}",
         "text_color": "#000000",
         "type": "check_box",
+        "v_required": {
+          "value": "true",
+          "err": "{{iec_communication_channels_required}}"
+        },
         "exclusive": [
           "none"
         ],
@@ -457,6 +461,10 @@
         "label": "{{referrals_label}}",
         "text_color": "#000000",
         "type": "check_box",
+        "v_required": {
+          "value": "true",
+          "err": "{{iec_communication_channels_required}}"
+        },
         "exclusive": [
           "none"
         ],

@@ -93,6 +93,9 @@ public class PrEPStockOutReferralDateTest {
                 assertTrue(appointment.getText().toString().isEmpty());
                 PrEPPreferredTypeFormTest.select(activity, "condoms_given", "no");
                 PrEPPreferredTypeFormTest.chooseDate(activity, DATE, java.time.LocalDate.of(2026, 11, 30));
+                PrEPOtherServicesRequiredFormTest.assertRejected(activity, "services",
+                        field(fresh, "services").getJSONObject("v_required").getString("err"));
+                PrEPOtherServicesRequiredFormTest.choose(activity, "services", "none");
                 JSONObject returned = PrEPPreferredTypeFormTest.save(activity);
                 assertEquals(FUTURE, field(returned, DATE).getString("value"));
                 assertEquals(PREFILL, field(returned, OTHER).getString("value"));
@@ -118,6 +121,7 @@ public class PrEPStockOutReferralDateTest {
             try (var controller = PrEPPreferredTypeFormTest.open(review)) {
                 var activity = controller.get();
                 PrEPPreferredTypeFormTest.select(activity, "condoms_given", "no");
+                PrEPOtherServicesRequiredFormTest.choose(activity, "services", "none");
                 PrEPPreferredTypeFormTest.chooseDate(activity, DATE, java.time.LocalDate.of(2026, 11, 30));
                 JSONObject returned = PrEPPreferredTypeFormTest.save(activity);
                 assertEquals(PREFILL, field(returned, OTHER).getString("value"));
