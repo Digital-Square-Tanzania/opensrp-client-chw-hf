@@ -47,6 +47,8 @@ import org.smartregister.chw.hf.repository.HpsAnnualCensorReportsRepository;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.util.MarpVisitProcessing;
 import org.smartregister.chw.pmtct.util.Constants;
 import org.smartregister.domain.Client;
 import org.smartregister.domain.Event;
@@ -58,6 +60,7 @@ import org.smartregister.sync.ClientProcessorForJava;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import timber.log.Timber;
@@ -112,6 +115,21 @@ public class HfClientProcessor extends CoreClientProcessor {
     public synchronized void processClient(List<EventClient> eventClients) throws Exception {
         super.processClient(eventClients);
         replayRetainedCreatinineMutations();
+    }
+
+    public void retryMarpProjection(Visit card) throws Exception {
+        // Reuse per-event Facility dispatch and Core's receipt without running batch recovery.
+        MarpVisitProcessing.retryFailedProjection(card, primary -> {
+            Event event = primary.getEvent();
+            long serverVersion = event.getServerVersion();
+            // A retained primary can have been synced already. This local attempt must not move the sync cursor.
+            event.setServerVersion(0);
+            try {
+                super.processClient(Collections.singletonList(primary));
+            } finally {
+                event.setServerVersion(serverVersion);
+            }
+        });
     }
 
     public synchronized void replayRetainedCreatinineMutations() {

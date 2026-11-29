@@ -6,6 +6,7 @@ import org.json.JSONObject;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.MarpVisitProcessing;
 import org.smartregister.chw.kvp.util.KvpVisitsUtil;
 
 import java.util.ArrayList;
@@ -73,7 +74,7 @@ public final class MarpVisitStatus {
     public static List<Visit> findProcessableCardsToday(VisitRepository repository, String baseEntityId, Calendar today) {
         List<Visit> cards = new ArrayList<>();
         for (String type : SERVICE_VISIT_TYPES) {
-            Visit card = findProcessableCard(repository, baseEntityId, type, today);
+            Visit card = findProcessableCard(repository, baseEntityId, type, today, true);
             if (card != null) {
                 cards.add(card);
             }
@@ -81,9 +82,12 @@ public final class MarpVisitStatus {
         return cards;
     }
 
-    /** A non-null service day restricts the search to that day. */
+    /** Projection retries are same-day only. The open overview can still enqueue older cards. */
     public static Visit findProcessableCard(VisitRepository repository, String baseEntityId, String type,
-                                           Calendar serviceDay) {
+                                           Calendar serviceDay, boolean sameDayOnly) {
+        if (!MarpVisitProcessing.isServiceType(type)) {
+            return null;
+        }
         Visit latest = repository.getLatestVisit(baseEntityId, type);
         if (latest == null || StringUtils.isBlank(latest.getVisitId())) {
             return null;
@@ -91,15 +95,19 @@ public final class MarpVisitStatus {
         // The shared processor updates by visit ID. Require an unambiguous row for that ID.
         Visit visit = repository.getVisitByVisitId(latest.getVisitId());
         if (visit == null || !baseEntityId.equals(visit.getBaseEntityId()) || !type.equals(visit.getVisitType())
-                || !Boolean.FALSE.equals(visit.getProcessed()) || visit.getDate() == null
+                || visit.getProcessed() == null || visit.getDate() == null
                 || !latest.getVisitId().equals(visit.getVisitId())
                 || StringUtils.isBlank(visit.getFormSubmissionId())
                 || !visit.getFormSubmissionId().equals(latest.getFormSubmissionId())
                 || !Objects.equals(visit.getDate(), latest.getDate())
-                || (serviceDay != null && !isOnDate(visit.getDate(), serviceDay))
-                || !matchesSubmission(visit, visit.getPreProcessedJson())
-                || !matchesSubmission(visit, visit.getJson())) {
+                || ((sameDayOnly || visit.getProcessed()) && !isOnDate(visit.getDate(), serviceDay))
+                || !matchesSubmission(visit, visit.getJson())
+                || (!visit.getProcessed() && !matchesSubmission(visit, visit.getPreProcessedJson()))) {
             return null;
+        }
+        if (visit.getProcessed()) {
+            // The exact failure receipt decides whether the already accepted card can be retried.
+            return visit;
         }
         String status;
         switch (type) {

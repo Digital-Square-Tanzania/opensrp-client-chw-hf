@@ -65,7 +65,7 @@ public class KvpServiceActivity extends BaseKvpServicesActivity {
                 Calendar displayedDay = serviceDay;
                 VisitRepository repository = KvpLibrary.getInstance().visitRepository();
                 Visit target = MarpVisitStatus.findProcessableCard(repository, baseEntityId, type,
-                        processingOnly ? displayedDay : null);
+                        displayedDay, processingOnly);
                 boolean offerProcessing = serviceHandler.canOfferProcessVisit(target);
                 holder.processVisitBtn.setVisibility(offerProcessing ? View.VISIBLE : View.GONE);
                 holder.processVisitBtn.setOnClickListener(offerProcessing
