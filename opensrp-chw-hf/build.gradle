@@ -304,7 +304,7 @@ configurations.matching {
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation('org.smartregister:opensrp-client-chw-core:2.2.7-KITUONI-UCSW-366-COMBINED-SNAPSHOT@aar') {
+    implementation('org.smartregister:opensrp-client-chw-core:2.2.7-KITUONI-UCSW-366-R07-SNAPSHOT@aar') {
 //    implementation(project(":opensrp-chw-core")) {
         transitive = true
         exclude group: 'com.android.support', module: 'appcompat-v7'
