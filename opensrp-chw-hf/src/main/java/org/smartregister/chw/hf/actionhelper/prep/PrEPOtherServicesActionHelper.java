@@ -69,8 +69,9 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
     public void onJsonFormLoaded(String jsonPayload, Context context, Map<String, List<VisitDetail>> map) {
         this.jsonPayload = jsonPayload;
         List<VisitDetail> status = map == null ? null : map.get(PrEPPreviousStart.STATUS);
-        needsAppointment = ineligibleWithoutSupply || (status != null && status.size() == 1
-                && PrEPPreviousStart.NOT_INITIATED.equals(KvpJsonFormUtils.getValue(status.get(0))));
+        needsAppointment = suppliedAppointment == null && (ineligibleWithoutSupply
+                || (status != null && status.size() == 1
+                        && PrEPPreviousStart.NOT_INITIATED.equals(KvpJsonFormUtils.getValue(status.get(0)))));
     }
 
     @Override
@@ -129,18 +130,24 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
         boolean complete = usesCondomCompletion
                 ? "yes".equals(completionAnswer) || "no".equals(completionAnswer)
                 : StringUtils.isNotBlank(completionAnswer);
-        complete = complete && (!needsAppointment || StringUtils.isNotBlank(appointment))
-                && (suppliedAppointment == null || suppliedAppointment.hasSavedDate());
+        if (suppliedAppointment != null) {
+            complete = complete && suppliedAppointment.hasSavedDate() && suppliedAppointment.allows(appointment);
+        } else if (needsAppointment) {
+            complete = complete && StringUtils.isNotBlank(appointment);
+        }
         return complete ? BaseKvpVisitAction.Status.COMPLETED : BaseKvpVisitAction.Status.PENDING;
     }
 
     private void prepareAppointment(JSONObject form) throws JSONException {
+        if (suppliedAppointment != null) {
+            suppliedAppointment.prepareOtherServices(form);
+            return;
+        }
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         for (int i = fields.length() - 1; i >= 0; i--) {
             JSONObject field = fields.getJSONObject(i);
             String key = field.getString("key");
-            if (!needsAppointment && suppliedAppointment == null
-                    && (APPOINTMENT.equals(key) || APPOINTMENT_GUIDANCE.equals(key))) {
+            if (!needsAppointment && (APPOINTMENT.equals(key) || APPOINTMENT_GUIDANCE.equals(key))) {
                 fields.remove(i);
             } else if (APPOINTMENT.equals(key) && needsAppointment) {
                 // Keep Save validation even if a restored value predates the picker minimum.

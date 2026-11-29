@@ -5,6 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.CORRECT_SUPPLY;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.ELAPSED_WINDOW;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.INCOMPLETE_STOCK_OUT;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.STOCK_OUT;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.Decision.SUPPLIED;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
 import com.google.gson.Gson;
@@ -117,7 +122,7 @@ public class PrEPSuppliedAppointmentTest {
     }
 
     @Test
-    public void leavesInvalidDurationMissingMedicineAndEarlierSupplyUnresolved() {
+    public void sameDayCompatibilityLeavesInvalidOrEarlierSupplyUnresolved() {
         for (String duration : new String[]{null, "0", "366", "12.5", "abc"}) {
             assertNull(new Fixture("len", "29-11-2026", duration, null).appointment());
         }
@@ -135,6 +140,140 @@ public class PrEPSuppliedAppointmentTest {
         assertFalse(appointment.hasSavedDate());
     }
 
+    @Test
+    public void earlierExactSupplyAcceptsBothEndsAndRecomputesAfterCorrection() {
+        LocalDate clinicDay = new LocalDate(2026, 11, 12);
+        Fixture earlier = new Fixture("len", "10-11-2026", "30", "07-12-2026");
+        assertFalse(PrEPSuppliedAppointment.hasSameDaySupply(earlier.event, clinicDay));
+        assertTrue(PrEPSuppliedAppointment.hasValidSupply(earlier.event, clinicDay));
+        PrEPSuppliedAppointment appointment = earlier.evaluate(clinicDay, null);
+        assertEquals(SUPPLIED, appointment.getDecision());
+        assertTrue(appointment.hasSavedDate());
+        assertTrue(appointment.allows("07-12-2026"));
+        assertTrue(appointment.allows("13-12-2026"));
+        assertFalse(appointment.allows("06-12-2026"));
+        assertFalse(appointment.allows("14-12-2026"));
+
+        Fixture changed = new Fixture("len", "11-11-2026", "45", "07-12-2026");
+        PrEPSuppliedAppointment replacement = changed.evaluate(clinicDay, null);
+        assertEquals(SUPPLIED, replacement.getDecision());
+        assertFalse(replacement.hasSavedDate());
+        assertFalse(replacement.allows("07-12-2026"));
+        assertTrue(replacement.allows("26-12-2026"));
+    }
+
+    @Test
+    public void claimedDispensingWithConflictingOrMissingEvidenceBlocksManualDates() {
+        for (Fixture fixture : List.of(
+                new Fixture("len", null, "30", "27-12-2026"),
+                new Fixture("len", "29-11-2026", null, "27-12-2026"),
+                new Fixture("len", "30-11-2026", "30", "27-12-2026"),
+                new Fixture(null, null, null, "27-12-2026"))) {
+            assertCorrection(fixture);
+        }
+        Fixture mismatched = new Fixture("len", "29-11-2026", "30", "27-12-2026");
+        Fixture other = new Fixture("len", "28-11-2026", "60", null);
+        VisitDetail otherDuration = other.details.get("prep_days_supplied").get(0);
+        otherDuration.setVisitId("other-visit");
+        mismatched.details.put("prep_days_supplied", List.of(otherDuration));
+        assertCorrection(mismatched);
+        Fixture pending = new Fixture("len", "29-11-2026", "30", null);
+        pending.visit.setPreProcessedJson(pending.visit.getJson().replace("submission", "old-submission"));
+        assertCorrection(pending);
+        Fixture duplicate = new Fixture("len", "29-11-2026", "30", null);
+        duplicate.add(duplicate.event, "prep_days_supplied", "60", "60");
+        duplicate.persist();
+        assertCorrection(duplicate);
+    }
+
+    @Test
+    public void confirmedStockOutRequiresOnlyFutureDateAndAnExactSavedReopen() {
+        Fixture newStockOut = Fixture.stockOut("continuing", "sti", null);
+        PrEPSuppliedAppointment fresh = newStockOut.evaluate(CLINIC_DAY, evidence("sti"));
+        assertEquals(STOCK_OUT, fresh.getDecision());
+        assertFalse(fresh.hasSavedDate());
+        assertFalse(fresh.allows((String) null));
+        assertFalse(fresh.allows("28-11-2026"));
+        assertFalse(fresh.allows("29-11-2026"));
+        assertTrue(fresh.allows("30-11-2026"));
+        assertTrue(fresh.allows("01-07-2027"));
+
+        Fixture reopened = Fixture.stockOut("continuing", "sti", "30-11-2026");
+        assertFalse(reopened.evaluate(CLINIC_DAY, evidence("sti")).hasSavedDate());
+        assertTrue(reopened.evaluate(CLINIC_DAY, evidence("sti", "30-11-2026")).hasSavedDate());
+        reopened.details.get("next_visit_date").get(0).setVisitId("another-visit");
+        assertFalse(reopened.evaluate(CLINIC_DAY, evidence("sti", "30-11-2026")).hasSavedDate());
+    }
+
+    @Test
+    public void stockOutEvidenceRequiresAcceptedScreeningScopeAndProviderReferral() {
+        Fixture fixture = Fixture.stockOut("continuing", "sti", null);
+        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence(null)).getDecision());
+        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence("pep")).getDecision());
+        assertEquals(INCOMPLETE_STOCK_OUT, Fixture.stockOut("continuing", null, null)
+                .evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+        assertEquals(INCOMPLETE_STOCK_OUT, Fixture.stockOut("continuing", "none", null)
+                .evaluate(CLINIC_DAY, evidence("none")).getDecision());
+        assertEquals(CORRECT_SUPPLY, fixture.evaluate(CLINIC_DAY, null).getDecision());
+        for (PrEPSuppliedAppointment.StockOutEvidence stale : List.of(
+                evidence("client", "other", PrEP_FOLLOWUP_VISIT, "submission", CLINIC_DAY, true, true, true),
+                evidence("other", "visit", PrEP_FOLLOWUP_VISIT, "submission", CLINIC_DAY, true, true, true),
+                evidence("client", "visit", "other", "submission", CLINIC_DAY, true, true, true),
+                evidence("client", "visit", PrEP_FOLLOWUP_VISIT, "stale", CLINIC_DAY, true, true, true),
+                evidence("client", "visit", PrEP_FOLLOWUP_VISIT, "submission", CLINIC_DAY.minusDays(1), true, true, true),
+                evidence("client", "visit", PrEP_FOLLOWUP_VISIT, "submission", CLINIC_DAY, true, true, false))) {
+            assertEquals(CORRECT_SUPPLY, fixture.evaluate(CLINIC_DAY, stale).getDecision());
+        }
+        for (PrEPSuppliedAppointment.StockOutEvidence incomplete : List.of(
+                evidence("client", "visit", PrEP_FOLLOWUP_VISIT, "submission", CLINIC_DAY, false, true, true),
+                evidence("client", "visit", PrEP_FOLLOWUP_VISIT, "submission", CLINIC_DAY, true, false, true))) {
+            assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, incomplete).getDecision());
+        }
+        VisitDetail referral = fixture.details.get("services_and_referral").get(0);
+        fixture.details.get("services_and_referral").add(referral);
+        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+        fixture.details.get("services_and_referral").remove(1);
+        referral.setVisitId("previous");
+        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+    }
+
+    @Test
+    public void trueQuitAndNotInitiatedStaySeparateFromStockOutAndSupply() {
+        assertNull(Fixture.stockOut("discontinued_quit", "sti", "30-11-2026").evaluate(CLINIC_DAY, evidence("sti")));
+        assertNull(Fixture.stockOut("not_initiated", "sti", null).evaluate(CLINIC_DAY, null));
+        Fixture actual = new Fixture("len", "29-11-2026", "30", null);
+        assertEquals(SUPPLIED, actual.evaluate(CLINIC_DAY, null).getDecision());
+        assertEquals(CORRECT_SUPPLY, actual.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+        Fixture oral = Fixture.stockOut("continuing", "sti", null);
+        oral.add(oral.event, "prep_preferred_type", "oral_prep", "oral_prep");
+        oral.persist();
+        assertEquals(INCOMPLETE_STOCK_OUT, oral.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+        assertEquals(ELAPSED_WINDOW, new Fixture("len", "01-11-2026", "1", null)
+                .evaluate(CLINIC_DAY, null).getDecision());
+    }
+
+    private static void assertCorrection(Fixture fixture) {
+        PrEPSuppliedAppointment decision = fixture.evaluate(CLINIC_DAY, null);
+        assertEquals(CORRECT_SUPPLY, decision.getDecision());
+        assertFalse(decision.allows("27-12-2026"));
+        assertFalse(decision.hasSavedDate());
+    }
+
+    static PrEPSuppliedAppointment.StockOutEvidence evidence(String referral) {
+        return evidence(referral, null);
+    }
+
+    static PrEPSuppliedAppointment.StockOutEvidence evidence(String referral, String savedFollowUp) {
+        return new PrEPSuppliedAppointment.StockOutEvidence("client", "visit", PrEP_FOLLOWUP_VISIT, "submission",
+                CLINIC_DAY, true, true, true, referral, savedFollowUp);
+    }
+
+    private static PrEPSuppliedAppointment.StockOutEvidence evidence(String client, String visit, String encounter,
+            String submission, LocalDate day, boolean injectableOnly, boolean stockOut, boolean noSupply) {
+        return new PrEPSuppliedAppointment.StockOutEvidence(client, visit, encounter, submission, day,
+                injectableOnly, stockOut, noSupply, "sti", null);
+    }
+
     private static JSONObject otherServices(String guidance, String error) throws Exception {
         return new JSONObject().put("global", new JSONObject().put("prep_supplied_appointment_guidance", guidance)
                 .put("prep_supplied_appointment_range_error", error))
@@ -147,19 +286,26 @@ public class PrEPSuppliedAppointmentTest {
         return form.getJSONObject("step1").getJSONArray("fields").getJSONObject(0);
     }
 
-    private static final class Fixture {
+    static final class Fixture {
         final Visit visit = new Visit();
+        final Event event = new Event();
         final Map<String, List<VisitDetail>> details = new HashMap<>();
 
         Fixture(String drug, String date, String days, String appointment) {
-            Event event = new Event();
+            this("continuing", drug, date, days, appointment, null);
+        }
+
+        private Fixture(String status, String drug, String date, String days, String appointment, String referral) {
             event.setBaseEntityId("client");
             event.setFormSubmissionId("submission");
             event.setEventType(PrEP_FOLLOWUP_VISIT);
-            add(event, "prep_status", "continuing", "continuing");
+            add(event, "prep_status", status, status);
             add(event, "prep_drug_offered", drug, drug);
-            add(event, "prep_dispensing_date", date, PrEPScreeningHivHistory.parseFormDate(date).toString());
+            if (date != null) {
+                add(event, "prep_dispensing_date", date, PrEPScreeningHivHistory.parseFormDate(date).toString());
+            }
             add(event, "prep_days_supplied", days, days);
+            add(event, "services_and_referral", referral, referral);
             if (appointment != null) {
                 add(event, "next_visit_date", appointment, PrEPScreeningHivHistory.parseFormDate(appointment).toString());
             }
@@ -168,6 +314,14 @@ public class PrEPSuppliedAppointmentTest {
             visit.setFormSubmissionId("submission");
             visit.setVisitType(PrEP_FOLLOWUP_VISIT);
             visit.setProcessed(false);
+            persist();
+        }
+
+        static Fixture stockOut(String status, String referral, String appointment) {
+            return new Fixture(status, null, null, null, appointment, referral);
+        }
+
+        void persist() {
             visit.setJson(GSON.toJson(event));
             visit.setPreProcessedJson(visit.getJson());
         }
@@ -189,6 +343,11 @@ public class PrEPSuppliedAppointmentTest {
 
         PrEPSuppliedAppointment appointment() {
             return PrEPSuppliedAppointment.fromSavedDraft(visit, details, "client", "visit", "submission", CLINIC_DAY);
+        }
+
+        PrEPSuppliedAppointment evaluate(LocalDate day, PrEPSuppliedAppointment.StockOutEvidence evidence) {
+            return PrEPSuppliedAppointment.evaluateSavedDraft(visit, details, "client", "visit", "submission", day,
+                    evidence);
         }
     }
 }

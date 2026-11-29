@@ -85,6 +85,24 @@ public class PrEPAppointmentWindowTest {
     }
 
     @Test
+    public void earlierDispensingUsesActualDayAndTheCurrentClinicDayOnlyAsAFloor() {
+        LocalDate dispensed = new LocalDate(2026, 11, 10);
+        LocalDate entered = new LocalDate(2026, 11, 12);
+        PrEPAppointmentWindow normal = PrEPAppointmentWindow.fromSavedSupply(dispensed, entered, "30");
+        assertEquals(new LocalDate(2026, 12, 10), normal.getSuggestedDate());
+        assertEquals(new LocalDate(2026, 12, 7), normal.getEarliestDate());
+        assertEquals(new LocalDate(2026, 12, 13), normal.getLatestDate());
+        PrEPAppointmentWindow clipped = PrEPAppointmentWindow.fromSavedSupply(dispensed, entered, "1");
+        assertEquals(new LocalDate(2026, 11, 11), clipped.getSuggestedDate());
+        assertEquals(new LocalDate(2026, 11, 13), clipped.getEarliestDate());
+        assertTrue(clipped.hasSelectableDate());
+        assertFalse(clipped.allows(entered));
+        assertTrue(clipped.allows(new LocalDate(2026, 11, 14)));
+        assertFalse(PrEPAppointmentWindow.fromSavedSupply(dispensed, entered.plusDays(2), "1").hasSelectableDate());
+        assertNull(PrEPAppointmentWindow.fromSavedSupply(entered.plusDays(1), entered, "30"));
+    }
+
+    @Test
     public void sameFacilityDayHasTheSameWindowAcrossDeviceZones() {
         DateTimeZone previousZone = DateTimeZone.getDefault();
         try {

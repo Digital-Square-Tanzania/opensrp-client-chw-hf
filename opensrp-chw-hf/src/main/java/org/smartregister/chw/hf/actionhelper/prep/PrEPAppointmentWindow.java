@@ -21,17 +21,22 @@ public final class PrEPAppointmentWindow {
     }
 
     /**
-     * Uses the exact saved visit's prep_days_supplied value. The caller verifies the visit and
-     * submission and confirms that prep_dispensing_date is the supplied facility clinic day.
+     * Calculates the appointment for a same-day dispensing.
      *
      * @return the appointment window, or null if the clinic day or valid duration is missing
      */
     public static PrEPAppointmentWindow fromSavedSupply(LocalDate clinicDay, String daysSupplied) {
-        if (clinicDay == null || daysSupplied == null || !SUPPLIED_DAYS.matcher(daysSupplied).matches()) {
+        return fromSavedSupply(clinicDay, clinicDay, daysSupplied);
+    }
+
+    /** Uses a verified actual dispensing day and today at the facility as separate dates. */
+    public static PrEPAppointmentWindow fromSavedSupply(LocalDate actualDay, LocalDate clinicDay, String daysSupplied) {
+        if (actualDay == null || clinicDay == null || actualDay.isAfter(clinicDay)
+                || daysSupplied == null || !SUPPLIED_DAYS.matcher(daysSupplied).matches()) {
             return null;
         }
 
-        LocalDate suggestedDate = clinicDay.plusDays(Integer.parseInt(daysSupplied));
+        LocalDate suggestedDate = actualDay.plusDays(Integer.parseInt(daysSupplied));
         LocalDate earliestDate = suggestedDate.minusDays(DAYS_EITHER_SIDE);
         LocalDate tomorrow = clinicDay.plusDays(1);
         if (earliestDate.isBefore(tomorrow)) {
@@ -50,6 +55,11 @@ public final class PrEPAppointmentWindow {
 
     public LocalDate getLatestDate() {
         return latestDate;
+    }
+
+    /** A verified historical supply may have no selectable future date left. */
+    public boolean hasSelectableDate() {
+        return !latestDate.isBefore(earliestDate);
     }
 
     /** Both limits are inclusive. A missing date is invalid when the window applies. */
