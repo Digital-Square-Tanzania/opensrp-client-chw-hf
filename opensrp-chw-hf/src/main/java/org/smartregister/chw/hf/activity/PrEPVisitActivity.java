@@ -446,6 +446,12 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
             showAppointmentMessage("prep_appointment_elapsed_window");
         } else if (outcome == SaveOutcome.STOCK_OUT_REFERRAL_REQUIRED) {
             showAppointmentMessage("prep_appointment_correct_stock_out");
+        } else if (outcome == SaveOutcome.STOCK_OUT_ACTUAL_REFERRAL_REQUIRED) {
+            showAppointmentMessage("prep_stock_out_referral_required");
+        } else if (outcome == SaveOutcome.STOCK_OUT_ACK_REQUIRED) {
+            showAppointmentMessage("prep_stock_out_referral_ack_required");
+        } else if (outcome == SaveOutcome.STOCK_OUT_DATE_REQUIRED) {
+            showAppointmentMessage("next_visit_date_future");
         } else if (outcome == SaveOutcome.INJECTABLE_ONLY) {
             showAcceptedScreeningWarning(getIntent().getStringExtra(VISIT_ID), getIntent().getStringExtra(SUBMISSION_ID));
         } else if (outcome == SaveOutcome.FAILED) {

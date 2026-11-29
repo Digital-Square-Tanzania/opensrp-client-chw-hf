@@ -272,6 +272,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 appExecutors.mainThread().execute(() ->
                         callback.complete(e.outcome, visitId, expectedSubmissionId));
                 return;
+            } catch (PrEPLenStockOut.OtherServicesValidation e) {
+                SaveOutcome outcome = e.error == PrEPLenStockOut.OtherServicesError.DATE
+                        ? SaveOutcome.STOCK_OUT_DATE_REQUIRED
+                        : e.error == PrEPLenStockOut.OtherServicesError.ACKNOWLEDGEMENT
+                                ? SaveOutcome.STOCK_OUT_ACK_REQUIRED : SaveOutcome.STOCK_OUT_ACTUAL_REFERRAL_REQUIRED;
+                appExecutors.mainThread().execute(() -> callback.complete(outcome, visitId, expectedSubmissionId));
+                return;
             } catch (DispensingDetailsRequired e) {
                 appExecutors.mainThread().execute(() ->
                         callback.complete(SaveOutcome.DISPENSING_DETAILS_REQUIRED, visitId, expectedSubmissionId));
@@ -800,8 +807,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (savedFields.stream().anyMatch(PrEPOtherServicesActionHelper::isReferralField)) {
                     prepared = PrEPOtherServicesActionHelper.withSavedReferral(prepared, event.getObs(), detailAnswers);
                 }
-                if (stockOut) {
-                    PrEPLenStockOut.prepareReferral(prepared, event, context);
+                if (supplied != null && supplied.isStockOut()) {
+                    PrEPLenStockOut.prepareReferral(prepared, supplied);
                 }
             }
             prepared = PrEPOtherServicesActionHelper.withNewCardOptions(
@@ -1068,7 +1075,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (!historyEdit && savedSupply != null && !clinicDay.equals(suppliedAppointmentDay(card.preparedForm))) {
                     throw new SuppliedAppointmentRequired(savedSupply);
                 }
-                if (!historyEdit && PrEPLenStockOut.isRecorded(event)) {
+                if (!historyEdit && savedSupply != null && savedSupply.isStockOut()) {
                     PrEPLenStockOut.prepareOtherServicesSave(savedCard, event, new JSONObject(card.preparedForm),
                             cardFields, savedSupply, clinicDay);
                 } else if (savedSupply != null) {
@@ -1183,8 +1190,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 exact.recordElapsedAdmission(replacement, previous, retained);
             }
             exact = exact.requireElapsedAdmission(replacement);
-            boolean dateRequiredAtSave = otherServicesSave && !PrEPLenStockOut.isRecorded(event);
-            if ((submitting || dateRequiredAtSave) && !exact.hasSavedDate()) {
+            if ((submitting || otherServicesSave) && !exact.hasSavedDate()) {
                 throw new SuppliedAppointmentRequired(exact);
             }
         }
@@ -1321,7 +1327,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     public enum SaveOutcome {
         SAVED, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED,
-        SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED
+        SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
+        STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_ACK_REQUIRED, STOCK_OUT_DATE_REQUIRED
     }
 
     private static final class InjectableOnly extends Exception {
@@ -1346,6 +1353,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 outcome = SaveOutcome.SUPPLY_WINDOW_ELAPSED;
             } else if (decision == PrEPSuppliedAppointment.Decision.INCOMPLETE_STOCK_OUT) {
                 outcome = SaveOutcome.STOCK_OUT_REFERRAL_REQUIRED;
+            } else if (decision == PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING) {
+                outcome = SaveOutcome.STOCK_OUT_ACTUAL_REFERRAL_REQUIRED;
+            } else if (decision == PrEPSuppliedAppointment.Decision.STOCK_OUT) {
+                outcome = SaveOutcome.STOCK_OUT_DATE_REQUIRED;
             } else {
                 outcome = SaveOutcome.OTHER_SERVICES_REQUIRED;
             }

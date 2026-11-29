@@ -8,6 +8,8 @@ import org.joda.time.LocalDate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.apache.commons.lang3.StringUtils;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
@@ -38,19 +40,36 @@ public final class PrEPLenStockOut {
         form.getJSONObject("global").put("prep_len_stock_out_available", acceptedInjectableOnly);
     }
 
-    public static void prepareReferral(JSONObject form, Event saved, Context context) throws JSONException {
-        JSONObject field = new JSONObject().put("key", CONFIRM_REFERRAL)
-                .put("type", "native_radio").put("openmrs_entity", "concept")
-                .put("openmrs_entity_id", CONFIRM_REFERRAL)
-                .put("label", "{{prep_len_stock_out_referral_confirmation}}")
-                .put("options", new JSONArray()
-                        .put(referralOption("yes")).put(referralOption("no")));
-        if (provenReferral(saved)) {
-            field.put("value", "yes");
+    private static final String ACTIVE = "prep_stock_out_referral_active";
+    private static final String PREFILLED = "prep_stock_out_prefilled_referral";
+    private static final String VERIFIED = "prep_stock_out_referral_verified";
+
+    public static void prepareReferral(JSONObject form, PrEPSuppliedAppointment appointment) throws JSONException {
+        JSONObject global = form.getJSONObject("global");
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JSONObject referrals = field(fields, REFERRALS);
+        JSONObject specify = field(fields, REFERRAL_SPECIFY);
+        JSONObject rules = new JSONObject().put("rules-engine", new JSONObject().put("ex-rules",
+                new JSONObject().put("rules-file", "prep_other_services_stock_out_relevance.yml")));
+        global.put(PREFILLED, specify.optString("value").trim())
+                .put(VERIFIED, appointment.getDecision() == PrEPSuppliedAppointment.Decision.STOCK_OUT);
+        referrals.put("v_required", required(global.getString("prep_stock_out_referral_required")));
+        specify.put("v_required", required(global.getString("prep_stock_out_referral_required")));
+        field(fields, PrEPSuppliedAppointment.DATE_FIELD).put("relevance", rules);
+        field(fields, PrEPSuppliedAppointment.GUIDANCE_FIELD).put("relevance", rules);
+        global.put(ACTIVE, true);
+    }
+
+    private static JSONObject field(JSONArray fields, String key) throws JSONException {
+        JSONObject field = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, key);
+        if (field == null) {
+            throw new JSONException("Missing stock-out field " + key);
         }
-        JSONObject translation = new JSONObject().put("properties_file_name", "prep_initiation").put("field", field);
-        JSONObject translated = new JSONObject(NativeFormLangUtils.getTranslatedString(translation.toString(), context));
-        form.getJSONObject("step1").getJSONArray("fields").put(translated.getJSONObject("field"));
+        return field;
+    }
+
+    private static JSONObject required(String message) throws JSONException {
+        return new JSONObject().put("value", "true").put("err", message);
     }
 
     public static void showHistory(JSONObject form, Event saved, Context context) throws JSONException {
@@ -75,63 +94,75 @@ public final class PrEPLenStockOut {
                 .put("toaster_type", "info").put("text", label));
     }
 
-    private static JSONObject referralOption(String key) throws JSONException {
-        return new JSONObject().put("key", key).put("openmrs_entity", "concept")
-                .put("openmrs_entity_id", key).put("text", "{{prep_len_stock_out_" + key + "}}");
-    }
-
     public static void clearOutcomeProof(Set<String> changed) {
         changed.add(REFERRAL_PROOF);
         changed.add(APPOINTMENT_PROOF);
     }
 
+    public enum OtherServicesError { REFERRAL, ACKNOWLEDGEMENT, DATE }
+
+    public static final class OtherServicesValidation extends IllegalArgumentException {
+        public final OtherServicesError error;
+
+        private OtherServicesValidation(OtherServicesError error) {
+            super(error.name());
+            this.error = error;
+        }
+    }
+
     public static void prepareOtherServicesSave(Event card, Event prior, JSONObject prepared, Set<String> changed,
                                                 PrEPSuppliedAppointment decision, LocalDate today)
             throws JSONException {
-        boolean confirmed = "yes".equals(single(card, CONFIRM_REFERRAL));
-        boolean offered = org.smartregister.util.JsonFormUtils.getFieldJSONObject(
-                prepared.getJSONObject("step1").getJSONArray("fields"), CONFIRM_REFERRAL) != null;
+        JSONObject global = prepared.optJSONObject("global");
+        if (decision == null || !decision.isStockOut() || global == null || !global.optBoolean(ACTIVE)
+                || !hasProviderReferral(card)) {
+            throw new OtherServicesValidation(OtherServicesError.REFERRAL);
+        }
+
+        String referral = single(card, REFERRAL_SPECIFY);
+        String openingReferral = global.getString(PREFILLED);
+        String priorReferral = StringUtils.trimToEmpty(single(prior, REFERRAL_SPECIFY));
+        boolean alreadyVerified = decision.getDecision() == PrEPSuppliedAppointment.Decision.STOCK_OUT
+                && referral.trim().equals(priorReferral);
+        boolean unchangedPrefill = referral.trim().equals(openingReferral) || referral.trim().equals(priorReferral);
+        boolean acknowledged = "yes".equals(single(card, CONFIRM_REFERRAL));
+        if (unchangedPrefill && !alreadyVerified && !acknowledged) {
+            throw new OtherServicesValidation(OtherServicesError.ACKNOWLEDGEMENT);
+        }
+        if (!decision.allows(card) || !hasFutureAppointment(card, today)) {
+            throw new OtherServicesValidation(OtherServicesError.DATE);
+        }
+
+        // Both proofs are written on the same card, after every check succeeds.
         clearOutcomeProof(changed);
         changed.add(APPOINTMENT);
         changed.add(CONFIRM_REFERRAL);
         card.getObs().removeIf(obs -> CONFIRM_REFERRAL.equals(obs.getFormSubmissionField())
                 || REFERRAL_PROOF.equals(obs.getFormSubmissionField())
                 || APPOINTMENT_PROOF.equals(obs.getFormSubmissionField()));
-        if (confirmed && !offered) {
-            throw new IllegalStateException("The referral confirmation was not available on this visit");
-        }
-        String referral = single(card, REFERRAL_SPECIFY);
-        boolean sameReferral = provenReferral(prior) && referral != null
-                && referral.equals(single(prior, REFERRAL_SPECIFY));
-        if (confirmed && hasProviderReferral(card)) {
-            add(card, REFERRAL_PROOF, referral);
-            if (sameReferral && decision != null && decision.getDecision() == PrEPSuppliedAppointment.Decision.STOCK_OUT) {
-                if (!decision.allows(card) || !hasFutureAppointment(card, today)) {
-                    throw new IllegalArgumentException("Choose a future appointment for the confirmed referral");
-                }
-                add(card, APPOINTMENT_PROOF, single(card, APPOINTMENT));
-                return;
-            }
-        }
-        // A new or changed referral is committed first. Its appointment starts blank on the rebuilt card.
-        card.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
+        add(card, REFERRAL_PROOF, referral);
+        add(card, APPOINTMENT_PROOF, single(card, APPOINTMENT));
     }
 
-    public static PrEPSuppliedAppointment.StockOutEvidence evidence(org.smartregister.chw.kvp.domain.Visit visit,
-            Event event, Map<String, List<VisitDetail>> details, boolean accepted, LocalDate today) {
+    public static PrEPSuppliedAppointment.StockOutEvidence evidence(Visit visit, Event event,
+            Map<String, List<VisitDetail>> details, boolean accepted, LocalDate today) {
         if (!claimsNoSupply(event)) {
             return null;
         }
-        boolean confirmed = provenReferral(event) && matchesDetail(details, REFERRAL_PROOF, single(event, REFERRAL_PROOF))
-                && matchesDetail(details, REFERRAL_SPECIFY, single(event, REFERRAL_SPECIFY));
+        boolean confirmed = provenReferral(event) && linked(visit, event, details, REFERRAL_PROOF)
+                && linked(visit, event, details, REFERRAL_SPECIFY);
         String followUp = single(event, APPOINTMENT_PROOF);
         boolean dated = followUp != null && followUp.equals(single(event, APPOINTMENT))
-                && matchesDetail(details, APPOINTMENT_PROOF, followUp);
+                && linked(visit, event, details, APPOINTMENT_PROOF);
         return new PrEPSuppliedAppointment.StockOutEvidence(visit.getBaseEntityId(), visit.getVisitId(),
                 visit.getVisitType(), visit.getFormSubmissionId(), today, accepted,
-                "yes".equals(single(event, STOCK)) && matchesDetail(details, STOCK, single(event, STOCK)),
-                "yes".equals(single(event, NO_SUPPLY)) && matchesDetail(details, NO_SUPPLY, single(event, NO_SUPPLY)),
+                "yes".equals(single(event, STOCK)) && linked(visit, event, details, STOCK),
+                "yes".equals(single(event, NO_SUPPLY)) && linked(visit, event, details, NO_SUPPLY),
                 confirmed ? "other" : null, dated ? followUp : null);
+    }
+
+    private static boolean linked(Visit visit, Event event, Map<String, List<VisitDetail>> details, String field) {
+        return PrEPSuppliedAppointment.matchesDetail(visit, details, PrEPSuppliedAppointment.codedAnswer(event, field), field);
     }
 
     private static boolean provenReferral(Event event) {
@@ -192,10 +223,11 @@ public final class PrEPLenStockOut {
     }
 
     public static boolean hasProviderReferral(Event event) {
-        List<Object> selected = answers(event, REFERRALS);
-        String text = single(event, REFERRAL_SPECIFY);
+        Obs referral = PrEPSuppliedAppointment.codedAnswer(event, REFERRALS);
+        List<Object> selected = referral == null ? null : referral.getValues();
         return selected != null && selected.contains("other") && !selected.contains("none")
-                && text != null && !text.trim().isEmpty();
+                && StringUtils.isNotBlank(single(event, REFERRAL_SPECIFY))
+                && PrEPSuppliedAppointment.codedAnswer(event, REFERRAL_SPECIFY) != null;
     }
 
     public static void requireVerified(Event event, boolean acceptedInjectableOnly, LocalDate today,

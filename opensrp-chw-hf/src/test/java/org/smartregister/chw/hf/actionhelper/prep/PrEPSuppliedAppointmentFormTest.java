@@ -191,7 +191,7 @@ public class PrEPSuppliedAppointmentFormTest {
     }
 
     @Test
-    public void unresolvedEvidenceShowsTheMatchingCorrectionAndCannotCompleteWithAManualDate() throws Exception {
+    public void unresolvedSupplyShowsCorrectionAndStockOutCanCollectReferralAndDate() throws Exception {
         org.joda.time.LocalDate clinicDay = new org.joda.time.LocalDate(2026, 11, 29);
         for (String language : List.of("en", "sw")) {
             Fixture missing = new Fixture("len", null, "30", "27-12-2026");
@@ -201,11 +201,13 @@ public class PrEPSuppliedAppointmentFormTest {
             JSONObject supplyForm = prepareOtherServices(language, missing, correction);
             JSONObject referralForm = prepareOtherServices(language, referralMissing, needsReferral);
             assertNull(otherField(supplyForm, DATE_FIELD));
-            assertNull(otherField(referralForm, DATE_FIELD));
+            assertFalse(otherField(referralForm, DATE_FIELD).has("value"));
             assertTrue(otherField(supplyForm, GUIDANCE_FIELD).getString("text")
                     .startsWith(language.equals("sw") ? "Rudi kwenye" : "Return to PrEP Initiation"));
-            assertTrue(otherField(referralForm, GUIDANCE_FIELD).getString("text")
-                    .startsWith(language.equals("sw") ? "Thibitisha" : "Confirm the LEN stock-out"));
+            assertEquals(language.equals("sw") ? "Hakupewa PrEP leo. Chagua tarehe baada ya leo."
+                            : "No PrEP supplied today. Choose a date after today.",
+                    otherField(referralForm, GUIDANCE_FIELD).getString("text"));
+            assertFalse(needsReferral.hasSavedDate());
 
             Fixture quit = Fixture.stockOut("discontinued_quit", "sti", "27-12-2026");
             JSONObject quitForm = prepareOtherServices(language, quit, quit.evaluate(clinicDay, evidence("sti")));

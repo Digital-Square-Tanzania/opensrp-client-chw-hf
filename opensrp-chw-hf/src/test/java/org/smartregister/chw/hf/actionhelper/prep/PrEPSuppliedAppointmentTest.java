@@ -262,11 +262,11 @@ public class PrEPSuppliedAppointmentTest {
     @Test
     public void stockOutEvidenceRequiresAcceptedScreeningScopeAndProviderReferral() {
         Fixture fixture = Fixture.stockOut("continuing", "sti", null);
-        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence(null)).getDecision());
-        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence("pep")).getDecision());
-        assertEquals(INCOMPLETE_STOCK_OUT, Fixture.stockOut("continuing", null, null)
+        assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING, fixture.evaluate(CLINIC_DAY, evidence(null)).getDecision());
+        assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING, fixture.evaluate(CLINIC_DAY, evidence("pep")).getDecision());
+        assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING, Fixture.stockOut("continuing", null, null)
                 .evaluate(CLINIC_DAY, evidence("sti")).getDecision());
-        assertEquals(INCOMPLETE_STOCK_OUT, Fixture.stockOut("continuing", "none", null)
+        assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING, Fixture.stockOut("continuing", "none", null)
                 .evaluate(CLINIC_DAY, evidence("none")).getDecision());
         assertEquals(CORRECT_SUPPLY, fixture.evaluate(CLINIC_DAY, null).getDecision());
         for (PrEPSuppliedAppointment.StockOutEvidence stale : List.of(
@@ -285,10 +285,12 @@ public class PrEPSuppliedAppointmentTest {
         }
         VisitDetail referral = fixture.details.get("services_and_referral").get(0);
         fixture.details.get("services_and_referral").add(referral);
-        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+        assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING,
+                fixture.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
         fixture.details.get("services_and_referral").remove(1);
         referral.setVisitId("previous");
-        assertEquals(INCOMPLETE_STOCK_OUT, fixture.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
+        assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING,
+                fixture.evaluate(CLINIC_DAY, evidence("sti")).getDecision());
     }
 
     @Test

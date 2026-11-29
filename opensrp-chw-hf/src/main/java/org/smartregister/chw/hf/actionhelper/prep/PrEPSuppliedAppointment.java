@@ -52,6 +52,7 @@ public final class PrEPSuppliedAppointment {
     public enum Decision {
         SUPPLIED(null),
         STOCK_OUT(null),
+        STOCK_OUT_REFERRAL_PENDING(null),
         ELAPSED_WINDOW(null),
         CORRECT_SUPPLY("prep_appointment_correct_supply"),
         INCOMPLETE_STOCK_OUT("prep_appointment_correct_stock_out"),
@@ -177,9 +178,11 @@ public final class PrEPSuppliedAppointment {
                     return null;
                 }
                 if (!"continuing".equals(status) || !stockOut.acceptedInjectableOnly || !stockOut.lenStockOut
-                        || hasOralPreference(event, details)
-                        || !matchesProviderReferral(draft, details, event, stockOut.providerReferralCode)) {
+                        || hasOralPreference(event, details)) {
                     return blocked(Decision.INCOMPLETE_STOCK_OUT, clinicDay);
+                }
+                if (!matchesProviderReferral(draft, details, event, stockOut.providerReferralCode)) {
+                    return blocked(Decision.STOCK_OUT_REFERRAL_PENDING, clinicDay);
                 }
                 String stockOutDate = Objects.equals(savedDate, stockOut.providerSavedFollowUpDate) ? savedDate : null;
                 return new PrEPSuppliedAppointment(Decision.STOCK_OUT, clinicDay, null, null, null, stockOutDate);
@@ -463,8 +466,12 @@ public final class PrEPSuppliedAppointment {
                 : decision == Decision.SUPPLIED && window.allows(enteredDate);
     }
 
+    public boolean isStockOut() {
+        return decision == Decision.STOCK_OUT || decision == Decision.STOCK_OUT_REFERRAL_PENDING;
+    }
+
     private boolean requiresFutureDate() {
-        return decision == Decision.STOCK_OUT || decision == Decision.ELAPSED_WINDOW;
+        return isStockOut() || decision == Decision.ELAPSED_WINDOW;
     }
 
     /** Returns the exact saved appointment in form format, independent of current date validation. */
@@ -494,7 +501,9 @@ public final class PrEPSuppliedAppointment {
             return;
         }
         if (requiresFutureDate()) {
-            if (decision == Decision.ELAPSED_WINDOW) {
+            if (isStockOut()) {
+                guidance.put("text", global.getString("prep_stock_out_appointment_guidance"));
+            } else if (decision == Decision.ELAPSED_WINDOW) {
                 guidance.put("text", global.getString(ELAPSED_GUIDANCE)
                         .replace("{min}", format(getOriginalWindowStart()))
                         .replace("{max}", format(getOriginalWindowEnd())));
@@ -542,8 +551,8 @@ public final class PrEPSuppliedAppointment {
         return new JSONObject().put("type", "date").put("ex", comparison + "(., \"" + date + "\")").put("err", error);
     }
 
-    private static boolean matchesDetail(Visit draft, Map<String, List<VisitDetail>> details, Obs observation,
-                                         String field) {
+    static boolean matchesDetail(Visit draft, Map<String, List<VisitDetail>> details, Obs observation,
+                                 String field) {
         String raw = value(observation);
         if (DATE.equals(field) || DATE_FIELD.equals(field)) {
             LocalDate date = PrEPScreeningHivHistory.parseFormDate(raw);
@@ -569,7 +578,7 @@ public final class PrEPSuppliedAppointment {
         }
     }
 
-    private static Obs codedAnswer(Event event, String field) {
+    static Obs codedAnswer(Event event, String field) {
         Obs selected = null;
         if (event == null || event.getObs() == null) {
             return null;
