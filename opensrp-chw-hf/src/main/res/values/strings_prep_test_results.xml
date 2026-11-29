@@ -6,4 +6,7 @@
     <string name="prep_hepatitis_negative">Negative</string>
     <string name="prep_hepatitis_positive">Positive</string>
     <string name="prep_test_result_save_error">Could not save the result for the selected test.</string>
+    <string name="prep_creatinine_selection_changed">The creatinine test has changed. Select it again.</string>
+    <string name="prep_creatinine_result_unverified">This creatinine test could not be verified for result entry.</string>
+    <string name="prep_creatinine_waiting_unavailable">The sample date must be verified before recording the creatinine result.</string>
 </resources>

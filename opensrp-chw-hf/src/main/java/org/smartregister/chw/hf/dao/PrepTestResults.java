@@ -17,6 +17,7 @@ import org.smartregister.clientandeventmodel.Obs;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
@@ -53,6 +54,10 @@ public final class PrepTestResults {
         return find(database(), clientId, rowId, type);
     }
 
+    public static PrepPendingCreatinine.RecordedWait readRecordedCreatinineWait(Row selected) {
+        return PrepPendingCreatinine.read(database(), selected);
+    }
+
     public static Map<String, PrEPMarpHepatitis.Source> linkedMarpSources(String clientId) {
         return PrEPMarpHepatitis.linkedSources(database(), clientId);
     }
@@ -74,10 +79,14 @@ public final class PrepTestResults {
         }
         try (Cursor cursor = db.rawQuery("SELECT form_submission_id, test_date, test_results FROM "
                 + PREP_HEPATITIS_AND_CRCL_TEST_RESULTS
-                + " WHERE entity_id = ? AND base_entity_id = ? AND test_type = ? LIMIT 1",
+                + " WHERE entity_id = ? AND base_entity_id = ? AND test_type = ? LIMIT 2",
                 new String[]{clientId, rowId, type})) {
-            return cursor.moveToFirst() ? new Row(clientId, rowId, type, cursor.getString(0),
-                    cursor.getString(1), cursor.getString(2)) : null;
+            if (!cursor.moveToFirst()) {
+                return null;
+            }
+            Row selected = new Row(clientId, rowId, type, cursor.getString(0), cursor.getString(1),
+                    cursor.getString(2));
+            return selected.isCreatinine() && cursor.moveToNext() ? null : selected;
         }
     }
 
@@ -106,6 +115,10 @@ public final class PrepTestResults {
             return "hcv_results";
         }
         return "crcl_results";
+    }
+
+    public static boolean isCreatinineCategory(String answer) {
+        return "greater_than_60".equals(answer) || "less_than_60".equals(answer);
     }
 
     public static final class Row {
@@ -148,15 +161,30 @@ public final class PrepTestResults {
             return StringUtils.isBlank(result) || TimeUtils.getElapsedDays(DateTime.parse(date).toDate()) < 30;
         }
 
+        public boolean isCreatinine() {
+            return CRCL.equals(type);
+        }
+
+        public boolean matchesCreatinineSelection(String revision, String selectedDate, String selectedResult) {
+            return isCreatinine() && StringUtils.isNotBlank(submissionId) && submissionId.equals(revision)
+                    && Objects.equals(date, selectedDate) && Objects.equals(result, selectedResult);
+        }
+
+        /** The legacy editor can correct an existing category. Completion requires the pending writer. */
+        public boolean canEditCreatinineCategory() {
+            return isCreatinine() && marpLink == null && accepts(result);
+        }
+
         public boolean accepts(String answer) {
-            if (CRCL.equals(type)) {
-                return "greater_than_60".equals(answer) || "less_than_60".equals(answer);
+            if (isCreatinine()) {
+                return isCreatinineCategory(answer);
             }
             return "negative".equals(answer) || "positive".equals(answer);
         }
 
         public Event linkResult(Event event, String answer) {
-            if (!accepts(answer) || event == null || !eventType().equals(event.getEventType())) {
+            if ((isCreatinine() && !canEditCreatinineCategory()) || !accepts(answer)
+                    || event == null || !eventType().equals(event.getEventType())) {
                 throw new IllegalArgumentException("Invalid PrEP test result");
             }
             if (marpLink != null) {

@@ -24,6 +24,7 @@ import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.chw.kvp.util.PrEPHepatitisSpecimens;
 import org.smartregister.chw.kvp.util.PrEPMarpHepatitis;
 import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.domain.Obs;
 import org.smartregister.domain.db.EventClient;
 import org.smartregister.family.util.Utils;
 import org.smartregister.repository.AllSharedPreferences;
@@ -32,6 +33,7 @@ import org.smartregister.sync.ClientProcessorForJava;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import timber.log.Timber;
 
@@ -40,6 +42,8 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
     private static final String TEST_TYPE = "TEST_TYPE";
     private static final String SELECTED_SUBMISSION_ID = "SELECTED_SUBMISSION_ID";
     private static final String SELECTED_MARP_LINK = "SELECTED_MARP_LINK";
+    private static final String SELECTED_CREATININE_DATE = "SELECTED_CREATININE_DATE";
+    private static final String SELECTED_CREATININE_CATEGORY = "SELECTED_CREATININE_CATEGORY";
 
     private String baseEntityId;
     private boolean includeMarp;
@@ -60,6 +64,10 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
         intent.putExtra(TEST_TYPE, row.type);
         intent.putExtra(SELECTED_SUBMISSION_ID, row.submissionId);
         intent.putExtra(SELECTED_MARP_LINK, row.marpLink);
+        if (row.isCreatinine()) {
+            intent.putExtra(SELECTED_CREATININE_DATE, row.date);
+            intent.putExtra(SELECTED_CREATININE_CATEGORY, row.result);
+        }
         context.startActivity(intent);
     }
 
@@ -146,6 +154,12 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
                     || (row.marpLink != null && !row.canRecordLinkedMarpResult())) {
                 throw new IllegalStateException("The selected test changed or is unavailable for editing");
             }
+            if (row.isCreatinine() && (!row.canEditCreatinineCategory()
+                    || !row.matchesCreatinineSelection(selectedSubmissionId,
+                    getIntent().getStringExtra(SELECTED_CREATININE_DATE),
+                    getIntent().getStringExtra(SELECTED_CREATININE_CATEGORY)))) {
+                throw new IllegalStateException("The selected creatinine result cannot be edited");
+            }
             String answer = CoreJsonFormUtils.getValue(new JSONObject(json), row.answerKey());
             if (!row.accepts(answer)) {
                 throw new IllegalArgumentException("Missing or invalid PrEP test result");
@@ -176,7 +190,7 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
 
             PrepTestResults.Row saved = findSelection(rowId, type, selectedMarpLink);
             if (saved == null || !event.getFormSubmissionId().equals(saved.submissionId)
-                    || !answer.equals(saved.result)) {
+                    || !answer.equals(saved.result) || (row.isCreatinine() && !Objects.equals(row.date, saved.date))) {
                 throw new IllegalStateException("The saved test result could not be verified");
             }
         }
@@ -201,6 +215,13 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
                         && row.rowId.equals(obs.getValue()))
                 && event.getObs().stream().anyMatch(obs -> DBConstants.KEY.HEPATITIS_TEST_TYPE.equals(obs.getFieldCode())
                         && row.type.equals(obs.getValue()));
+        if (matchesRow && row.isCreatinine()) {
+            return row.resultTable().equals(event.getEntityType())
+                    && hasExactObservation(event, DBConstants.KEY.VISIT_ID, row.rowId)
+                    && hasExactObservation(event, DBConstants.KEY.HEPATITIS_TEST_TYPE, row.type)
+                    && hasExactObservation(event, DBConstants.KEY.TEST_DATE, row.date)
+                    && hasExactObservation(event, DBConstants.KEY.HEP_TEST_RESULTS, answer);
+        }
         if (!matchesRow || row.marpLink == null) {
             return matchesRow;
         }
@@ -209,6 +230,14 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
                 && row.marpLink.equals(event.getDetails().get(PrEPMarpHepatitis.key(row.type)))
                 && event.getObs().stream().anyMatch(obs -> DBConstants.KEY.HEP_TEST_RESULTS.equals(obs.getFieldCode())
                         && answer.equals(obs.getValue()));
+    }
+
+    private boolean hasExactObservation(org.smartregister.domain.Event event, String fieldCode, String value) {
+        List<Obs> observations = event.getObs().stream()
+                .filter(obs -> fieldCode.equals(obs.getFieldCode()))
+                .collect(Collectors.toList());
+        return StringUtils.isBlank(value) ? observations.isEmpty()
+                : observations.size() == 1 && value.equals(observations.get(0).getValue());
     }
 
     private void showSaveError() {

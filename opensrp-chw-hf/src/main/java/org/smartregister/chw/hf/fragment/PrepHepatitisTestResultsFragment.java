@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.vijay.jsonwizard.utils.FormUtils;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
@@ -128,7 +129,8 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             holder.testResult.setText(result);
         }
         boolean waiting = StringUtils.isBlank(result);
-        boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30;
+        boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30
+                && (!PrepTestResults.CRCL.equals(type) || PrepTestResults.isCreatinineCategory(result));
         holder.testResultsWrapper.setVisibility(waiting ? View.GONE : View.VISIBLE);
         holder.dueWrapper.setVisibility(waiting || editable ? View.VISIBLE : View.GONE);
         holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
@@ -172,8 +174,21 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             return;
         }
 
+        if ("1".equals(origin) && PrepTestResults.CRCL.equals(type)
+                && (row == null || !row.matchesCreatinineSelection(columns.get(FORM_SUBMISSION_ID),
+                columns.get(DBConstants.KEY.TEST_DATE), columns.get(DBConstants.KEY.HEP_TEST_RESULTS)))) {
+            showCreatinineMessage(R.string.prep_creatinine_selection_changed);
+            filterandSortExecute();
+            return;
+        }
         if (row == null || (row.marpLink != null && (!row.canRecordLinkedMarpResult()
                 || !Objects.equals(row.submissionId, columns.get(FORM_SUBMISSION_ID))))) {
+            return;
+        }
+        if (row.isCreatinine() && !row.canEditCreatinineCategory()) {
+            int message = PrepTestResults.readRecordedCreatinineWait(row) == null
+                    ? R.string.prep_creatinine_result_unverified : R.string.prep_creatinine_waiting_unavailable;
+            showCreatinineMessage(message);
             return;
         }
         try {
@@ -199,6 +214,10 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } catch (JSONException e) {
             Timber.e(e);
         }
+    }
+
+    private void showCreatinineMessage(int message) {
+        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
     }
 
     static JSONObject prepareMarpResultForm(JSONObject marp, JSONObject translatedPrep, PrepTestResults.Row row)

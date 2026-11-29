@@ -6,4 +6,7 @@
     <string name="prep_hepatitis_negative">Hasi</string>
     <string name="prep_hepatitis_positive">Chanya</string>
     <string name="prep_test_result_save_error">Imeshindikana kuhifadhi majibu ya kipimo kilichochaguliwa.</string>
+    <string name="prep_creatinine_selection_changed">Kipimo cha creatinine kimebadilika. Kichague tena.</string>
+    <string name="prep_creatinine_result_unverified">Kipimo hiki cha creatinine hakikuweza kuthibitishwa kwa ajili ya kuandika majibu.</string>
+    <string name="prep_creatinine_waiting_unavailable">Tarehe ya kuchukua sampuli inahitaji kuthibitishwa kabla ya kuandika majibu ya creatinine.</string>
 </resources>
