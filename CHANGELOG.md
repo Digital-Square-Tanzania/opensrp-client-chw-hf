@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep the PrEP Screening card completed and Initiation available when the exact accepted Transfer-in or Returning draft is reopened after clinic-day rollover (UCSW-401).
+
 - Preserve the exact accepted Screening restriction when reopening a PrEP draft after clinic-day rollover, with renal cadence evaluated on the current clinic day (UCSW-401).
 
 - Use one exact PrEP profile state for Provide, Continue and Process, including earlier unfinished visits and the same-day processing receipt (UCSW-401). Select Core `2.2.7-KITUONI-UCSW-401-PROFILE-SNAPSHOT`.
