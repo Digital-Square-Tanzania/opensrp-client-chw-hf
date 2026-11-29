@@ -63,21 +63,20 @@ public class PrEPStockOutReferralDateTest {
                                     : "No PrEP supplied today. Choose a date after today.",
                             field(form, PrEPSuppliedAppointment.GUIDANCE_FIELD).getString("text"));
                 }
-                assertFalse(shown(fresh, DATE, List.of("other"), "", ""));
-                assertFalse(shown(fresh, DATE, List.of("other", "none"), PREFILL, ""));
-                assertFalse(shown(fresh, CONFIRM, List.of("other"), PREFILL, ""));
-                assertTrue(shown(fresh, DATE, List.of("other"), PREFILL, ""));
-                assertTrue(shown(restored, CONFIRM, List.of("other"), PREFILL, ""));
-                assertFalse(shown(restored, DATE, List.of("other"), PREFILL, ""));
-                assertFalse(shown(restored, DATE, List.of("other"), PREFILL, "no"));
-                assertTrue(shown(restored, DATE, List.of("other"), PREFILL, "yes"));
-                assertTrue(shown(restored, DATE, List.of("other"), "Actual replacement", ""));
+                assertNull(field(fresh, CONFIRM));
+                assertNull(field(restored, CONFIRM));
+                assertFalse(shown(fresh, DATE, List.of("other"), ""));
+                assertFalse(shown(fresh, DATE, List.of("other"), "   "));
+                assertFalse(shown(fresh, DATE, List.of("other", "none"), PREFILL));
+                assertFalse(shown(fresh, DATE, List.of("none"), PREFILL));
+                assertTrue(shown(fresh, DATE, List.of("other"), PREFILL));
+                assertTrue(shown(restored, DATE, List.of("other"), PREFILL));
             }
         }
     }
 
     @Test
-    public void ordinaryNativeFormWidgetsShowAcknowledgementAndDateLive() throws Exception {
+    public void ordinaryNativeFormShowsDateForFreshAndUnchangedPrefilledReferrals() throws Exception {
         assertTrue(android.os.SystemClock.setCurrentTimeMillis(
                 java.time.Instant.parse("2026-11-29T10:06:00Z").toEpochMilli()));
         for (String lang : List.of("en", "sw")) {
@@ -98,22 +97,32 @@ public class PrEPStockOutReferralDateTest {
                 assertEquals(FUTURE, field(returned, DATE).getString("value"));
                 assertEquals(PREFILL, field(returned, OTHER).getString("value"));
             }
-            JSONObject restored = form(decision(saved(PREFILL), true), PREFILL, lang, lang);
-            JSONObject choice = field(restored, REFERRAL);
-            choice.put("value", new org.json.JSONArray(List.of("other")));
-            org.json.JSONArray options = choice.getJSONArray("options");
-            for (int i = 0; i < options.length(); i++) {
-                JSONObject option = options.getJSONObject(i);
-                option.put("value", "other".equals(option.getString("key")));
-            }
+            Event draft = saved(PREFILL);
+            String original = new com.google.gson.Gson().toJson(draft);
+            JSONObject restored = form(decision(draft, true), PREFILL, lang, lang);
+            assertNull(field(restored, CONFIRM));
             try (var controller = PrEPPreferredTypeFormTest.open(restored)) {
                 var activity = controller.get();
                 settle(activity);
-                assertTrue(PrEPPreferredTypeFormTest.widget(activity, android.widget.RadioButton.class, CONFIRM, "yes").isShown());
-                assertFalse(PrEPPreferredTypeFormTest.widget(activity, android.widget.EditText.class, DATE, null).isShown());
-                PrEPPreferredTypeFormTest.select(activity, CONFIRM, "yes");
+                var appointment = PrEPPreferredTypeFormTest.widget(activity, android.widget.EditText.class, DATE, null);
+                assertTrue(appointment.isShown());
+                assertTrue(appointment.getText().toString().isEmpty());
+                activity.onBackPressed();
                 settle(activity);
-                assertTrue(PrEPPreferredTypeFormTest.widget(activity, android.widget.EditText.class, DATE, null).isShown());
+                var result = org.robolectric.shadow.api.Shadow.<org.robolectric.shadows.ShadowActivity>extract(activity);
+                assertEquals(android.app.Activity.RESULT_CANCELED, result.getResultCode());
+                assertNull(result.getResultIntent());
+                assertEquals(original, new com.google.gson.Gson().toJson(draft));
+            }
+            JSONObject review = form(decision(draft, true), PREFILL, lang, lang);
+            try (var controller = PrEPPreferredTypeFormTest.open(review)) {
+                var activity = controller.get();
+                PrEPPreferredTypeFormTest.select(activity, "condoms_given", "no");
+                PrEPPreferredTypeFormTest.chooseDate(activity, DATE, java.time.LocalDate.of(2026, 11, 30));
+                JSONObject returned = PrEPPreferredTypeFormTest.save(activity);
+                assertEquals(PREFILL, field(returned, OTHER).getString("value"));
+                assertEquals(FUTURE, field(returned, DATE).getString("value"));
+                assertNull(field(returned, CONFIRM));
             }
         }
     }
@@ -140,17 +149,22 @@ public class PrEPStockOutReferralDateTest {
         PrEPSuppliedAppointment decision = decision(draft, true);
         JSONObject form = form(decision, PREFILL, "en", "sw");
         assertNull(decision.getVerifiedSavedAppointment());
-        expectRejected(draft, form, decision, card(null, "yes", FUTURE), PrEPLenStockOut.OtherServicesError.REFERRAL);
-        for (String answer : Arrays.asList(null, "no")) {
-            expectRejected(draft, form, decision, card(PREFILL, answer, FUTURE),
-                    PrEPLenStockOut.OtherServicesError.ACKNOWLEDGEMENT);
+        expectRejected(form, decision, card(null, null, FUTURE), PrEPLenStockOut.OtherServicesError.REFERRAL);
+        Event none = card(null, null, FUTURE);
+        add(none, REFERRAL, "none");
+        add(none, OTHER, PREFILL);
+        expectRejected(form, decision, none, PrEPLenStockOut.OtherServicesError.REFERRAL);
+        for (String detail : List.of("", "   ")) {
+            expectRejected(form, decision, card(detail, null, FUTURE), PrEPLenStockOut.OtherServicesError.REFERRAL);
         }
+        Event malformed = card(PREFILL, null, FUTURE);
+        add(malformed, OTHER, "duplicate");
+        expectRejected(form, decision, malformed, PrEPLenStockOut.OtherServicesError.REFERRAL);
         for (String date : Arrays.asList(null, "28-11-2026", "29-11-2026")) {
-            expectRejected(draft, form, decision, card(PREFILL, "yes", date),
-                    PrEPLenStockOut.OtherServicesError.DATE);
+            expectRejected(form, decision, card(PREFILL, null, date), PrEPLenStockOut.OtherServicesError.DATE);
         }
         for (String date : List.of(FUTURE, "01-07-2027")) {
-            Event card = card(PREFILL, "yes", date);
+            Event card = card(PREFILL, null, date);
             Event replacement = merge(draft, form, decision, card);
             assertEquals(date, value(replacement, DATE));
             assertEquals(date, value(replacement, DATE_PROOF));
@@ -174,14 +188,14 @@ public class PrEPStockOutReferralDateTest {
     public void staleOrMissingDetailsDoNotTurnPrefillIntoProofOrReuseTheDate() throws Exception {
         Event draft = saved(PREFILL);
         Event complete = merge(draft, form(decision(draft, true), PREFILL, "en", "en"),
-                decision(draft, true), card(PREFILL, "yes", FUTURE));
+                decision(draft, true), card(PREFILL, null, FUTURE));
         Visit visit = snapshot(complete);
         visit.getVisitDetails().get(REFERRAL_PROOF).get(0).setVisitId("some-other-visit");
         PrEPSuppliedAppointment unverified = evaluate(visit, complete, true);
         assertEquals(PrEPSuppliedAppointment.Decision.STOCK_OUT_REFERRAL_PENDING, unverified.getDecision());
         assertNull(unverified.getVerifiedSavedAppointment());
-        expectRejected(complete, form(unverified, PREFILL, "en", "en"), unverified, card(PREFILL, null, FUTURE),
-                PrEPLenStockOut.OtherServicesError.ACKNOWLEDGEMENT);
+        assertTrue(decision(merge(complete, form(unverified, PREFILL, "en", "en"), unverified,
+                card(PREFILL, null, FUTURE)), true).hasSavedDate());
         visit = snapshot(complete);
         visit.getVisitDetails().remove(DATE_PROOF);
         assertFalse(evaluate(visit, complete, true).hasSavedDate());
@@ -191,12 +205,39 @@ public class PrEPStockOutReferralDateTest {
         assertEquals(PrEPSuppliedAppointment.Decision.INCOMPLETE_STOCK_OUT, decision(complete, false).getDecision());
     }
 
-    private static void expectRejected(Event prior, JSONObject prepared, PrEPSuppliedAppointment decision,
+    @Test
+    public void legacyAnswersAreRetainedWithoutGatingReopenSaveOrHistory() throws Exception {
+        for (String oldAnswer : Arrays.asList(null, "yes", "no")) {
+            Event draft = saved(PREFILL);
+            if (oldAnswer != null) {
+                add(draft, CONFIRM, oldAnswer);
+            }
+            var pending = decision(draft, true);
+            assertFalse(pending.hasSavedDate());
+            JSONObject review = form(pending, PREFILL, "sw", "en");
+            assertNull(field(review, CONFIRM));
+            assertTrue(shown(review, DATE, List.of("other"), PREFILL));
+            Event saved = merge(draft, review, pending, card(PREFILL, "old form value", FUTURE));
+            assertEquals(oldAnswer, value(saved, CONFIRM));
+            var reopened = decision(saved, true);
+            assertTrue(reopened.hasSavedDate());
+            assertEquals(FUTURE, field(form(reopened, PREFILL, "en", "sw"), DATE).getString("value"));
+            PrEPLenStockOut.requireVerified(saved, true, DAY, snapshot(saved).getVisitDetails());
+            JSONObject history = new JSONObject().put("step2", new JSONObject().put("fields", new org.json.JSONArray()));
+            PrEPLenStockOut.showHistory(history, saved, RuntimeEnvironment.getApplication());
+            String notice = getFieldJSONObject(history.getJSONObject("step2").getJSONArray("fields"),
+                    "prep_len_stock_out_history").getString("text");
+            assertTrue(notice.contains(PREFILL));
+            assertTrue(notice.contains(FUTURE));
+        }
+    }
+
+    private static void expectRejected(JSONObject prepared, PrEPSuppliedAppointment decision,
                                        Event card, PrEPLenStockOut.OtherServicesError error) {
         int count = card.getObs().size();
         Set<String> changed = new HashSet<>();
         assertEquals(error, assertThrows(PrEPLenStockOut.OtherServicesValidation.class,
-                () -> PrEPLenStockOut.prepareOtherServicesSave(card, prior, prepared, changed, decision, DAY)).error);
+                () -> PrEPLenStockOut.prepareOtherServicesSave(card, prepared, changed, decision, DAY)).error);
         assertEquals(count, card.getObs().size());
         assertTrue(changed.isEmpty());
     }
@@ -204,7 +245,10 @@ public class PrEPStockOutReferralDateTest {
     private static Event merge(Event prior, JSONObject prepared, PrEPSuppliedAppointment decision, Event card)
             throws Exception {
         Set<String> changed = new HashSet<>(List.of(REFERRAL, OTHER));
-        PrEPLenStockOut.prepareOtherServicesSave(card, prior, prepared, changed, decision, DAY);
+        if (value(card, CONFIRM) != null) {
+            changed.add(CONFIRM);
+        }
+        PrEPLenStockOut.prepareOtherServicesSave(card, prepared, changed, decision, DAY);
         Event replacement = new com.google.gson.Gson().fromJson(new com.google.gson.Gson().toJson(prior), Event.class);
         replacement.getObs().removeIf(obs -> changed.contains(obs.getFormSubmissionField()));
         replacement.getObs().addAll(card.getObs());
@@ -224,26 +268,29 @@ public class PrEPStockOutReferralDateTest {
         }
         if (referral != null) {
             field(form, OTHER).put("value", referral);
+            JSONObject choice = field(form, REFERRAL);
+            choice.put("value", new org.json.JSONArray(List.of("other")));
+            org.json.JSONArray options = choice.getJSONArray("options");
+            for (int i = 0; i < options.length(); i++) {
+                JSONObject option = options.getJSONObject(i);
+                option.put("value", "other".equals(option.getString("key")));
+            }
         }
         PrEPOtherServicesActionHelper helper = new PrEPOtherServicesActionHelper(true, false, decision);
         helper.onJsonFormLoaded(form.toString(), context, Collections.emptyMap());
         form = new JSONObject(helper.getPreProcessed());
         decision.prepareOtherServices(form);
-        PrEPLenStockOut.prepareReferral(form, decision);
+        PrEPLenStockOut.prepareReferral(form);
         return form;
     }
 
-    private static boolean shown(JSONObject form, String field, List<String> reasons, String text, String confirmation)
+    private static boolean shown(JSONObject form, String field, List<String> reasons, String text)
             throws Exception {
         Map<String, Object> facts = new HashMap<>();
         JSONObject global = form.getJSONObject("global");
-        for (String key : List.of("prep_stock_out_referral_active", "prep_stock_out_prefilled_referral",
-                "prep_stock_out_referral_verified")) {
-            facts.put("global_" + key, global.get(key));
-        }
+        facts.put("global_prep_stock_out_referral_active", global.get("prep_stock_out_referral_active"));
         facts.put("step1_" + REFERRAL, reasons);
         facts.put("step1_" + OTHER, text);
-        facts.put("step1_" + CONFIRM, confirmation);
         try (InputStream file = asset("rule/prep_other_services_stock_out_relevance.yml")) {
             for (Object item : new Yaml().loadAll(file)) {
                 Map<?, ?> rule = (Map<?, ?>) item;
@@ -276,13 +323,13 @@ public class PrEPStockOutReferralDateTest {
         return event;
     }
 
-    private static Event card(String referral, String ack, String date) {
+    private static Event card(String referral, String legacyAnswer, String date) {
         Event event = new Event();
         if (referral != null) {
             add(event, REFERRAL, "other");
             add(event, OTHER, referral);
         }
-        if (ack != null) add(event, CONFIRM, ack);
+        if (legacyAnswer != null) add(event, CONFIRM, legacyAnswer);
         if (date != null) add(event, DATE, date);
         return event;
     }

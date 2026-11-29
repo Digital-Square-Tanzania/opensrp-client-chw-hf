@@ -274,9 +274,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 return;
             } catch (PrEPLenStockOut.OtherServicesValidation e) {
                 SaveOutcome outcome = e.error == PrEPLenStockOut.OtherServicesError.DATE
-                        ? SaveOutcome.STOCK_OUT_DATE_REQUIRED
-                        : e.error == PrEPLenStockOut.OtherServicesError.ACKNOWLEDGEMENT
-                                ? SaveOutcome.STOCK_OUT_ACK_REQUIRED : SaveOutcome.STOCK_OUT_ACTUAL_REFERRAL_REQUIRED;
+                        ? SaveOutcome.STOCK_OUT_DATE_REQUIRED : SaveOutcome.STOCK_OUT_ACTUAL_REFERRAL_REQUIRED;
                 appExecutors.mainThread().execute(() -> callback.complete(outcome, visitId, expectedSubmissionId));
                 return;
             } catch (DispensingDetailsRequired e) {
@@ -808,7 +806,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     prepared = PrEPOtherServicesActionHelper.withSavedReferral(prepared, event.getObs(), detailAnswers);
                 }
                 if (supplied != null && supplied.isStockOut()) {
-                    PrEPLenStockOut.prepareReferral(prepared, supplied);
+                    PrEPLenStockOut.prepareReferral(prepared);
                 }
             }
             prepared = PrEPOtherServicesActionHelper.withNewCardOptions(
@@ -1076,7 +1074,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     throw new SuppliedAppointmentRequired(savedSupply);
                 }
                 if (!historyEdit && savedSupply != null && savedSupply.isStockOut()) {
-                    PrEPLenStockOut.prepareOtherServicesSave(savedCard, event, new JSONObject(card.preparedForm),
+                    PrEPLenStockOut.prepareOtherServicesSave(savedCard, new JSONObject(card.preparedForm),
                             cardFields, savedSupply, clinicDay);
                 } else if (savedSupply != null) {
                     if (!savedSupply.allows(savedCard)) {
@@ -1328,7 +1326,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         SAVED, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED,
         SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
-        STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_ACK_REQUIRED, STOCK_OUT_DATE_REQUIRED
+        STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED
     }
 
     private static final class InjectableOnly extends Exception {

@@ -54,8 +54,6 @@
     "prep_appointment_correct_supply": "{{prep_appointment_correct_supply}}",
     "prep_appointment_correct_stock_out": "{{prep_appointment_correct_stock_out}}",
     "prep_stock_out_referral_active": false,
-    "prep_stock_out_prefilled_referral": "",
-    "prep_stock_out_referral_verified": false,
     "prep_stock_out_referral_required": "{{prep_stock_out_referral_required}}",
     "prep_stock_out_appointment_guidance": "{{prep_stock_out_appointment_guidance}}",
     "prep_elapsed_appointment_guidance": "{{prep_elapsed_appointment_guidance}}",
@@ -571,41 +569,6 @@
                 ]
               }
             ]
-          }
-        }
-      },
-      {
-        "key": "prep_len_confirm_provider_referral",
-        "type": "native_radio",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_len_confirm_provider_referral",
-        "openmrs_entity_parent": "",
-        "label": "{{prep_stock_out_referral_ack}}",
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_stock_out_referral_ack_required}}"
-        },
-        "options": [
-          {
-            "key": "yes",
-            "text": "{{prep_stock_out_referral_yes}}",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "yes",
-            "openmrs_entity_parent": ""
-          },
-          {
-            "key": "no",
-            "text": "{{prep_stock_out_referral_no}}",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "no",
-            "openmrs_entity_parent": ""
-          }
-        ],
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_other_services_stock_out_relevance.yml"
-            }
           }
         }
       },
