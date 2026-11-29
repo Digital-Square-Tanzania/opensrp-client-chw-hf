@@ -70,7 +70,9 @@ final class PrEPVisitTypePrefill {
 
     private static JSONObject unanswered(JSONArray fields, String key, Map<String, List<VisitDetail>> details,
                                         Event savedPrEP) {
-        if ((details != null && details.containsKey(key)) || StringUtils.isNotBlank(observation(savedPrEP, key))) {
+        if ((details != null && details.containsKey(key))
+                || (savedPrEP != null && savedPrEP.getObs() != null && savedPrEP.getObs().stream().anyMatch(
+                        obs -> obs != null && (key.equals(obs.getFormSubmissionField()) || key.equals(obs.getFieldCode()))))) {
             return null;
         }
         JSONObject field = getFieldJSONObject(fields, key);

@@ -388,7 +388,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             return currentReasons;
         }
         LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
-        LocalDate screeningDay = earlierSelectedScreeningDay(draft, now, zone, clinicDay);
+        LocalDate screeningDay = earlierSelectedClinicDay(draft, now, zone, clinicDay);
         if (screeningDay == null) {
             return currentReasons;
         }
@@ -396,7 +396,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 memberObject.getBaseEntityId(), visitId, expectedSubmissionId, screeningDay, clinicDay);
     }
 
-    private LocalDate earlierSelectedScreeningDay(Visit draft, Date now, TimeZone zone, LocalDate clinicDay) {
+    private LocalDate earlierSelectedClinicDay(Visit draft, Date now, TimeZone zone, LocalDate clinicDay) {
         if (draft == null || draft.getDate() == null) {
             return null;
         }
@@ -411,6 +411,29 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 && Objects.equals(expectedSubmissionId, origin.getFormSubmissionId()) ? visitDay : null;
     }
 
+    private Calendar marpPrefillDay(Visit draft, Date now, TimeZone zone) {
+        Calendar day = Calendar.getInstance(zone);
+        day.setTime(now);
+        if (draft == null) {
+            return day;
+        }
+        if (draft.getDate() == null) {
+            return null;
+        }
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(now.getTime());
+        if (today.equals(PrEPScreeningHivHistory.clinicDay(draft.getDate().getTime()))) {
+            return day;
+        }
+
+        // An unverified carried visit must not borrow suggestions from the reopening day.
+        if (earlierSelectedClinicDay(draft, now, zone, today) == null) {
+            return null;
+        }
+        day.setTimeZone(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        day.setTime(draft.getDate());
+        return day;
+    }
+
     private boolean hasAcceptedSavedFollowUpScreening(Visit draft, Map<String, List<VisitDetail>> details,
                                                        Date now, TimeZone zone) {
         if (!isActiveOrdinaryDraft(draft, now, zone)) {
@@ -420,7 +443,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         if (PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, clinicDay)) {
             return true;
         }
-        LocalDate screeningDay = earlierSelectedScreeningDay(draft, now, zone, clinicDay);
+        LocalDate screeningDay = earlierSelectedClinicDay(draft, now, zone, clinicDay);
         return screeningDay != null
                 && PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, screeningDay);
     }
@@ -764,19 +787,20 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     selected == null ? null : selected.getVisitId(), selected == null ? null : selected.getFormSubmissionId(),
                     now.getTime(), screeningDetails.get(PrEPScreeningKidneyTreatment.FIELD),
                     PrEPScreeningKidneyTreatment.savedContext(selected, saved, screeningDetails));
-            Calendar serviceDay = Calendar.getInstance(zone);
-            serviceDay.setTime(now);
-            boolean allowOrdinarySuggestions = selected == null || PrEPVisitsUtil.usesCondomCompletion(selected);
-            if (allowOrdinarySuggestions) {
-                launch = PrEPScreeningStiPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
-                        repository, context);
-            }
-            // The first-Screening HTS rule also applies to a verified New Visit Type on an older draft.
-            launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
-                    repository, context, allowOrdinarySuggestions);
-            if (allowOrdinarySuggestions) {
-                launch = PrEPScreeningStiEducationPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
-                        repository, context);
+            Calendar serviceDay = marpPrefillDay(selected, now, zone);
+            if (serviceDay != null) {
+                boolean allowOrdinarySuggestions = selected == null || PrEPVisitsUtil.usesCondomCompletion(selected);
+                if (allowOrdinarySuggestions) {
+                    launch = PrEPScreeningStiPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
+                            repository, context);
+                }
+                // The first-Screening HTS rule also applies to a verified New Visit Type on an older draft.
+                launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
+                        repository, context, allowOrdinarySuggestions);
+                if (allowOrdinarySuggestions) {
+                    launch = PrEPScreeningStiEducationPrefill.withSuggestion(launch, selected, saved, clientId,
+                            serviceDay, repository, context);
+                }
             }
             if (selected != null) {
                 PrEPInitiationRestrictionNotice.appendAcceptedScreening(launch,
@@ -938,7 +962,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     PrEPOtherServicesActionHelper.removeAppointment(prepared);
                 }
                 Set<String> detailAnswers = savedDetailFields(savedDetails);
-                savedFields = savedAnswerFields(event, detailAnswers);
+                savedFields = savedAnswerFields(event, savedDetails.keySet());
                 savedObservations = event.getObs();
                 savedDetailKeys = savedDetails.keySet();
                 if (savedFields.stream().anyMatch(PrEPOtherServicesActionHelper::isReferralField)) {
@@ -950,8 +974,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             prepared = PrEPOtherServicesActionHelper.withNewCardOptions(
                     prepared, memberObject.getGender(), savedObservations, savedDetailKeys);
-            Calendar serviceDay = Calendar.getInstance(zone);
-            serviceDay.setTime(now);
+            Calendar serviceDay = marpPrefillDay(destination, now, zone);
+            if (serviceDay == null) {
+                return prepared;
+            }
             VisitRepository repository = visitRepository();
             Map<String, List<VisitDetail>> condoms = Collections.emptyMap();
             if (!PrEPOtherServicesActionHelper.hasPreparedCondomAnswers(prepared)
@@ -1027,11 +1053,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 && destination.getFormSubmissionId().equals(event.getFormSubmissionId());
     }
 
-    private Set<String> savedAnswerFields(Event event, Set<String> detailAnswers) {
-        Set<String> fields = new HashSet<>(detailAnswers);
+    private Set<String> savedAnswerFields(Event event, Set<String> detailFields) {
+        // Retained blank observations and details are provider answers for prefill purposes.
+        Set<String> fields = new HashSet<>(detailFields);
         if (event.getObs() != null) {
             for (Obs obs : event.getObs()) {
-                if (obs != null && (hasAnswer(obs.getValues()) || hasAnswer(obs.getHumanReadableValues()))) {
+                if (obs != null) {
                     fields.add(obs.getFormSubmissionField());
                     fields.add(obs.getFieldCode());
                 }
@@ -1479,7 +1506,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         actionList.clear();
         rebuilding = true;
         try {
-            evaluateVisitType(details, visit);
+            evaluateVisitType(details, visit, event, now, zone);
             if (legacyDispensingHistory) {
                 evaluateHistoryDispensing();
             }
@@ -1575,8 +1602,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
     }
 
-    private void evaluateVisitType(Map<String, List<VisitDetail>> details, Visit visit)
-            throws BaseKvpVisitAction.ValidationException {
+    private void evaluateVisitType(Map<String, List<VisitDetail>> details, Visit visit, Event saved, Date now,
+                                   TimeZone zone) throws BaseKvpVisitAction.ValidationException {
         JSONObject prepVisitType = FormUtils.getFormUtils().getFormJson(Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE);
 
         try {
@@ -1604,9 +1631,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     }
                 }
             }
-            if (!historyEdit) {
-                PrEPVisitTypePrefill.apply(step, details, visit, memberObject.getBaseEntityId(),
-                        Calendar.getInstance(), visitRepository());
+            if (!historyEdit && (visit == null || isExactSavedEvent(visit, saved))) {
+                Calendar serviceDay = marpPrefillDay(visit, now, zone);
+                if (serviceDay != null) {
+                    PrEPVisitTypePrefill.apply(step, details, visit, memberObject.getBaseEntityId(),
+                            serviceDay, visitRepository());
+                }
             }
         } catch (Exception e) {
             Timber.e(e);
