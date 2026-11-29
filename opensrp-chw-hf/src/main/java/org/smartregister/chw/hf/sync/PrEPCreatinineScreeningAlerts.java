@@ -24,7 +24,8 @@ public final class PrEPCreatinineScreeningAlerts {
                                long now, Context context) throws JSONException {
         JSONObject global = form.getJSONObject("global");
         LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now);
-        var latest = PrEPCreatinineRestrictionEvidence.earlierMeasurements(db, client, visit, now, clinicDay).latest;
+        PrEPCreatinineRestrictionEvidence.Measurement latest =
+                PrEPCreatinineRestrictionEvidence.earlierMeasurements(db, client, visit, now, clinicDay).latest;
         if (latest != null && latest.low()) {
             global.put("prep_crcl_repeat_alert_applicable", true);
             global.put("prep_crcl_repeat_due", !clinicDay.isBefore(latest.collectionDay.plusWeeks(2)));
@@ -40,7 +41,8 @@ public final class PrEPCreatinineScreeningAlerts {
         if (global.optBoolean("prep_crcl_linked_normal")) {
             // Retain the already verified linked sample as the anchor for the non-diabetic schedule.
             if (global.optBoolean("prep_crcl_linked_due")) {
-                var linked = PrEPCreatinineSpecimens.revision(db, client, global.getString("prep_crcl_follow_up_revision"));
+                PrEPCreatinineSpecimens.State linked = PrEPCreatinineSpecimens.revision(
+                        db, client, global.getString("prep_crcl_follow_up_revision"));
                 if (linked != null && linked.collectionDay != null) {
                     annual(form, global, LocalDate.parse(linked.collectionDay), context);
                 }
