@@ -225,6 +225,20 @@ public class PrEPCreatinineRestrictionEvidenceTest {
     }
 
     @Test
+    public void carriedScreeningUsesTheCurrentClinicDayForClearanceExpiry() throws Exception {
+        LocalDate followingDay = TODAY.plusDays(1);
+        historical("expiring", CLIENT, followingDay.minusMonths(6), "60");
+        Visit draft = save(current("no_disease", true), VISIT, false, false);
+        Event event = GSON.fromJson(draft.getJson(), Event.class);
+        assertEquals(ABSENT, evaluate(draft, event).diabetesWithoutQualifyingClearance);
+        Evidence carried = PrEPCreatinineRestrictionEvidence.evaluate(
+                repository, draft, event, draft.getVisitDetails(), TODAY, followingDay);
+        assertEquals(PRESENT, carried.diabetesWithoutQualifyingClearance);
+        assertNull(carried.qualifyingDiabetesEvidence);
+        assertEquals("60", carried.numericKidneyEvidence.clearanceMlMin);
+    }
+
+    @Test
     public void foreignResultAndStaleCurrentSelectionCannotQualify() throws Exception {
         historical("foreign", "another-client", TODAY.minusMonths(1), "90");
         Visit draft = save(current("no_disease", true), VISIT, false, false);

@@ -57,12 +57,21 @@ public final class PrEPScreeningInjectableRestriction {
     public static Set<Reason> verifiedReasons(VisitRepository repository, Visit draft,
                                               Map<String, List<VisitDetail>> details, String clientId,
                                               String visitId, String submissionId, LocalDate clinicDay) {
+        return verifiedReasons(repository, draft, details, clientId, visitId, submissionId, clinicDay, clinicDay);
+    }
+
+    /** Binds the accepted Screening to its saved day while evaluating renal cadence on the current clinic day. */
+    public static Set<Reason> verifiedReasons(VisitRepository repository, Visit draft,
+                                              Map<String, List<VisitDetail>> details, String clientId,
+                                              String visitId, String submissionId, LocalDate screeningDay,
+                                              LocalDate clinicDay) {
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         if (draft == null || !Boolean.FALSE.equals(draft.getProcessed()) || clinicDay == null
+                || screeningDay == null || screeningDay.isAfter(clinicDay)
                 || StringUtils.isAnyBlank(clientId, visitId, submissionId)
                 || !clientId.equals(draft.getBaseEntityId()) || !visitId.equals(draft.getVisitId())
                 || !submissionId.equals(draft.getFormSubmissionId()) || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())
-                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, clinicDay)) {
+                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, screeningDay)) {
             return reasons;
         }
 
@@ -72,7 +81,7 @@ public final class PrEPScreeningInjectableRestriction {
             if (event == null || event.getObs() == null
                     || !PrEPInitialScreeningReasons.matchesStagedEvent(draft)
                     || !(PrEPInitialScreeningReasons.draftHasEligibleScreening(draft, details)
-                            || eligibleFollowUp(draft, details, event, clinicDay))) {
+                            || eligibleFollowUp(draft, details, event, screeningDay))) {
                 return reasons;
             }
         } catch (RuntimeException invalidSnapshot) {
@@ -83,14 +92,14 @@ public final class PrEPScreeningInjectableRestriction {
                 continue;
             }
             String answer = singleCodedAnswer(event, reason.field);
-            if (answer != null && reason.codes.contains(answer) && sameDayDetail(details, reason.field, draft, clinicDay)
+            if (answer != null && reason.codes.contains(answer) && sameDayDetail(details, reason.field, draft, screeningDay)
                     && linkedAnswer(details.get(reason.field).get(0), reason.field, answer)) {
                 reasons.add(reason);
             }
         }
         if (repository != null) {
             PrEPCreatinineRestrictionEvidence.Evidence renal =
-                    PrEPCreatinineRestrictionEvidence.evaluate(repository, draft, event, details, clinicDay);
+                    PrEPCreatinineRestrictionEvidence.evaluate(repository, draft, event, details, screeningDay, clinicDay);
             if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
                 reasons.add(Reason.KIDNEY_DISEASE);
             }

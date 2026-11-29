@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Preserve the exact accepted Screening restriction when reopening a PrEP draft after clinic-day rollover, with renal cadence evaluated on the current clinic day (UCSW-401).
+
 - Use one exact PrEP profile state for Provide, Continue and Process, including earlier unfinished visits and the same-day processing receipt (UCSW-401). Select Core `2.2.7-KITUONI-UCSW-401-PROFILE-SNAPSHOT`.
 
 - Keep one current MARP Biomedical visit and reporting row after a processed History edit or replay, including visits stored with a local-time wire timestamp (UCSW-390).

@@ -350,7 +350,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             String clientId = memberObject.getBaseEntityId();
             try {
                 Visit saved = resolveScreeningSelection(clientId, savedVisitId, savedSubmissionId, now, zone);
-                Set<PrEPScreeningInjectableRestriction.Reason> reasons = savedRestrictions(saved, loadDetails(saved), now, zone);
+                Map<String, List<VisitDetail>> savedDetails = loadDetails(saved);
+                Set<PrEPScreeningInjectableRestriction.Reason> reasons = initiationRestrictions(saved, savedDetails,
+                        now, zone, savedRestrictions(saved, savedDetails, now, zone));
                 if (!reasons.isEmpty()) {
                     String warning = PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, context);
                     appExecutors.mainThread().execute(() -> {
@@ -375,10 +377,34 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 : Collections.emptySet();
     }
 
+    private Set<PrEPScreeningInjectableRestriction.Reason> initiationRestrictions(
+            Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone,
+            Set<PrEPScreeningInjectableRestriction.Reason> currentReasons) {
+        if (!currentReasons.isEmpty() || draft == null || draft.getDate() == null) {
+            return currentReasons;
+        }
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
+        LocalDate visitDay = PrEPScreeningHivHistory.clinicDay(draft.getDate().getTime());
+        if (!visitDay.isBefore(clinicDay) || !isActiveOrdinaryDraft(draft, now, zone)) {
+            return currentReasons;
+        }
+
+        // Recover the original day only for the exact logical draft still anchored there.
+        String clientId = memberObject.getBaseEntityId();
+        PrEPVisitDay origin = visitRepository().getPrEPVisitDay(clientId, draft.getDate(), zone);
+        if (origin.getStatus() != PrEPVisitStatus.DRAFT || !visitId.equals(origin.getVisitId())
+                || !expectedSubmissionId.equals(origin.getFormSubmissionId())) {
+            return currentReasons;
+        }
+        return PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), draft, savedDetails,
+                clientId, visitId, expectedSubmissionId, visitDay, clinicDay);
+    }
+
     private void validateOralInitiation(Event event, Visit draft, Map<String, List<VisitDetail>> savedDetails,
                                         Date now, TimeZone zone) throws InjectableOnly {
         if (!historyEdit && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)
-                && !savedRestrictions(draft, savedDetails, now, zone).isEmpty()) {
+                && !initiationRestrictions(draft, savedDetails, now, zone,
+                        savedRestrictions(draft, savedDetails, now, zone)).isEmpty()) {
             throw new InjectableOnly();
         }
     }
@@ -772,7 +798,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         Set<PrEPScreeningInjectableRestriction.Reason> restrictions =
                                 PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), selected, savedDetails,
                                         memberObject.getBaseEntityId(), visitId, expectedSubmissionId, clinicDay);
-                        PrEPInitiationRestrictionNotice.apply(copy, restrictions, context);
+                        PrEPInitiationRestrictionNotice.apply(copy,
+                                initiationRestrictions(selected, savedDetails, now, zone, restrictions), context);
                         PrEPLenStockOut.prepare(copy, !restrictions.isEmpty());
                         if (PrEPInitiationDate.isInitiated(exactDraft)) {
                             initiatedDay = PrEPInitiationDate.verifiedDay(selected, exactDraft,

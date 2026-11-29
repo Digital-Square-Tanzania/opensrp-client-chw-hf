@@ -99,14 +99,21 @@ public final class PrEPCreatinineRestrictionEvidence {
 
     public static Evidence evaluate(VisitRepository repository, Visit selectedDraft, Event acceptedEvent,
                                     Map<String, List<VisitDetail>> details, LocalDate clinicDay) {
+        return evaluate(repository, selectedDraft, acceptedEvent, details, clinicDay, clinicDay);
+    }
+
+    public static Evidence evaluate(VisitRepository repository, Visit selectedDraft, Event acceptedEvent,
+                                    Map<String, List<VisitDetail>> details, LocalDate screeningDay,
+                                    LocalDate clinicDay) {
         JsonArray observations;
         try {
-            observations = boundObservations(selectedDraft, acceptedEvent, clinicDay);
-            require(details != null);
+            require(details != null && screeningDay != null && clinicDay != null
+                    && !screeningDay.isAfter(clinicDay));
+            observations = boundObservations(selectedDraft, acceptedEvent, screeningDay);
         } catch (RuntimeException invalid) {
             return new Evidence(Finding.UNKNOWN, Finding.UNKNOWN, null, null, null, null);
         }
-        Answers answers = key -> currentAnswer(observations, details, selectedDraft, clinicDay, key);
+        Answers answers = key -> currentAnswer(observations, details, selectedDraft, screeningDay, key);
         String kidneyCode = null;
         try {
             kidneyCode = answers.read(KIDNEY);
@@ -119,7 +126,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         boolean incomplete = false;
         boolean currentUnresolved = false;
         try {
-            Measurement current = currentMeasurement(repository, selectedDraft, answers, clinicDay);
+            Measurement current = currentMeasurement(repository, selectedDraft, answers, screeningDay);
             if (current != null) {
                 measurements.add(current);
             }
