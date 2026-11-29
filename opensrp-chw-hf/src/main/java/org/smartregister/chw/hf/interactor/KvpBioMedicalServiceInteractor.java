@@ -280,7 +280,10 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
                 && !HfKvpDao.hasRecordedMarpVisitForHts(memberId, today)
                 && MarpHtsSuggestion.isEligible(KvpDao.getDominantKVPGroup(memberId),
                         HfKvpDao.getLatestPregnancyBreastfeedingStatus(memberId));
-        KvpHtsActionHelper actionHelper = new KvpHtsActionHelper(lastHivStatus, knownHivStatus(memberId, lastHivStatus));
+        boolean screeningPositive = MarpPep.hasPositiveScreeningForAdmission(visitRepository(), memberId,
+                getOpenedVisit());
+        KvpHtsActionHelper actionHelper = new KvpHtsActionHelper(lastHivStatus, knownHivStatus(memberId, lastHivStatus),
+                screeningPositive);
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.kvp_hts))
                 .withOptional(true)
                 .withDetails(details)
@@ -445,10 +448,12 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     private class KvpHtsActionHelper extends org.smartregister.chw.hf.actionhelper.kvp.KvpHtsActionHelper {
 
         private final String knownHivStatus;
+        private final boolean screeningPositive;
 
-        public KvpHtsActionHelper(String lastHivStatus, String knownHivStatus) {
+        KvpHtsActionHelper(String lastHivStatus, String knownHivStatus, boolean screeningPositive) {
             super(lastHivStatus);
             this.knownHivStatus = knownHivStatus;
+            this.screeningPositive = screeningPositive;
         }
 
         @Override
@@ -464,7 +469,7 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
                     || StringUtils.isNotBlank(MarpPep.answer(details, MarpPep.NEED));
             if ((!hasAssessmentInput() && !sexualViolence && !hasSavedAssessment)
                     || !MarpPep.eligible(knownHivStatus, hiv_status,
-                            KvpDao.getPrEPMember(memberObject.getBaseEntityId()) != null)) {
+                            KvpDao.getPrEPMember(memberObject.getBaseEntityId()) != null, screeningPositive)) {
                 actionList.remove(title);
             } else {
                 try {

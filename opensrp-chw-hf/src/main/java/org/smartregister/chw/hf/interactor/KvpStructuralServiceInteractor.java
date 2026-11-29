@@ -42,7 +42,8 @@ public class KvpStructuralServiceInteractor extends MarpPepVisitInteractor {
                 String memberId = memberObject.getBaseEntityId();
                 pepEligible = MarpPep.eligible(knownHivStatus(memberId, HfKvpDao.getHivStatus(memberId)),
                         MarpEnrollmentDate.observation(peerEvent, "hiv_status"),
-                        KvpDao.getPrEPMember(memberId) != null);
+                        KvpDao.getPrEPMember(memberId) != null,
+                        MarpPep.hasPositiveScreeningForAdmission(visitRepository(), memberId, getOpenedVisit()));
                 reviewTrigger = MarpPep.eventDetail(originalEvent, MarpPep.REVIEW_TRIGGER);
                 reviewedTrigger = MarpPep.eventDetail(peerEvent, MarpPep.REVIEWED_TRIGGER);
 

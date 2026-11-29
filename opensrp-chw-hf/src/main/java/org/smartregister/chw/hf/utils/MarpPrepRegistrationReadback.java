@@ -61,7 +61,7 @@ public final class MarpPrepRegistrationReadback {
                 if (screening == null) {
                     return HIDDEN;
                 }
-                String screeningStatus = answer(screening, "hiv_status_on_screening", "positive", "negative");
+                String screeningStatus = screeningHivStatus(screening);
                 return evaluate(readCards(database, clientId), clientId, age, today, screeningStatus, consent,
                         MarpVisitProcessing::getLocalOutcome);
             } finally {
@@ -72,6 +72,17 @@ public final class MarpPrepRegistrationReadback {
         } catch (JSONException | RuntimeException exception) {
             Timber.w("Unable to verify local MARP PrEP registration evidence");
             return HIDDEN;
+        }
+    }
+
+    public static boolean hasPositiveEnrollmentScreening(VisitRepository repository, String clientId) {
+        try {
+            JSONObject screening = latestEvent(repository.getReadableDatabase(), clientId,
+                    Constants.EVENT_TYPE.KVP_REGISTRATION);
+            return screening != null && "positive".equals(screeningHivStatus(screening));
+        } catch (JSONException | RuntimeException exception) {
+            Timber.w("Unable to verify local MARP enrollment Screening HIV status");
+            return false;
         }
     }
 
@@ -310,6 +321,10 @@ public final class MarpPrepRegistrationReadback {
     private static boolean matchesEvent(JSONObject payload, String clientId, String type, String submission) {
         return StringUtils.isNotBlank(submission) && submission.equals(payload.optString("formSubmissionId"))
                 && clientId.equals(payload.optString("baseEntityId")) && type.equals(payload.optString("eventType"));
+    }
+
+    private static String screeningHivStatus(JSONObject screening) throws JSONException {
+        return answer(screening, "hiv_status_on_screening", "positive", "negative");
     }
 
     private static String answer(JSONObject event, String field, String... choices) throws JSONException {
