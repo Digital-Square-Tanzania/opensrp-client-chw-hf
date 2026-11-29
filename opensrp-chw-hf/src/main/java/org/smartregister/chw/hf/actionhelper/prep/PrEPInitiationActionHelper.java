@@ -2,46 +2,125 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static com.vijay.jsonwizard.constants.JsonFormConstants.TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
-import static org.smartregister.family.util.JsonFormUtils.STEP2;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.ALTERNATE_STATUS;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.CONTINUING;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.DISCONTINUED_QUIT;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.INITIATED;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.NOT_INITIATED;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.PRIMARY_STATUS;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.RETURNING_CLIENT;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.RE_START;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.STATUS;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.VISITED_ANOTHER_FACILITY;
 
 import android.content.Context;
 
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
+
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.DateTimeZone;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.dao.KvpDao;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
+import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.family.util.JsonFormUtils;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import timber.log.Timber;
 
 public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitActionHelper {
 
-    SimpleDateFormat df = new SimpleDateFormat("dd-MM-yyyy", Locale.getDefault());
-    private String prepVisitStatus;
+    public static final String SIDE_EFFECTS = "prep_side_effects";
+    public static final String LEN_ONLY_OPTION = "requires_prep_len";
+
+    private static final String ORDINARY_SIDE_EFFECTS = "prep_ordinary_side_effects";
+    private static final String CURRENT_MEDICINE = "prep_verified_current_medicine";
+    private static final String ALLERGY = "prep_medicine_allergy";
+    private static final String ALLERGY_MEDICINES = "prep_allergy_medicines";
+    private static final String ALLERGY_OTHER = "prep_allergy_other_medicine";
+    private static final String OTHER = "other";
+    private static final List<String> MEDICINE_OPTIONS = Arrays.asList("tdf_ftc", "len", OTHER);
+    private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
+
+    private final String prepVisitStatus;
+    private final String baseEntityId;
+    private final String visitId;
+    private final String submissionId;
+    private final String openedDay;
+    private final boolean historyEdit;
+    private final Event allergySource;
+    private Map<String, List<VisitDetail>> details;
     private String prep_status;
     private String jsonPayload;
-    private String baseEntityId;
 
-    public PrEPInitiationActionHelper(String baseEntityId, String prepVisitStatus) {
+    public PrEPInitiationActionHelper(String baseEntityId, String prepVisitStatus, String visitId,
+                                     String submissionId, String openedDay, boolean historyEdit) {
+        this(baseEntityId, prepVisitStatus, visitId, submissionId, openedDay, historyEdit, null);
+    }
+
+    public PrEPInitiationActionHelper(String baseEntityId, String prepVisitStatus, String visitId,
+                                     String submissionId, String openedDay, boolean historyEdit, Event allergySource) {
         this.baseEntityId = baseEntityId;
         this.prepVisitStatus = prepVisitStatus;
+        this.visitId = visitId;
+        this.submissionId = submissionId;
+        this.openedDay = openedDay;
+        this.historyEdit = historyEdit;
+        this.allergySource = allergySource;
+    }
+
+    public static void prepareSideEffectEligibility(JSONObject form, VisitRepository repository, Visit selected,
+                                                   long asOf) throws JSONException {
+        JSONObject global = form.getJSONObject("global");
+        global.put(ORDINARY_SIDE_EFFECTS, true);
+        global.remove(CURRENT_MEDICINE);
+        if (selected != null) {
+            try {
+                String rawMedicine = PrEPScreeningPriorSupply.currentMedicine(repository.getReadableDatabase(),
+                        selected.getBaseEntityId(), selected.getVisitId(), selected.getFormSubmissionId(),
+                        asOf, DateTimeZone.forID("Africa/Dar_es_Salaam"));
+                global.put(CURRENT_MEDICINE, PrEPDispensing.clinicalMedicine(rawMedicine));
+            } catch (RuntimeException e) {
+                Timber.d("PrEP current supply unavailable (%s)", e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    public static boolean isOrdinarySideEffectsForm(JSONObject form) {
+        if (form == null || !"PrEP Initiation".equals(form.optString("encounter_type"))) {
+            return false;
+        }
+        JSONObject global = form.optJSONObject("global");
+        return global != null && global.optBoolean(ORDINARY_SIDE_EFFECTS);
+    }
+
+    public static boolean allowsInjectionSiteOptions(JSONObject form) throws JSONException {
+        return PrEPInjectionSiteSideEffects.allowsInjectionSiteOptions(
+                CoreJsonFormUtils.getValue(form, STATUS),
+                form.getJSONObject("global").optString(CURRENT_MEDICINE, null),
+                CoreJsonFormUtils.getValue(form, PrEPDispensing.DRUG));
     }
 
     @Override
     public void onJsonFormLoaded(String jsonPayload, Context context, Map<String, List<VisitDetail>> map) {
-        this.jsonPayload = jsonPayload;
+        // The explicit payload skips translation in the KVP action builder.
+        this.jsonPayload = NativeFormLangUtils.getTranslatedString(jsonPayload, context);
+        this.details = map;
     }
 
     @Override
@@ -49,16 +128,18 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
             JSONObject global = jsonObject.getJSONObject("global");
+            global.put("prep_visit_type", StringUtils.defaultString(prepVisitStatus));
+            restoreAllergyAnswers(jsonObject, allergySource);
 
             try {
                 String prepStatus = HfKvpDao.getPrepStatus(baseEntityId);
                 if (prepStatus != null) {
-                    global.put("prep_status", prepStatus);
+                    global.put(STATUS, prepStatus);
                 } else {
-                    global.put("prep_status", "");
+                    global.put(STATUS, "");
                 }
             } catch (Exception e) {
-                global.put("prep_status", "");
+                global.put(STATUS, "");
             }
 
             JSONArray fields = jsonObject.getJSONObject(org.smartregister.chw.hf.utils.Constants.JsonFormConstants.STEP1).getJSONArray(org.smartregister.chw.referral.util.JsonFormConstants.FIELDS);
@@ -66,14 +147,15 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
             global.put("sex", KvpDao.getPrEPMember(baseEntityId).getGender());
 
             try {
-                JSONObject prepStatusNotDiscontinuedObject = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "prep_status_not_discontinued");
-                if (prepVisitStatus != null && prepVisitStatus.equalsIgnoreCase("new_client")) {
+                JSONObject prepStatusNotDiscontinuedObject = JsonFormUtils.getFieldJSONObject(fields, PRIMARY_STATUS);
+                if (VISITED_ANOTHER_FACILITY.equals(prepVisitStatus)) {
+                    prepareAnotherFacilityStatus(prepStatusNotDiscontinuedObject, global);
+                } else if (prepVisitStatus != null && prepVisitStatus.equalsIgnoreCase("new_client")) {
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(4);
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(2);
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(1);
-                } else if (prepVisitStatus != null && prepVisitStatus.equalsIgnoreCase("returning_client")) {
-                    prepStatusNotDiscontinuedObject.getJSONArray("options").remove(3);
-                    prepStatusNotDiscontinuedObject.getJSONArray("options").remove(0);
+                } else if (RETURNING_CLIENT.equalsIgnoreCase(prepVisitStatus)) {
+                    prepareReturningStatus(prepStatusNotDiscontinuedObject, global);
                 } else if (prepVisitStatus != null && prepVisitStatus.equalsIgnoreCase("transfer_in")) {
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(4);
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(3);
@@ -99,11 +181,186 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         return null;
     }
 
+    static void restoreAllergyAnswers(JSONObject form, Event source) throws JSONException {
+        String answer = allergyAnswer(source);
+        if (!"yes".equals(answer) && !"no".equals(answer)) {
+            return;
+        }
+        JSONArray fields = form.getJSONObject("step2").getJSONArray("fields");
+        JsonFormUtils.getFieldJSONObject(fields, ALLERGY).put(VALUE, answer);
+        if ("no".equals(answer)) {
+            return;
+        }
+
+        List<Object> savedMedicines = allergyValues(source, ALLERGY_MEDICINES);
+        JSONObject checklist = JsonFormUtils.getFieldJSONObject(fields, ALLERGY_MEDICINES);
+        JSONArray options = checklist.getJSONArray("options");
+        JSONArray selected = new JSONArray();
+        for (int i = 0; i < options.length(); i++) {
+            JSONObject option = options.getJSONObject(i);
+            String code = option.getString("key");
+            if (savedMedicines.contains(code)) {
+                option.put(VALUE, true);
+                selected.put(code);
+            }
+        }
+        checklist.put(VALUE, selected);
+        String name = allergyText(source, ALLERGY_OTHER);
+        // A legacy Other can be selected without a saved medicine name.
+        if (savedMedicines.contains(OTHER) && hasMedicineName(name)) {
+            JsonFormUtils.getFieldJSONObject(fields, ALLERGY_OTHER).put(VALUE, name);
+        }
+    }
+
+    public static boolean isAllergyField(String field) {
+        return ALLERGY.equals(field) || ALLERGY_MEDICINES.equals(field) || ALLERGY_OTHER.equals(field);
+    }
+
+    public static String allergyAnswer(Event event) {
+        return allergyText(event, ALLERGY);
+    }
+
+    public static void validateAllergyAnswers(Event card, String status, String visitType) {
+        if (PrEPPreviousStart.NEW_CLIENT.equals(visitType)
+                || !(CONTINUING.equals(status) || RE_START.equals(status) || DISCONTINUED_QUIT.equals(status))) {
+            card.getObs().removeIf(obs -> isAllergyField(obs.getFormSubmissionField()));
+            return;
+        }
+        String answer = allergyAnswer(card);
+        if ("no".equals(answer)) {
+            card.getObs().removeIf(obs -> ALLERGY_MEDICINES.equals(obs.getFormSubmissionField())
+                    || ALLERGY_OTHER.equals(obs.getFormSubmissionField()));
+            return;
+        }
+        List<Object> medicines = allergyValues(card, ALLERGY_MEDICINES);
+        if (!"yes".equals(answer) || medicines.isEmpty() || !MEDICINE_OPTIONS.containsAll(medicines)) {
+            throw new IllegalArgumentException("Select a PrEP allergy answer and the applicable medicines");
+        }
+        if (medicines.contains(OTHER)) {
+            if (!hasMedicineName(allergyText(card, ALLERGY_OTHER))) {
+                throw new IllegalArgumentException("A PrEP allergy medicine name is required for Other");
+            }
+        } else {
+            card.getObs().removeIf(obs -> ALLERGY_OTHER.equals(obs.getFormSubmissionField()));
+        }
+    }
+
+    private static boolean hasMedicineName(String name) {
+        return name != null && NON_WHITESPACE.matcher(name).find();
+    }
+
+    private static String allergyText(Event event, String field) {
+        List<Object> values = allergyValues(event, field);
+        return values.size() == 1 && values.get(0) instanceof String ? (String) values.get(0) : null;
+    }
+
+    private static List<Object> allergyValues(Event event, String field) {
+        List<Object> values = null;
+        if (event != null && event.getObs() != null) {
+            for (Obs obs : event.getObs()) {
+                if (obs != null && field.equals(obs.getFormSubmissionField())) {
+                    if (values != null || !field.equals(obs.getFieldCode()) || !"concept".equals(obs.getFieldType())
+                            || obs.getValues() == null) {
+                        return Collections.emptyList();
+                    }
+                    values = obs.getValues();
+                }
+            }
+        }
+        return values == null ? Collections.emptyList() : values;
+    }
+
+    private void prepareReturningStatus(JSONObject primary, JSONObject global) throws JSONException {
+        String saved = savedAnswer(STATUS);
+        String savedPrimary = savedAnswer(PRIMARY_STATUS);
+        String savedAlternate = savedAnswer(ALTERNATE_STATUS);
+        boolean primaryAnswer = saved != null && saved.equals(savedPrimary) && savedAlternate == null;
+        boolean savedFirstDecision = primaryAnswer && (INITIATED.equals(saved) || NOT_INITIATED.equals(saved));
+        boolean savedFollowUp = primaryAnswer
+                && (CONTINUING.equals(saved) || RE_START.equals(saved) || DISCONTINUED_QUIT.equals(saved));
+        boolean firstDecision = false;
+
+        if (historyEdit) {
+            // Keep the exact selected visit's control and choice even after later visits.
+            if (savedFirstDecision || savedFollowUp) {
+                global.put(STATUS, "");
+                firstDecision = savedFirstDecision;
+            } else if (RE_START.equals(saved) && RE_START.equals(savedAlternate) && savedPrimary == null) {
+                global.put(STATUS, DISCONTINUED_QUIT);
+            }
+        } else {
+            boolean unanswered = saved == null && savedPrimary == null && savedAlternate == null;
+            if (unanswered || savedFirstDecision || savedFollowUp) {
+                PrEPPreviousStart.ReturningHistory history = PrEPPreviousStart.returningHistory(
+                        KvpLibrary.getInstance().visitRepository(), baseEntityId, visitId, submissionId, openedDay, saved);
+                firstDecision = history == PrEPPreviousStart.ReturningHistory.SOLE_NEW_NOT_INITIATED
+                        && (unanswered || savedFirstDecision);
+                if (firstDecision || (history == PrEPPreviousStart.ReturningHistory.STOPPED_AFTER_START
+                        && (unanswered || savedFollowUp))) {
+                    // Only the selector relevance rules read this global. Keep stored status
+                    // and the existing status calculation and observation mappings intact.
+                    global.put(STATUS, "");
+                }
+            }
+        }
+
+        JSONArray options = primary.getJSONArray("options");
+        for (int i = options.length() - 1; i >= 0; i--) {
+            String key = options.getJSONObject(i).getString("key");
+            if (firstDecision != (INITIATED.equals(key) || NOT_INITIATED.equals(key))) {
+                options.remove(i);
+            }
+        }
+    }
+
+    private void prepareAnotherFacilityStatus(JSONObject primary, JSONObject global) throws JSONException {
+        String saved = savedAnswer(STATUS);
+        String savedPrimary = savedAnswer(PRIMARY_STATUS);
+        String savedAlternate = savedAnswer(ALTERNATE_STATUS);
+        boolean savedContinuing = CONTINUING.equals(saved) && CONTINUING.equals(savedPrimary)
+                && savedAlternate == null;
+        boolean unanswered = saved == null && savedPrimary == null && savedAlternate == null;
+
+        if (historyEdit) {
+            if (savedContinuing) {
+                // Restore the selected visit's answer even if the register now projects a stop.
+                global.put(STATUS, "");
+            }
+            return;
+        }
+        if ((!unanswered && !savedContinuing) || !PrEPPreviousStart.hasEarlierStart(
+                KvpLibrary.getInstance().visitRepository(), baseEntityId, visitId, submissionId,
+                openedDay, saved)) {
+            return;
+        }
+
+        JSONArray options = primary.getJSONArray("options");
+        for (int i = 0; i < options.length(); i++) {
+            JSONObject option = options.getJSONObject(i);
+            if (CONTINUING.equals(option.getString("key"))) {
+                primary.put("options", new JSONArray().put(option));
+                // Only the two selector relevance rules use this global. The primary field
+                // already owns Continuing and its existing observation mapping.
+                global.put(STATUS, "");
+                return;
+            }
+        }
+    }
+
+    private String savedAnswer(String field) {
+        List<VisitDetail> values = details == null ? null : details.get(field);
+        if (values == null) {
+            return null;
+        }
+        // An unexpected or conflicting detail protects the existing payload from filtering.
+        return values.size() == 1 ? StringUtils.defaultString(KvpJsonFormUtils.getValue(values.get(0))) : "";
+    }
+
     @Override
     public void onPayloadReceived(String jsonPayload) {
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
-            prep_status = CoreJsonFormUtils.getValue(jsonObject, "prep_status");
+            prep_status = CoreJsonFormUtils.getValue(jsonObject, STATUS);
         } catch (JSONException e) {
             e.printStackTrace();
         }

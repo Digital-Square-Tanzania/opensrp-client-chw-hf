@@ -1,0 +1,382 @@
+package org.smartregister.chw.hf.activity;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+import static org.robolectric.shadows.ShadowLooper.idleMainLooper;
+import static org.smartregister.chw.kvp.util.Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID;
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Context;
+import android.content.Intent;
+import android.text.Spanned;
+import android.text.style.BulletSpan;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.google.gson.Gson;
+
+import org.joda.time.DateTime;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.smartregister.chw.anc.AncLibrary;
+import org.smartregister.chw.anc.domain.Visit;
+import org.smartregister.chw.anc.domain.VisitDetail;
+import org.smartregister.chw.anc.repository.VisitDetailsRepository;
+import org.smartregister.chw.anc.repository.VisitRepository;
+import org.smartregister.chw.anc.util.NCUtils;
+import org.smartregister.chw.hf.R;
+import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
+import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.NCUtil;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.util.LangUtils;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 28, qualifiers = "en")
+public class PrEPPreferenceHistoryTest {
+    private static final String CLIENT = "synthetic-client";
+    private static final String PREFERENCE = "prep_preferred_type";
+    private static final String SPECIFICATION = "prep_preferred_type_other_specification";
+    private static final String SPECIFIED = "MiXeD  name,  [Plan B]; Other (A/B).";
+    private static final long FIXTURE_START = System.currentTimeMillis() - 60_000;
+    private final VisitRepository visits = mock(VisitRepository.class);
+    private final VisitDetailsRepository details = mock(VisitDetailsRepository.class);
+    private final org.smartregister.chw.kvp.repository.VisitRepository drafts =
+            mock(org.smartregister.chw.kvp.repository.VisitRepository.class);
+    private final List<Visit> saved = new ArrayList<>();
+    private HistoryActivity history;
+
+    @Before
+    public void setUp() throws Exception {
+        AncLibrary anc = mock(AncLibrary.class);
+        when(anc.visitRepository()).thenReturn(visits);
+        when(anc.visitDetailsRepository()).thenReturn(details);
+        setLibrary(AncLibrary.class, anc);
+
+        KvpLibrary kvp = mock(KvpLibrary.class);
+        when(kvp.visitRepository()).thenReturn(drafts);
+        setLibrary(KvpLibrary.class, kvp);
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        setLibrary(AncLibrary.class, null);
+        setLibrary(KvpLibrary.class, null);
+    }
+
+    @Test
+    public void rendersExactEnglishHistoryAndRoutesEdit() throws Exception {
+        verifyHistory("en", "What type of PrEP did the client choose?", "Oral PrEP (tablets)", "LEN (injection)",
+                "Other", "Specify the preferred PrEP type");
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void rendersExactKiswahiliHistoryAndRoutesEdit() throws Exception {
+        verifyHistory("sw", "Mteja amechagua aina gani ya PrEP?", "PrEP ya Vidonge", "LEN (sindano)",
+                "Nyingine", "Taja aina ya PrEP aliyochagua mteja");
+    }
+
+    private void verifyHistory(String language, String question, String oral, String len, String other,
+                               String prompt) throws Exception {
+        seed("legacy", obs("prep_drug_offered", "injectable"));
+        seed("other", obs(PREFERENCE, "other"), obs(SPECIFICATION, SPECIFIED));
+        seed("len", obs(PREFERENCE, "len_injection"), obs(SPECIFICATION, "stale specification"));
+        seed("cleared", obs(PREFERENCE, "other"));
+        seedProjected("projected", obs(PREFERENCE, "other"), obs(SPECIFICATION, SPECIFIED));
+        seedProjected("dispensed-len", obs("prep_drug_offered", "len"));
+        seed("dispensed-oral", obs("prep_drug_offered", "tdf_ftc"));
+        seed("dispensed-other", obs("prep_drug_offered", "other_drugs"),
+                obs("other_prep_drug_offered", SPECIFIED));
+        seed("missing-drug", obs("other_prep_drug_offered", SPECIFIED));
+        Visit wrongSubmission = seedProjected("wrong-drug-submission", obs("prep_drug_offered", "injectable"));
+        wrongSubmission.setJson(new JSONObject(wrongSubmission.getJson())
+                .put("formSubmissionId", "different-submission").toString());
+        seed("latest", obs(PREFERENCE, "oral_prep"), obs("prep_drug_offered", "injectable"));
+        String raw = saved.get(saved.size() - 1).getJson();
+        Visit child = seedChild("child", obs(PREFERENCE, "other"), obs(SPECIFICATION, "child specification"));
+        when(visits.getChildEvents("latest")).thenReturn(List.of(child));
+        View rendered = openHistory(language);
+
+        String drugLabel = "LEN (lenacapavir)";
+        String drug = history.getString(R.string.prep_prep_drug_offered) + "\n" + drugLabel + "\n";
+        String drugQuestion = history.getString(R.string.prep_prep_drug_offered) + "\n";
+        assertEquals(List.of(drug), rowText(rendered, "legacy"));
+        assertEquals(List.of(drug), rowText(rendered, "dispensed-len"));
+        assertEquals(List.of(drugQuestion + "TDF/FTC\n"), rowText(rendered, "dispensed-oral"));
+        assertEquals(List.of(drugQuestion + other + "\n",
+                history.getString(R.string.prep_history_dispensed_specification) + "\n" + SPECIFIED + "\n"),
+                rowText(rendered, "dispensed-other"));
+        assertEquals(List.of(), rowText(rendered, "missing-drug"));
+        assertEquals(List.of(), rowText(rendered, "wrong-drug-submission"));
+        assertEquals(List.of(question + "\n" + other + "\n", prompt + "\n" + SPECIFIED + "\n"),
+                rowText(rendered, "other"));
+        assertEquals(List.of(question + "\n" + len + "\n"), rowText(rendered, "len"));
+        assertEquals(List.of(question + "\n" + other + "\n"), rowText(rendered, "cleared"));
+        assertEquals(rowText(rendered, "other"), rowText(rendered, "projected"));
+        assertEquals(List.of(question + "\n" + oral + "\n", drug), rowText(rendered, "latest"));
+        assertEquals(List.of(), rowText(rendered, "child"));
+
+        View edit = row(rendered, "latest").findViewById(R.id.textview_edit);
+        assertEquals(View.VISIBLE, edit.getVisibility());
+        assertEquals(View.GONE, row(rendered, "other").findViewById(R.id.textview_edit).getVisibility());
+        assertEquals(View.GONE, row(rendered, "child").findViewById(R.id.textview_edit).getVisibility());
+        assertTrue(edit.performClick());
+        Intent launch = history.lastLaunch;
+        assertEquals(PrEPVisitActivity.class.getName(), launch.getComponent().getClassName());
+        assertEquals(CLIENT, launch.getStringExtra(BASE_ENTITY_ID));
+        assertEquals("latest", launch.getStringExtra("prep_visit_id"));
+        assertEquals("submission-latest", launch.getStringExtra("prep_expected_submission_id"));
+        assertTrue(launch.getBooleanExtra("prep_history_edit", false));
+
+        BaseKvpVisitAction activeCard = mock(BaseKvpVisitAction.class);
+        Robolectric.buildActivity(EditActivity.class, launch).get().cancelCard(activeCard);
+        verify(activeCard).evaluateStatus();
+
+        verify(visits).getVisits(CLIENT, PrEP_FOLLOWUP_VISIT);
+        for (Visit savedVisit : saved) {
+            verify(drafts).isPrEPVisitDraft(savedVisit.getVisitId());
+            verify(visits).getChildEvents(savedVisit.getVisitId());
+            verify(details).getVisits(savedVisit.getVisitId());
+        }
+        verify(details).getVisits("child");
+        verifyNoMoreInteractions(visits, details, drafts, activeCard);
+        assertEquals(raw, saved.get(saved.size() - 1).getJson());
+        assertTrue(raw.contains("\"injectable\""));
+    }
+
+    @Test
+    public void missingAndAmbiguousObservationsDoNotSupplyAnAnswer() throws Exception {
+        seed("unknown", obs(PREFERENCE, "injectable"), obs(SPECIFICATION, SPECIFIED));
+        seed("no-preference", obs(SPECIFICATION, SPECIFIED));
+        seed("multiple-preferences", obs(PREFERENCE, "oral_prep", "other"), obs(SPECIFICATION, SPECIFIED));
+        seed("duplicate-preferences", obs(PREFERENCE, "other"), obs(PREFERENCE, "other"));
+        seed("blank", obs(PREFERENCE, "other"), obs(SPECIFICATION, " \u00a0\u0085 "));
+        seed("multiple-text", obs(PREFERENCE, "other"), obs(SPECIFICATION, "Name", "Variant"));
+        seed("duplicate-text", obs(PREFERENCE, "other"), obs(SPECIFICATION, "Same"), obs(SPECIFICATION, "Same"));
+        seed("punctuation", obs(PREFERENCE, "other"), obs(SPECIFICATION, "[], $b|"));
+        seedSpecification("malformed-json").setJsonDetails("{");
+        seedSpecification("wrong-visit").setVisitId("different");
+        seedSpecification("wrong-owner").setBaseEntityId("different-client");
+        seedProjected("no-json", obs(PREFERENCE, "other"), obs(SPECIFICATION, SPECIFIED)).setJson(null);
+        Visit wrongSubmission = seedProjected("wrong-submission", obs(PREFERENCE, "other"),
+                obs(SPECIFICATION, SPECIFIED));
+        wrongSubmission.setJson(new JSONObject(wrongSubmission.getJson())
+                .put("formSubmissionId", "different-submission").toString());
+        seedProjected("projected-multiple", obs(PREFERENCE, "other"), obs(SPECIFICATION, "Name", "Variant"));
+
+        View rendered = openHistory("en");
+        String other = "What type of PrEP did the client choose?\nOther\n";
+        for (String id : List.of("unknown", "no-preference", "multiple-preferences", "duplicate-preferences",
+                "no-json", "wrong-submission")) {
+            assertEquals(id, List.of(), rowText(rendered, id));
+        }
+        for (String id : List.of("blank", "multiple-text", "duplicate-text", "malformed-json",
+                "wrong-visit", "wrong-owner", "projected-multiple")) {
+            assertEquals(id, List.of(other), rowText(rendered, id));
+        }
+        assertEquals(List.of(other, "Specify the preferred PrEP type\n[], $b|\n"), rowText(rendered, "punctuation"));
+    }
+
+    private View openHistory(String language) throws InterruptedException {
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(saved);
+        LangUtils.saveLanguage(RuntimeEnvironment.getApplication(), language);
+        history = Robolectric.buildActivity(HistoryActivity.class).get();
+        assertEquals(language, history.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        MemberObject member = new MemberObject();
+        member.setBaseEntityId(CLIENT);
+        PrEPMedicalHistoryActivity.startMe(history, member);
+        history.initializePresenter();
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (history.loaded == null && System.nanoTime() < deadline) {
+            idleMainLooper();
+            Thread.sleep(10);
+        }
+        assertNotNull("History presenter did not return the selected client's rows", history.loaded);
+        return history.renderView(history.loaded);
+    }
+
+    private View row(View summary, String id) {
+        LinearLayout rows = summary.findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+        for (int index = 0; index < history.loaded.size(); index++) {
+            if (id.equals(history.loaded.get(index).getVisitId())) {
+                return rows.getChildAt(rows.getChildCount() - 1 - index);
+            }
+        }
+        throw new AssertionError("Missing History row " + id);
+    }
+
+    private List<String> rowText(View summary, String id) {
+        LinearLayout fields = row(summary, id).findViewById(R.id.visit_details_layout);
+        List<String> visible = new ArrayList<>();
+        for (int index = 0; index < fields.getChildCount(); index++) {
+            TextView field = (TextView) fields.getChildAt(index);
+            if (field.getVisibility() == View.VISIBLE && field.length() > 0) {
+                Spanned text = (Spanned) field.getText();
+                assertEquals("Unexpected list bullets in row " + id, 0, text.getSpans(0, text.length(), BulletSpan.class).length);
+                visible.add(text.toString());
+            }
+        }
+        return visible;
+    }
+
+    private VisitDetail seedSpecification(String id) throws Exception {
+        return seed(id, obs(PREFERENCE, "other"), obs(SPECIFICATION, SPECIFIED)).stream()
+                .filter(detail -> SPECIFICATION.equals(detail.getVisitKey())).findFirst().orElseThrow();
+    }
+
+    private List<VisitDetail> seed(String id, Obs... observations) throws Exception {
+        List<VisitDetail> stored = new ArrayList<>();
+        saved.add(makeVisit(id, PrEP_FOLLOWUP_VISIT, null, stored, observations));
+        return stored;
+    }
+
+    private Visit seedChild(String id, Obs... observations) throws Exception {
+        return makeVisit(id, "VMMC Services", "latest", new ArrayList<>(), observations);
+    }
+
+    private Visit seedProjected(String id, Obs... observations) throws Exception {
+        org.smartregister.domain.Event event = new org.smartregister.domain.Event()
+                .withBaseEntityId(CLIENT).withFormSubmissionId("submission-" + id)
+                .withEventType(PrEP_FOLLOWUP_VISIT)
+                .withEventDate(new DateTime(FIXTURE_START + saved.size() * 1000L));
+        Gson gson = new Gson();
+        for (Obs observation : observations) {
+            event.addObs(gson.fromJson(gson.toJson(observation), org.smartregister.domain.Obs.class));
+        }
+        Visit visit = NCUtils.eventToVisit(event);
+        List<VisitDetail> stored = new ArrayList<>();
+        for (List<VisitDetail> group : visit.getVisitDetails().values()) {
+            for (VisitDetail detail : group) {
+                assertNull(detail.getJsonDetails());
+                detail.setVisitId(id);
+                stored.add(detail);
+            }
+        }
+        visit.setVisitId(id);
+        visit.setVisitDetails(null);
+        when(details.getVisits(id)).thenReturn(stored);
+        saved.add(visit);
+        return visit;
+    }
+
+    private Visit makeVisit(String id, String encounter, String parent, List<VisitDetail> stored,
+                            Obs... observations) throws Exception {
+        Event event = new Event();
+        event.setBaseEntityId(CLIENT);
+        event.setFormSubmissionId("submission-" + id);
+        event.setEventType(encounter);
+        Date date = new Date(FIXTURE_START + saved.size() * 1000L);
+        event.setEventDate(date);
+        for (Obs observation : observations) {
+            event.addObs(observation);
+        }
+        org.smartregister.chw.kvp.domain.Visit mapped = NCUtil.eventToVisit(event, id);
+        mapped.setParentVisitID(parent);
+        Gson gson = new Gson();
+        for (List<org.smartregister.chw.kvp.domain.VisitDetail> group : mapped.getVisitDetails().values()) {
+            for (org.smartregister.chw.kvp.domain.VisitDetail detail : group) {
+                stored.add(gson.fromJson(gson.toJson(detail), VisitDetail.class));
+            }
+        }
+        when(details.getVisits(id)).thenReturn(stored);
+        Visit visit = gson.fromJson(gson.toJson(mapped), Visit.class);
+        visit.setDate(date);
+        visit.setVisitDetails(null);
+        return visit;
+    }
+
+    private static Obs obs(String key, String... values) {
+        return new Obs().withFormSubmissionField(key).withFieldCode(key).withFieldType("concept")
+                .withFieldDataType("text").withValues(new ArrayList<>(List.of(values)))
+                .withHumanReadableValues(new ArrayList<>());
+    }
+
+    private static void setLibrary(Class<?> type, Object value) throws Exception {
+        Field field = type.getDeclaredField("instance");
+        field.setAccessible(true);
+        field.set(null, value);
+    }
+
+    public static class HistoryActivity extends PrEPMedicalHistoryActivity {
+        List<Visit> loaded;
+        Intent lastLaunch;
+
+        @Override public void onDataReceived(List<Visit> data) { loaded = data; }
+        @Override public void displayLoadingState(boolean loading) { }
+        @Override public void startActivity(Intent intent) { lastLaunch = intent; }
+
+        @Override
+        public LayoutInflater getLayoutInflater() {
+            LayoutInflater visitInflater = LayoutInflater.from(this).cloneInContext(this);
+            visitInflater.setFactory((name, context, attrs) -> name.endsWith("CustomFontTextView")
+                    ? new TextView(context, attrs) : null);
+            return new LayoutInflater(this) {
+                @Override public LayoutInflater cloneInContext(Context context) { return this; }
+
+                @Override
+                public View inflate(int resource, ViewGroup root) {
+                    return resource == R.layout.medical_history_visit
+                            ? visitInflater.inflate(resource, root, false) : historyShell();
+                }
+            };
+        }
+
+        private View historyShell() {
+            LinearLayout shell = new LinearLayout(this);
+            for (int id : new int[]{
+                    org.smartregister.chw.core.R.id.linearLayoutLastVisit,
+                    org.smartregister.chw.core.R.id.linearLayoutAncCard,
+                    org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisit,
+                    org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails,
+            }) {
+                LinearLayout placeholder = new LinearLayout(this);
+                placeholder.setId(id);
+                shell.addView(placeholder);
+            }
+            for (int id : new int[]{
+                    org.smartregister.chw.core.R.id.customFontTextViewLastVisit,
+                    org.smartregister.chw.core.R.id.customFontTextViewHealthFacilityVisitTitle,
+            }) {
+                TextView placeholder = new TextView(this);
+                placeholder.setId(id);
+                shell.addView(placeholder);
+            }
+            return shell;
+        }
+    }
+
+    public static class EditActivity extends PrEPVisitActivity {
+        void cancelCard(BaseKvpVisitAction activeCard) {
+            current_action = "Initiation";
+            actionList.put(current_action, activeCard);
+            onActivityResult(Constants.REQUEST_CODE_GET_JSON, Activity.RESULT_CANCELED, null);
+        }
+    }
+}

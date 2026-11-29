@@ -1,160 +1,225 @@
 package org.smartregister.chw.hf.fragment;
 
-import static com.vijay.jsonwizard.rules.RuleConstant.CALCULATION;
-import static org.smartregister.chw.pmtct.util.DBConstants.KEY.FORM_SUBMISSION_ID;
-import static org.smartregister.util.JsonFormUtils.FIELDS;
-import static org.smartregister.util.JsonFormUtils.STEP1;
+import static org.smartregister.chw.cdp.util.DBConstants.KEY.FORM_SUBMISSION_ID;
+import static org.smartregister.chw.kvp.util.TimeUtils.getElapsedDays;
 
+import android.database.Cursor;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.TextView;
 
 import com.vijay.jsonwizard.utils.FormUtils;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
+import org.apache.commons.lang3.StringUtils;
+import org.joda.time.DateTime;
+import org.joda.time.DateTimeZone;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.core.utils.CoreJsonFormUtils;
-import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
+import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.activity.PrepTestResultsViewActivity;
+import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
 import org.smartregister.chw.hf.presenter.PrepHepatitisAndCrclTestResultsFragmentPresenter;
-import org.smartregister.chw.kvp.fragment.BaseTestResultsFragment;
+import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
-import org.smartregister.util.Utils;
+import org.smartregister.cursoradapter.RecyclerViewPaginatedAdapter;
+import org.smartregister.util.JsonFormUtils;
+import org.smartregister.view.contract.SmartRegisterClient;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 import timber.log.Timber;
 
-public class PrepHepatitisTestResultsFragment extends BaseTestResultsFragment {
+public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFragment {
+    private static final String INCLUDE_MARP = "INCLUDE_MARP";
 
-    public static final String BASE_ENTITY_ID = "BASE_ENTITY_ID";
-    private long mLastClickTime = 0;
     private String baseEntityId;
+    private boolean includeMarp;
+    private long lastClick;
 
-    public static PrepHepatitisTestResultsFragment newInstance(String baseEntityId) {
-        PrepHepatitisTestResultsFragment hvlResultsFragment = new PrepHepatitisTestResultsFragment();
-        Bundle b = new Bundle();
-        b.putString(BASE_ENTITY_ID, baseEntityId);
-        hvlResultsFragment.setArguments(b);
-        return hvlResultsFragment;
+    public static PrepHepatitisTestResultsFragment newInstance(String baseEntityId, boolean includeMarp) {
+        PrepHepatitisTestResultsFragment fragment = new PrepHepatitisTestResultsFragment();
+        Bundle arguments = new Bundle();
+        arguments.putString(BASE_ENTITY_ID, baseEntityId);
+        arguments.putBoolean(INCLUDE_MARP, includeMarp);
+        fragment.setArguments(arguments);
+        return fragment;
     }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        if (getArguments() != null) {
-            this.baseEntityId = getArguments().getString(BASE_ENTITY_ID);
-        }
+        baseEntityId = requireArguments().getString(BASE_ENTITY_ID);
+        includeMarp = requireArguments().getBoolean(INCLUDE_MARP);
         super.onCreate(savedInstanceState);
     }
 
     @Override
     protected void initializePresenter() {
-        if (getActivity() == null) {
-            return;
+        presenter = new PrepHepatitisAndCrclTestResultsFragmentPresenter(baseEntityId, this,
+                new KvpHepatitisTestResultsFragmentModel(includeMarp, baseEntityId), null);
+    }
+
+    @Override
+    public void setupViews(View view) {
+        super.setupViews(view);
+        TextView title = view.findViewById(org.smartregister.chw.kvp.R.id.txt_title_label);
+        if (title != null) {
+            title.setText(PrepTestResultsViewActivity.title(baseEntityId, includeMarp));
         }
-        presenter = new PrepHepatitisAndCrclTestResultsFragmentPresenter(baseEntityId, this, new KvpHepatitisTestResultsFragmentModel(), null);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        lastClick = 0;
+        if (clientAdapter != null) {
+            filterandSortExecute();
+        }
+    }
+
+    @Override
+    public void initializeAdapter(Set<org.smartregister.configurableviews.model.View> visibleColumns) {
+        TestResultsViewProvider provider = new TestResultsViewProvider(
+                getActivity(), paginationViewHandler, registerActionHandler, visibleColumns) {
+            @Override
+            public void getView(Cursor cursor, SmartRegisterClient client, RegisterViewHolder holder) {
+                bindResult((CommonPersonObjectClient) client, holder);
+            }
+        };
+        clientAdapter = new RecyclerViewPaginatedAdapter(null, provider, context().commonrepository(tablename));
+        clientAdapter.setCurrentlimit(20);
+        clientsView.setAdapter(clientAdapter);
+    }
+
+    private void bindResult(CommonPersonObjectClient client, TestResultsViewProvider.RegisterViewHolder holder) {
+        Map<String, String> row = client.getColumnmaps();
+        String type = row.get(DBConstants.KEY.HEPATITIS_TEST_TYPE);
+        String result = row.get(DBConstants.KEY.HEP_TEST_RESULTS);
+        String date = row.get(DBConstants.KEY.TEST_DATE);
+        DateTime testDate = null;
+        if (StringUtils.isNotBlank(date)) {
+            try {
+                testDate = DateTime.parse(date).withZone(DateTimeZone.getDefault());
+            } catch (IllegalArgumentException e) {
+                Timber.w("Unrecognized test date format");
+            }
+        }
+
+        if (StringUtils.contains(type, PrepTestResults.HBV)) {
+            holder.testType.setText(org.smartregister.chw.kvp.R.string.test_type_hepb);
+        } else if (StringUtils.contains(type, PrepTestResults.HCV)) {
+            holder.testType.setText(org.smartregister.chw.kvp.R.string.test_type_hepc);
+        } else {
+            holder.testType.setText(type);
+        }
+        holder.testDate.setText(testDate == null ? "" : testDate.toString("dd-MM-yyyy"));
+        if ("negative".equalsIgnoreCase(result)) {
+            holder.testResult.setText(R.string.prep_hepatitis_negative);
+        } else if ("positive".equalsIgnoreCase(result)) {
+            holder.testResult.setText(R.string.prep_hepatitis_positive);
+        } else {
+            holder.testResult.setText(result);
+        }
+        boolean waiting = StringUtils.isBlank(result);
+        boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30;
+        holder.testResultsWrapper.setVisibility(waiting ? View.GONE : View.VISIBLE);
+        holder.dueWrapper.setVisibility(waiting || editable ? View.VISIBLE : View.GONE);
+        holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
+        holder.recordTestResults.setTag(client);
+        holder.recordTestResults.setTag(org.smartregister.chw.kvp.R.id.VIEW_ID, CLICK_VIEW_NORMAL);
+        holder.recordTestResults.setOnClickListener(registerActionHandler);
     }
 
     @Override
     protected void onViewClicked(View view) {
-        // mis-clicking prevention, using threshold of 5000 ms
-        if (SystemClock.elapsedRealtime() - mLastClickTime < 5000) {
-            return;
-        }
-        mLastClickTime = SystemClock.elapsedRealtime();
-        if (getActivity() == null || !(view.getTag() instanceof CommonPersonObjectClient)) {
-            return;
-        }
-        CommonPersonObjectClient client = (CommonPersonObjectClient) view.getTag();
-        if (view.getTag(org.smartregister.pmtct.R.id.VIEW_ID) == CLICK_VIEW_NORMAL) {
-            if (((TextView) view).getText().toString().equalsIgnoreCase("edit")) {
-                CommonPersonObjectClient pc = (CommonPersonObjectClient) view.getTag();
-                if (pc != null) {
-                    openEditResultsForm(client);
-                } else
-                    openResultsForm(client);
-            } else {
-                openResultsForm(client);
+        if (view.getTag(org.smartregister.chw.kvp.R.id.VIEW_ID) == CLICK_VIEW_NORMAL
+                && view.getTag() instanceof CommonPersonObjectClient) {
+            long now = SystemClock.elapsedRealtime();
+            if (lastClick == 0 || now - lastClick >= 5000) {
+                lastClick = now;
+                openResultsForm((CommonPersonObjectClient) view.getTag());
             }
         }
     }
 
     @Override
     public void openResultsForm(CommonPersonObjectClient client) {
-        String testType = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEPATITIS_TEST_TYPE, false);
-
-        if (testType.contains("hep_b")) {
-            String baseEntityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.BASE_ENTITY_ID, false);
-            String entityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.ENTITY_ID, false);
-
-            try {
-                JSONObject jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.PREP_HBV_RESULTS);
-                assert jsonObject != null;
-                KvpTestResultsViewActivity.startResultsForm(getContext(), jsonObject.toString(), baseEntityId, entityId);
-            } catch (JSONException e) {
-                Timber.e(e);
+        Map<String, String> columns = client.getColumnmaps();
+        if (!baseEntityId.equals(columns.get(DBConstants.KEY.BASE_ENTITY_ID))) {
+            return;
+        }
+        String origin = columns.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT);
+        String type = columns.get(DBConstants.KEY.HEPATITIS_TEST_TYPE);
+        String rowId = columns.get(DBConstants.KEY.ENTITY_ID);
+        PrepTestResults.Row row = "1".equals(origin) ? PrepTestResults.find(baseEntityId, rowId, type)
+                : PrepTestResults.findLinkedMarp(baseEntityId, rowId, type);
+        if (row == null && "0".equals(origin)) {
+            if (PrepTestResults.hasSavedMarpLink(baseEntityId, rowId)) {
+                return;
             }
-        } else if (testType.contains("hep_c")) {
-            String baseEntityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.BASE_ENTITY_ID, false);
-            String entityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.ENTITY_ID, false);
-
-            try {
-                JSONObject jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.PREP_HCV_RESULTS);
-                assert jsonObject != null;
-                KvpTestResultsViewActivity.startResultsForm(getContext(), jsonObject.toString(), baseEntityId, entityId);
-            } catch (JSONException e) {
-                Timber.e(e);
+            if (StringUtils.isBlank(columns.get(DBConstants.KEY.HEP_TEST_RESULTS))) {
+                super.openResultsForm(client);
+            } else {
+                super.openEditResultsForm(client);
             }
-        } else if (testType.contains("crcl")) {
-            String baseEntityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.BASE_ENTITY_ID, false);
-            String entityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.ENTITY_ID, false);
-
-            try {
-                JSONObject jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.PREP_CRCL_RESULTS);
-                assert jsonObject != null;
-                KvpTestResultsViewActivity.startResultsForm(getContext(), jsonObject.toString(), baseEntityId, entityId);
-            } catch (JSONException e) {
-                Timber.e(e);
-            }
+            return;
         }
 
-
-    }
-
-
-    private void openEditResultsForm(CommonPersonObjectClient client) {
-        String baseEntityId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.BASE_ENTITY_ID, false);
-        String formSubmissionId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.ENTITY_ID, false);
+        if (row == null || (row.marpLink != null && (!row.canRecordLinkedMarpResult()
+                || !Objects.equals(row.submissionId, columns.get(FORM_SUBMISSION_ID))))) {
+            return;
+        }
         try {
-            JSONObject jsonObject = null;
-            String testType = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEPATITIS_TEST_TYPE, false);
-            if (testType.contains("hep_b")) {
-                jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.PREP_HBV_RESULTS);
-            } else if (testType.contains("hep_c")) {
-                jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.PREP_HCV_RESULTS);
-            } else if (testType.contains("crcl")) {
-                jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.PREP_CRCL_RESULTS);
+            JSONObject raw = new FormUtils().getFormJsonFromRepositoryOrAssets(requireContext(),
+                    PrepTestResults.formName(type));
+            if (raw == null) {
+                return;
             }
-
-            assert jsonObject != null;
-
-            try {
-                JSONObject testResultDateObject = org.smartregister.util.JsonFormUtils.getFieldJSONObject(jsonObject.getJSONObject(STEP1).getJSONArray(FIELDS), "test_results_date");
-                if (testResultDateObject != null)
-                    testResultDateObject.remove(CALCULATION);
-            } catch (Exception e) {
-                Timber.e(e);
+            JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(raw.toString()));
+            if (row.marpLink != null) {
+                String formName = PrepTestResults.HBV.equals(type)
+                        ? Constants.FORMS.HEPATITIS_B_RESULTS : Constants.FORMS.HEPATITIS_C_RESULTS;
+                JSONObject marp = new FormUtils().getFormJsonFromRepositoryOrAssets(requireContext(), formName);
+                if (marp == null) {
+                    return;
+                }
+                form = prepareMarpResultForm(marp, form, row);
+            } else if (row.accepts(row.result)) {
+                JsonFormUtils.getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), row.answerKey())
+                        .put("value", row.result);
             }
-
-            jsonObject.put(FORM_SUBMISSION_ID, Utils.getValue(client.getColumnmaps(), FORM_SUBMISSION_ID, false));
-
-            CoreJsonFormUtils.populateJsonForm(jsonObject, client.getColumnmaps());
-
-            KvpTestResultsViewActivity.startResultsForm(getContext(), jsonObject.toString(), baseEntityId, formSubmissionId);
+            PrepTestResultsViewActivity.startResultsForm(requireContext(), form, row);
         } catch (JSONException e) {
-            e.printStackTrace();
+            Timber.e(e);
         }
     }
 
+    static JSONObject prepareMarpResultForm(JSONObject marp, JSONObject translatedPrep, PrepTestResults.Row row)
+            throws JSONException {
+        JSONObject step = marp.getJSONObject("step1");
+        JSONObject translatedStep = translatedPrep.getJSONObject("step1");
+        JSONObject answer = JsonFormUtils.getFieldJSONObject(
+                translatedStep.getJSONArray("fields"), PrepTestResults.answerKey(row.type));
+        JSONObject marpAnswer = JsonFormUtils.getFieldJSONObject(step.getJSONArray("fields"), row.answerKey());
+        step.put("title", translatedStep.getString("title"));
+        marpAnswer.put("label", answer.getString("label"));
+        marpAnswer.put("v_required", answer.getJSONObject("v_required"));
+        if (row.accepts(row.result)) {
+            marpAnswer.put("value", row.result);
+        }
+        JSONArray marpOptions = marpAnswer.getJSONArray("options");
+        JSONArray translatedOptions = answer.getJSONArray("options");
+        for (int i = 0; i < marpOptions.length(); i++) {
+            JSONObject option = marpOptions.getJSONObject(i);
+            option.put("text", JsonFormUtils.getFieldJSONObject(translatedOptions, option.getString("key")).getString("text"));
+        }
+        return marp;
+    }
 }

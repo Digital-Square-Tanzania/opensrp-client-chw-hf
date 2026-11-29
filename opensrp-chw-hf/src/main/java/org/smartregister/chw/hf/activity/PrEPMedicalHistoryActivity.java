@@ -16,14 +16,20 @@ import android.widget.TextView;
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTime;
 import org.joda.time.Days;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.smartregister.chw.anc.domain.Visit;
 import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.presenter.BaseAncMedicalHistoryPresenter;
 import org.smartregister.chw.core.activity.CoreAncMedicalHistoryActivity;
 import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.util.Constants;
 
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -31,12 +37,13 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import timber.log.Timber;
 
 public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     private static MemberObject kvpMemberObject;
-    private final Flavor flavor = new KvpPrEPMedicalHistoryActivityFlv();
+    private Flavor flavor;
     private ProgressBar progressBar;
 
     public static void startMe(Activity activity, MemberObject memberObject) {
@@ -47,7 +54,9 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
     @Override
     public void initializePresenter() {
-        presenter = new BaseAncMedicalHistoryPresenter(new PrEPMedicalHistoryInteractor(), this, kvpMemberObject.getBaseEntityId());
+        String memberId = kvpMemberObject.getBaseEntityId();
+        flavor = new KvpPrEPMedicalHistoryActivityFlv(memberId);
+        presenter = new BaseAncMedicalHistoryPresenter(new PrEPMedicalHistoryInteractor(), this, memberId);
     }
 
     @Override
@@ -79,7 +88,16 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     }
 
     private static class KvpPrEPMedicalHistoryActivityFlv extends DefaultAncMedicalHistoryActivityFlv {
+        private static final String PREFERRED_TYPE = "prep_preferred_type";
+        private static final String OTHER_SPECIFICATION = "prep_preferred_type_other_specification";
+        private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
+
         private final StyleSpan boldSpan = new StyleSpan(android.graphics.Typeface.BOLD);
+        private final String memberId;
+
+        private KvpPrEPMedicalHistoryActivityFlv(String memberId) {
+            this.memberId = memberId;
+        }
 
         @Override
         protected void processAncCard(String has_card, Context context) {
@@ -113,11 +131,18 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     String[] prepScreeningParams = {"diabetes", "blood_pressure", "kidney_disease", ""};
                     extractVisitDetails(visits, prepScreeningParams, visitDetails, x, context);
+                    String measuredWeight = getMeasuredWeight(visits.get(x));
+                    if (measuredWeight != null) {
+                        visitDetails.put(PrEPScreeningWeightCriterion.FIELD, measuredWeight);
+                    }
 
                     String[] otherServicesParams = {"other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs", "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "weight_35_or_above", "acute_hiv", "substantial_criteria", "should_initiate"};
                     extractVisitDetails(visits, otherServicesParams, visitDetails, x, context);
 
-                    String[] prepInitiationServicesParams = {"prep_status", "prep_drug_offered", "prep_pills_number", "prep_adherence", "poor_prep_adherence_reason", "other_poor_prep_adherence_reason", "prep_side_effects", "other_prep_side_effects", "reasons_stopping_prep", "other_reason_stopping_prep", "next_visit_date"};
+                    String[] prepInitiationServicesParams = {"prep_status", PrEPDispensing.PILLS,
+                            PrEPDispensing.DATE, PrEPDispensing.DAYS, "prep_adherence", "poor_prep_adherence_reason",
+                            "other_poor_prep_adherence_reason", "prep_side_effects", "other_prep_side_effects",
+                            "reasons_stopping_prep", "other_reason_stopping_prep", "next_visit_date"};
                     extractVisitDetails(visits, prepInitiationServicesParams, visitDetails, x, context);
 
                     String[] stiScreeningServicesParams = {"sti_screening", "treatment_provided"};
@@ -148,6 +173,33 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
         }
 
+        private String getMeasuredWeight(Visit visit) {
+            if (!Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
+                    || StringUtils.isNotBlank(visit.getParentVisitID())
+                    || StringUtils.isBlank(memberId) || !memberId.equals(visit.getBaseEntityId())
+                    || StringUtils.isBlank(visit.getVisitId()) || visit.getVisitDetails() == null) {
+                return null;
+            }
+
+            String field = PrEPScreeningWeightCriterion.FIELD;
+            List<VisitDetail> weights = visit.getVisitDetails().get(field);
+            if (weights == null || weights.size() != 1) {
+                return null;
+            }
+
+            VisitDetail weight = weights.get(0);
+            // The writer can leave the detail's client ID unset. Its visit ID links it to the client-owned row.
+            if (weight == null || !field.equals(weight.getVisitKey())
+                    || !visit.getVisitId().equals(weight.getVisitId())
+                    || (StringUtils.isNotBlank(weight.getBaseEntityId()) && !memberId.equals(weight.getBaseEntityId()))) {
+                return null;
+            }
+
+            String value = weight.getDetails();
+            return PrEPScreeningWeightCriterion.evaluate(value) == PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID
+                    ? null : value;
+        }
+
         private void extractVisitDetails(List<Visit> sourceVisits, String[] hf_params, LinkedHashMap<String, String> visitDetailsMap, int iteration, Context context) {
             // get the hf details
             Map<String, String> map = new HashMap<>();
@@ -163,6 +215,159 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             visitDetailsMap.putAll(map);
         }
 
+        private void renderPreferredType(Visit visit, Context context, LinearLayout layout) {
+            if (!isClientPrEPVisit(visit) || visit.getVisitDetails() == null) {
+                return;
+            }
+
+            String preference = getSavedAnswer(visit, PREFERRED_TYPE);
+            if (preference == null) {
+                return;
+            }
+            int label;
+            switch (preference) {
+                case "oral_prep":
+                    label = R.string.prep_history_preference_oral;
+                    break;
+                case "len_injection":
+                    label = R.string.prep_history_preference_len;
+                    break;
+                case "other":
+                    label = R.string.prep_history_preference_other;
+                    break;
+                default:
+                    return;
+            }
+            addLiteralRow(context, layout, R.string.prep_history_preference_question, context.getString(label));
+            if ("other".equals(preference)) {
+                String specification = getSavedAnswer(visit, OTHER_SPECIFICATION);
+                if (specification != null && NON_WHITESPACE.matcher(specification).find()) {
+                    addLiteralRow(context, layout, R.string.prep_history_preference_specification, specification);
+                }
+            }
+        }
+
+        private boolean isClientPrEPVisit(Visit visit) {
+            return Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
+                    && StringUtils.isBlank(visit.getParentVisitID())
+                    && StringUtils.isNotBlank(memberId) && memberId.equals(visit.getBaseEntityId())
+                    && StringUtils.isNotBlank(visit.getVisitId()) && StringUtils.isNotBlank(visit.getFormSubmissionId());
+        }
+
+        private void renderDispensedMedicine(Visit visit, Context context, LinearLayout layout) {
+            if (!isClientPrEPVisit(visit)) {
+                return;
+            }
+            try {
+                // Read the exact source event when available, including visits projected by sync.
+                String rawCode = getRecordedMedicineAnswer(visit, PrEPDispensing.DRUG);
+                String medicine = PrEPDispensing.clinicalMedicine(rawCode);
+                if (StringUtils.isBlank(medicine)) {
+                    return;
+                }
+                String label;
+                switch (medicine) {
+                    case PrEPDispensing.LEN:
+                        label = context.getString(R.string.prep_history_dispensed_len);
+                        break;
+                    case "tdf_ftc":
+                        label = "TDF/FTC";
+                        break;
+                    case "other_drugs":
+                        label = context.getString(R.string.prep_history_dispensed_other);
+                        break;
+                    default:
+                        label = medicine;
+                        break;
+                }
+                addLiteralRow(context, layout, R.string.prep_prep_drug_offered, label);
+                if ("other_drugs".equals(rawCode)) {
+                    String specification = getRecordedMedicineAnswer(visit, PrEPDispensing.OTHER_DRUG);
+                    if (StringUtils.isNotBlank(specification)) {
+                        addLiteralRow(context, layout, R.string.prep_history_dispensed_specification, specification);
+                    }
+                }
+            } catch (JSONException e) {
+                Timber.w(e);
+            }
+        }
+
+        private String getRecordedMedicineAnswer(Visit visit, String field) throws JSONException {
+            if (StringUtils.isNotBlank(visit.getJson())) {
+                return singleObservationValue(getProjectedObservation(visit, field), field);
+            }
+            return getSavedAnswer(visit, field);
+        }
+
+        private String getSavedAnswer(Visit visit, String field) {
+            List<VisitDetail> details = visit.getVisitDetails() == null ? null : visit.getVisitDetails().get(field);
+            if (details == null || details.size() != 1) {
+                return null;
+            }
+            VisitDetail detail = details.get(0);
+            // A detail can omit its owner. The exact visit ID links it to the client-scoped row.
+            if (detail == null || !field.equals(detail.getVisitKey()) || !visit.getVisitId().equals(detail.getVisitId())
+                    || (StringUtils.isNotBlank(detail.getBaseEntityId()) && !memberId.equals(detail.getBaseEntityId()))) {
+                return null;
+            }
+
+            // The flattened detail cannot distinguish a singleton containing commas from multiple values.
+            try {
+                JSONObject observation = StringUtils.isNotBlank(detail.getJsonDetails())
+                        ? new JSONObject(detail.getJsonDetails()) : getProjectedObservation(visit, field);
+                return singleObservationValue(observation, field);
+            } catch (JSONException e) {
+                return null;
+            }
+        }
+
+        private String singleObservationValue(JSONObject observation, String field) {
+            if (observation == null || !field.equals(observation.opt("formSubmissionField"))
+                    || !field.equals(observation.opt("fieldCode"))) {
+                return null;
+            }
+            JSONArray values = observation.optJSONArray("values");
+            Object value = values != null && values.length() == 1 ? values.opt(0) : null;
+            return value instanceof String ? (String) value : null;
+        }
+
+        private JSONObject getProjectedObservation(Visit visit, String field) throws JSONException {
+            // Sync projection can omit detail JSON while retaining the source event on the same visit row.
+            if (StringUtils.isBlank(visit.getJson())) {
+                return null;
+            }
+            JSONObject event = new JSONObject(visit.getJson());
+            JSONArray observations = event.optJSONArray("obs");
+            if (observations == null || !visit.getBaseEntityId().equals(event.opt("baseEntityId"))
+                    || !visit.getFormSubmissionId().equals(event.opt("formSubmissionId"))
+                    || !visit.getVisitType().equals(event.opt("eventType"))) {
+                return null;
+            }
+
+            JSONObject match = null;
+            for (int index = 0; index < observations.length(); index++) {
+                JSONObject observation = observations.optJSONObject(index);
+                if (observation != null && (field.equals(observation.opt("formSubmissionField"))
+                        || field.equals(observation.opt("fieldCode")))) {
+                    if (match != null) {
+                        return null;
+                    }
+                    match = observation;
+                }
+            }
+            return match;
+        }
+
+        private void addLiteralRow(Context context, LinearLayout layout, int title, String value) {
+            TextView row = new TextView(context);
+            int padding = (int) (10 * context.getResources().getDisplayMetrics().density + 0.5f);
+            row.setPadding(padding, 0, 0, 0);
+            SpannableStringBuilder text = new SpannableStringBuilder();
+            text.append(context.getString(title), new StyleSpan(android.graphics.Typeface.BOLD),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n").append(value).append("\n");
+            row.setText(text);
+            layout.addView(row, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        }
 
         private void processLastVisit(int days, Context context) {
             linearLayoutLastVisit.setVisibility(View.VISIBLE);
@@ -178,6 +383,11 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             if (community_visits != null && community_visits.size() > 0) {
                 linearLayoutHealthFacilityVisit.setVisibility(View.VISIBLE);
 
+                int latestPrEP = visits.size() - 1;
+                while (latestPrEP >= 0 && !Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT
+                        .equals(visits.get(latestPrEP).getVisitType())) {
+                    latestPrEP--;
+                }
                 int x = 0;
                 for (LinkedHashMap<String, String> vals : community_visits) {
                     View view = inflater.inflate(R.layout.medical_history_visit, null);
@@ -187,14 +397,15 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     tvTitle.setText(visits.get(x).getVisitType() + " " + visits.get(x).getDate());
 
-                    if (x == visits.size() - 1) {
+                    if (x == latestPrEP) {
                         edit.setVisibility(View.VISIBLE);
-                        int position = x;
-                        edit.setOnClickListener(view1 -> {
-                            PrEPVisitActivity.startPrEPVisitActivity((Activity) context, visits.get(position).getBaseEntityId(), true);
-                        });
+                        Visit selected = visits.get(x);
+                        edit.setOnClickListener(view1 -> PrEPVisitActivity.editHistoryVisit((Activity) context,
+                                selected.getBaseEntityId(), selected.getVisitId(), selected.getFormSubmissionId()));
                     }
 
+                    renderPreferredType(visits.get(x), context, visitDetailsLayout);
+                    renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
 
                     for (LinkedHashMap.Entry<String, String> entry : vals.entrySet()) {
                         TextView visitDetailTv = new TextView(context);
@@ -209,7 +420,9 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
 
                         try {
-                            int resource = context.getResources().getIdentifier("prep_" + entry.getKey(), "string", context.getPackageName());
+                            int resource = PrEPScreeningWeightCriterion.FIELD.equals(entry.getKey())
+                                    ? R.string.prep_client_weight
+                                    : context.getResources().getIdentifier("prep_" + entry.getKey(), "string", context.getPackageName());
                             evaluateView(context, vals, visitDetailTv, entry.getKey(), resource, "");
                         } catch (Exception e) {
                             Timber.e(e);
@@ -229,7 +442,9 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                 String stringValue = getMapValue(vals, valueKey);
                 String[] stringValueArray;
-                if (stringValue.contains(",")) {
+                if (PrEPScreeningWeightCriterion.FIELD.equals(valueKey)) {
+                    spannableStringBuilder.append(stringValue).append("\n");
+                } else if (stringValue.contains(",")) {
                     stringValueArray = stringValue.split(",");
                     for (String value : stringValueArray) {
                         spannableStringBuilder.append(getStringResource(context, valuePrefixInStringResources, value.trim()) + "\n", new BulletSpan(10), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);

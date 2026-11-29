@@ -1,6 +1,7 @@
 {
   "count": "1",
   "encounter_type": "PrEP Screening",
+  "properties_file_name": "prep_screening",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -41,10 +42,320 @@
     },
     "encounter_location": ""
   },
-  "global": {},
+  "global": {
+    "prep_screening_history_disposition": "",
+    "prep_screening_marp_hts_notice": "",
+    "prep_hiv_first_test_required": true,
+    "prep_hiv_follow_up_timing": "",
+    "prep_hiv_existing_test_date": "",
+    "prep_hiv_historical_edit": false,
+    "prep_hiv_historical_saved_result": "",
+    "prep_part17_initial_screening": false,
+    "prep_diabetes_mode": "ordinary",
+    "prep_diabetes_evidence": "unverified",
+    "prep_hypertension_mode": "ordinary",
+    "prep_hypertension_evidence": "unverified",
+    "prep_crcl_ordinary": false,
+    "prep_crcl_numeric": false,
+    "prep_crcl_age": "",
+    "prep_crcl_sex": ""
+  },
   "step1": {
     "title": "PrEP Screening",
     "fields": [
+      {
+        "key": "prep_hiv_test_required_first",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hiv_test_required_first}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_follow_up_required",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hiv_follow_up_required}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_follow_up_optional",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hiv_follow_up_optional}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_marp_hts_incomplete",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_marp_hts_incomplete}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_marp_hts_conflict",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_marp_hts_conflict}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_testing",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_hiv_testing",
+        "type": "native_radio",
+        "label": "{{prep_hiv_testing}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "tested_received_results",
+            "text": "{{prep_hiv_tested_received_results}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "tested_received_results"
+          },
+          {
+            "key": "refused_testing",
+            "text": "{{prep_hiv_refused_testing}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "refused_testing"
+          },
+          {
+            "key": "refused_results",
+            "text": "{{prep_hiv_refused_results}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "refused_results"
+          },
+          {
+            "key": "not_tested",
+            "text": "{{prep_hiv_not_tested}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_tested"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        }
+      },
+      {
+        "key": "prep_hiv_result",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_hiv_result",
+        "type": "native_radio",
+        "label": "{{prep_hiv_result}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "positive",
+            "text": "{{prep_hiv_positive}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
+          },
+          {
+            "key": "negative",
+            "text": "{{prep_hiv_negative}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "indeterminate",
+            "text": "{{prep_hiv_indeterminate}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "indeterminate"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_ctc_enrolled",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_ctc_enrolled",
+        "type": "native_radio",
+        "label": "{{prep_ctc_enrolled}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_hiv_yes}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_hiv_no}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_ctc_id",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_ctc_id",
+        "type": "edit_text",
+        "hint": "{{prep_ctc_id}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_ctc_id_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_ctc_link_reminder",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_ctc_link_reminder}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_actual_test_date",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "date_picker",
+        "hint": "{{prep_hiv_actual_test_date}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_actual_test_date_required}}"
+        },
+        "constraints": [
+          {
+            "type": "string",
+            "ex": "regex(., \"[0-9]{2}-[0-9]{2}-[0-9]{4}\")",
+            "err": "{{prep_hiv_actual_test_date_required}}"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_test_date",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_hiv_test_date",
+        "type": "hidden",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_allows_initiation",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "hidden",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
+        }
+      },
       {
         "key": "diabetes",
         "openmrs_entity_parent": "",
@@ -79,6 +390,278 @@
         "v_required": {
           "value": "true",
           "err": "Please select an answer"
+        }
+      },
+      {
+        "key": "diabetes_screening",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "diabetes_screening",
+        "type": "native_radio",
+        "label": "{{prep_diabetes_screening}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "screened",
+            "text": "{{prep_diabetes_screened}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "screened"
+          },
+          {
+            "key": "not_screened",
+            "text": "{{prep_diabetes_not_screened}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_screened"
+          },
+          {
+            "key": "already_has_diabetes",
+            "text": "{{prep_diabetes_already_has_diabetes}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "already_has_diabetes"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_diabetes_answer_required}}"
+        }
+      },
+      {
+        "key": "diabetes_glucose_screened",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "diabetes_glucose",
+        "type": "edit_text",
+        "hint": "{{prep_diabetes_glucose}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_diabetes_glucose_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_diabetes_glucose_numeric}}"
+        },
+        "v_regex": {
+          "value": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)?$",
+          "err": "{{prep_diabetes_glucose_numeric}}"
+        }
+      },
+      {
+        "key": "diabetes_glucose_known",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "diabetes_glucose",
+        "type": "edit_text",
+        "hint": "{{prep_diabetes_glucose}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_diabetes_glucose_numeric}}"
+        },
+        "v_regex": {
+          "value": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)?$",
+          "err": "{{prep_diabetes_glucose_numeric}}"
+        }
+      },
+      {
+        "key": "diabetes_high",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_diabetes_high}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "diabetes_normal",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_diabetes_normal}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "diabetes_treatment_new",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_diabetes_treatment}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "started",
+            "text": "{{prep_diabetes_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "started"
+          },
+          {
+            "key": "referred",
+            "text": "{{prep_diabetes_referred}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "referred"
+          },
+          {
+            "key": "not_started",
+            "text": "{{prep_diabetes_not_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_started"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_diabetes_answer_required}}"
+        }
+      },
+      {
+        "key": "diabetes_treatment_known",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_diabetes_treatment}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "started",
+            "text": "{{prep_diabetes_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "started"
+          },
+          {
+            "key": "continuing",
+            "text": "{{prep_diabetes_continuing}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "continuing"
+          },
+          {
+            "key": "discontinued",
+            "text": "{{prep_diabetes_discontinued}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "discontinued"
+          },
+          {
+            "key": "referred",
+            "text": "{{prep_diabetes_referred}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "referred"
+          },
+          {
+            "key": "not_started",
+            "text": "{{prep_diabetes_not_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_started"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_diabetes_answer_required}}"
+        }
+      },
+      {
+        "key": "diabetes_legacy_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_diabetes_legacy_treatment}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "diabetes_unverified_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_diabetes_unverified_treatment}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "diabetes_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "diabetes_treatment",
+        "type": "edit_text",
+        "hidden": "true",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
         }
       },
       {
@@ -122,6 +705,342 @@
         "v_required": {
           "value": "true",
           "err": "Please select an answer"
+        }
+      },
+      {
+        "key": "hypertension_screening",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hypertension_screening",
+        "type": "native_radio",
+        "label": "{{prep_hypertension_screening}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "screened",
+            "text": "{{prep_hypertension_screened}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "screened"
+          },
+          {
+            "key": "not_screened",
+            "text": "{{prep_hypertension_not_screened}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_screened"
+          },
+          {
+            "key": "already_has_hypertension",
+            "text": "{{prep_hypertension_already_has_hypertension}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "already_has_hypertension"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hypertension_answer_required}}"
+        }
+      },
+      {
+        "key": "hypertension_systolic_screened",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_hypertension_systolic}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_numeric_integer": {
+          "value": "true",
+          "err": "{{prep_hypertension_bp_numeric}}"
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hypertension_bp_required}}"
+        }
+      },
+      {
+        "key": "hypertension_diastolic_screened",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_hypertension_diastolic}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_numeric_integer": {
+          "value": "true",
+          "err": "{{prep_hypertension_bp_numeric}}"
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hypertension_bp_required}}"
+        }
+      },
+      {
+        "key": "hypertension_systolic_known",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_hypertension_systolic}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_numeric_integer": {
+          "value": "true",
+          "err": "{{prep_hypertension_bp_numeric}}"
+        }
+      },
+      {
+        "key": "hypertension_diastolic_known",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_hypertension_diastolic}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_numeric_integer": {
+          "value": "true",
+          "err": "{{prep_hypertension_bp_numeric}}"
+        }
+      },
+      {
+        "key": "hypertension_high",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hypertension_high}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hypertension_normal",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hypertension_normal}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hypertension_treatment_new",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_hypertension_treatment}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "started",
+            "text": "{{prep_hypertension_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "started"
+          },
+          {
+            "key": "referred",
+            "text": "{{prep_hypertension_referred}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "referred"
+          },
+          {
+            "key": "not_started",
+            "text": "{{prep_hypertension_not_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_started"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hypertension_answer_required}}"
+        }
+      },
+      {
+        "key": "hypertension_treatment_known",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "transient",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_hypertension_treatment}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "started",
+            "text": "{{prep_hypertension_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "started"
+          },
+          {
+            "key": "continuing",
+            "text": "{{prep_hypertension_continuing}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "continuing"
+          },
+          {
+            "key": "discontinued",
+            "text": "{{prep_hypertension_discontinued}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "discontinued"
+          },
+          {
+            "key": "referred",
+            "text": "{{prep_hypertension_referred}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "referred"
+          },
+          {
+            "key": "not_started",
+            "text": "{{prep_hypertension_not_started}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_started"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hypertension_answer_required}}"
+        }
+      },
+      {
+        "key": "hypertension_legacy_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hypertension_legacy_treatment}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hypertension_unverified_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hypertension_unverified_treatment}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hypertension_systolic",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hypertension_systolic",
+        "type": "edit_text",
+        "hidden": "true",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hypertension_diastolic",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hypertension_diastolic",
+        "type": "edit_text",
+        "hidden": "true",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hypertension_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hypertension_treatment",
+        "type": "edit_text",
+        "hidden": "true",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
         }
       },
       {
@@ -208,20 +1127,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "tested_hbv",
-        "label": "Has a client been tested for Hepatitis B virus(HBV)?",
+        "label": "{{prep_hbv_tested}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_hepatitis_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_hepatitis_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -229,7 +1148,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -245,29 +1164,30 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hbv_result_given",
         "type": "native_radio",
-        "label": "HBV result returned?",
+        "label": "{{prep_hbv_result_given}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{prep_hepatitis_waiting}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         },
         "relevance": {
-          "step1:tested_hbv": {
-            "type": "string",
-            "ex": "equalTo(., \"yes\")"
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
           }
         }
       },
@@ -276,33 +1196,34 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hbv_results",
-        "label": "Client HBV test result",
+        "label": "{{prep_hbv_results}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
-            "key": "positive",
-            "text": "Positive",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "positive"
-          },
-          {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{prep_hepatitis_negative}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "positive",
+            "text": "{{prep_hepatitis_positive}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         },
         "relevance": {
-          "step1:hbv_result_given": {
-            "type": "string",
-            "ex": "equalTo(., \"yes\")"
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
           }
         }
       },
@@ -342,20 +1263,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "tested_hcv",
-        "label": "Has a client been tested for Hepatitis C Virus(HCV)?",
+        "label": "{{prep_hcv_tested}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_hepatitis_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_hepatitis_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -363,7 +1284,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -379,29 +1300,30 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hcv_result_given",
         "type": "native_radio",
-        "label": "HCV result returned?",
+        "label": "{{prep_hcv_result_given}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{prep_hepatitis_waiting}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         },
         "relevance": {
-          "step1:tested_hcv": {
-            "type": "string",
-            "ex": "equalTo(., \"yes\")"
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
           }
         }
       },
@@ -410,33 +1332,34 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hcv_results",
-        "label": "Client HCV test results",
+        "label": "{{prep_hcv_results}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
-            "key": "positive",
-            "text": "Positive",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "positive"
-          },
-          {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{prep_hepatitis_negative}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "positive",
+            "text": "{{prep_hepatitis_positive}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         },
         "relevance": {
-          "step1:hcv_result_given": {
-            "type": "string",
-            "ex": "equalTo(., \"yes\")"
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
           }
         }
       },
@@ -513,24 +1436,24 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "crcl_result_given",
         "type": "native_radio",
-        "label": "Serum Creatinine (CrCL) result returned?",
+        "label": "{{prep_crcl_result}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_crcl_available}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{prep_crcl_pending}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_crcl_answer_required}}"
         },
         "relevance": {
           "step1:tested_crcl": {
@@ -591,6 +1514,228 @@
         }
       },
       {
+        "key": "prep_crcl_serum_unavailable",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_serum_unavailable}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_method",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_crcl_method}}",
+        "options": [
+          {
+            "key": "serum",
+            "text": "{{prep_crcl_method_serum}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "",
+            "openmrs_entity_id": ""
+          },
+          {
+            "key": "lab",
+            "text": "{{prep_crcl_method_lab}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "",
+            "openmrs_entity_id": ""
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_serum_unit",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_crcl_serum_unit}}",
+        "options": [
+          {
+            "key": "umol_l",
+            "text": "{{prep_crcl_unit_umol_l}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "",
+            "openmrs_entity_id": ""
+          },
+          {
+            "key": "mg_dl",
+            "text": "{{prep_crcl_unit_mg_dl}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "",
+            "openmrs_entity_id": ""
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_serum_umol_l",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_crcl_serum_value}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_value_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_crcl_positive_value}}"
+        },
+        "v_regex": {
+          "value": "^(?=[0-9.]*[1-9])[0-9]*\\.?[0-9]*$",
+          "err": "{{prep_crcl_positive_value}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_serum_mg_dl",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_crcl_serum_value}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_value_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_crcl_positive_value}}"
+        },
+        "v_regex": {
+          "value": "^(?=[0-9.]*[1-9])[0-9]*\\.?[0-9]*$",
+          "err": "{{prep_crcl_positive_value}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_estimated",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_estimated}}",
+        "toaster_type": "info",
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_calculation.yml"
+            }
+          }
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_lab_ml_min",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "edit_text",
+        "hint": "{{prep_crcl_lab_value}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_value_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_crcl_positive_value}}"
+        },
+        "v_regex": {
+          "value": "^(?=[0-9.]*[1-9])[0-9]*\\.?[0-9]*$",
+          "err": "{{prep_crcl_positive_value}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_below_60",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_below_60}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_at_least_60",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_at_least_60}}",
+        "toaster_type": "info",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "crcl_test_date",
         "type": "edit_text",
         "hidden": "true",
@@ -603,6 +1748,35 @@
               "rules-file": "prep_screening_calculation.yml"
             }
           }
+        }
+      },
+      {
+        "key": "client_weight",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "client_weight",
+        "type": "edit_text",
+        "hint": "{{prep_client_weight}}",
+        "edit_type": "number",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_client_weight_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_client_weight_numeric}}"
+        },
+        "v_regex": {
+          "value": "^(?!0*19\\.9{12}|0*250\\.0{12}[0-9]*[1-9]).*[0-9].*$",
+          "err": "{{prep_client_weight_number_in_range}}"
+        },
+        "v_min": {
+          "value": "20",
+          "err": "{{prep_client_weight_min}}"
+        },
+        "v_max": {
+          "value": "250",
+          "err": "{{prep_client_weight_max}}"
         }
       },
       {
@@ -642,24 +1816,24 @@
         }
       },
       {
-        "key": "acute_hiv",
+        "key": "health_edu_sti_provided",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
-        "openmrs_entity_id": "acute_hiv",
-        "label": "Symptoms of acute HIV infection",
+        "openmrs_entity_id": "health_edu_sti_provided",
+        "label": "{{prep_sti_education}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_hiv_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_hiv_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -667,7 +1841,107 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hiv_answer_required}}"
+        }
+      },
+      {
+        "key": "sti_rti_screening",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "sti_rti_screening",
+        "label": "{{prep_sti_screening}}",
+        "text_color": "#000000",
+        "type": "native_radio",
+        "options": [
+          {
+            "key": "positive",
+            "text": "{{prep_sti_has_symptoms}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
+          },
+          {
+            "key": "negative",
+            "text": "{{prep_sti_no_symptoms}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "not_screened",
+            "text": "{{prep_sti_not_screened}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_screened"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        }
+      },
+      {
+        "key": "sti_rti_treatment",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "sti_rti_treatment",
+        "label": "{{prep_sti_treatment}}",
+        "text_color": "#000000",
+        "type": "native_radio",
+        "options": [
+          {
+            "key": "treated",
+            "text": "{{prep_sti_treated}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "treated"
+          },
+          {
+            "key": "not_treated",
+            "text": "{{prep_sti_not_treated}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_treated"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        },
+        "relevance": {
+          "step1:sti_rti_screening": {
+            "type": "string",
+            "ex": "equalTo(., \"positive\")"
+          }
+        }
+      },
+      {
+        "key": "acute_hiv",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "acute_hiv",
+        "label": "{{prep_acute_hiv}}",
+        "text_color": "#000000",
+        "type": "native_radio",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_hiv_yes}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_hiv_no}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -711,6 +1985,22 @@
         "key": "prompt_for_prep_ineligibility",
         "type": "toaster_notes",
         "text": "This client is ineligible for PrEP",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prompt_for_prep_ineligibility_acute_hiv",
+        "type": "toaster_notes",
+        "text": "{{prep_acute_hiv_ineligibility}}",
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",

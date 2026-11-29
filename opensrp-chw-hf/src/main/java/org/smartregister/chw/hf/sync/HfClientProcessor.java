@@ -21,8 +21,17 @@ import static org.smartregister.chw.hf.utils.Constants.FormConstants.FormSubmiss
 import static org.smartregister.chw.hf.utils.Constants.FormConstants.FormSubmissionFields.HIV_TEST_RESULT;
 import static org.smartregister.chw.hf.utils.Constants.FormConstants.FormSubmissionFields.HIV_TEST_RESULT_DATE;
 import static org.smartregister.chw.hf.utils.Constants.FormConstants.FormSubmissionFields.TYPE_OF_HIV_TEST;
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_REGISTRATION;
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_CLIENT_NOT_ELIGIBLE;
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
+import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND_CRCL_TEST_RESULTS;
+import static org.smartregister.chw.kvp.util.Constants.TABLES.PrEP_REGISTER;
+import static org.smartregister.chw.kvp.util.PrEPVisitsUtil.TEST_RESULTS_EVENT;
 
+import android.content.ContentValues;
 import android.content.Context;
+
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.apache.commons.lang3.StringUtils;
 import org.smartregister.chw.anc.util.NCUtils;
@@ -31,10 +40,15 @@ import org.smartregister.chw.core.sync.CoreClientProcessor;
 import org.smartregister.chw.fp.util.FamilyPlanningConstants;
 import org.smartregister.chw.hf.dao.FamilyDao;
 import org.smartregister.chw.hf.dao.HeiDao;
+import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.dao.HfPmtctDao;
 import org.smartregister.chw.hf.domain.hps_reports.HpsAnnualCensusRegister;
 import org.smartregister.chw.hf.repository.HpsAnnualCensorReportsRepository;
+import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
+import org.smartregister.chw.hf.HealthFacilityApplication;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.pmtct.util.Constants;
+import org.smartregister.domain.Client;
 import org.smartregister.domain.Event;
 import org.smartregister.domain.Obs;
 import org.smartregister.domain.db.EventClient;
@@ -72,7 +86,46 @@ public class HfClientProcessor extends CoreClientProcessor {
     }
 
     @Override
+    public Boolean processEvent(Event event, Client client, ClientClassification classification) throws Exception {
+        if (KVP_REGISTRATION.equals(event.getEventType()) && event.getEventDate() != null
+                && StringUtils.isBlank(HfKvpDao.getStoredEnrollmentDate(event.getBaseEntityId()))) {
+            event.addDetails(MarpEnrollmentDate.EVENT_DETAIL, registrationDate(event));
+        }
+        return super.processEvent(event, client, classification);
+    }
+
+    private String registrationDate(Event event) {
+        if (event.getObs() != null) {
+            for (Obs obs : event.getObs()) {
+                if (MarpEnrollmentDate.ENROLLMENT_DATE.equals(obs.getFieldCode())) {
+                    String storedDate = String.valueOf(obs.getValue());
+                    if (MarpEnrollmentDate.isValid(storedDate)) {
+                        return storedDate;
+                    }
+                }
+            }
+        }
+        return MarpEnrollmentDate.fromTimestamp(event.getEventDate().getMillis());
+    }
+
+    @Override
     protected void processEvents(ClientClassification clientClassification, Table vaccineTable, Table serviceTable, EventClient eventClient, Event event, String eventType) throws Exception {
+        if (HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()
+                && (PrEP_FOLLOWUP_VISIT.equals(eventType) || TEST_RESULTS_EVENT.equals(eventType)
+                || PrEP_CLIENT_NOT_ELIGIBLE.equals(eventType))) {
+            SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getWritableDatabase();
+            if (PrEPProcessingReceipt.process(db, event,
+                    () -> projectTrackedPrEPEvent(db, eventClient, clientClassification),
+                    () -> completeProcessing(event))) {
+                return;
+            }
+        }
+        if (PrEP_FOLLOWUP_VISIT.equals(eventType)) {
+            projectPrEPVisit(KvpLibrary.getInstance().visitRepository().getWritableDatabase(),
+                    eventClient, clientClassification);
+            FamilyDao.fixClientsWithNullDob();
+            return;
+        }
         super.processEvents(clientClassification, vaccineTable, serviceTable, eventClient, event, eventType);
 
         switch (eventType) {
@@ -100,7 +153,6 @@ public class HfClientProcessor extends CoreClientProcessor {
             case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT:
             case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT:
             case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT:
-            case org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT:
             case org.smartregister.chw.vmmc.util.Constants.EVENT_TYPE.VMMC_SERVICES:
             case org.smartregister.chw.vmmc.util.Constants.EVENT_TYPE.VMMC_PROCEDURE:
             case org.smartregister.chw.vmmc.util.Constants.EVENT_TYPE.VMMC_DISCHARGE:
@@ -144,6 +196,103 @@ public class HfClientProcessor extends CoreClientProcessor {
         //Used to fix instances where clients were registered without a DOB on past app version leading to app crushes
         FamilyDao.fixClientsWithNullDob();
     }
+    private void projectPrEPVisit(SQLiteDatabase db, EventClient eventClient, ClientClassification classification)
+            throws Exception {
+        Event event = eventClient.getEvent();
+        PrEPVisitRevisions.project(db, eventClient,
+                () -> processEvent(event, eventClient.getClient(), classification), () -> completeProcessing(event));
+    }
+
+    private final ThreadLocal<PrEPProjection> trackedPrEPProjection = new ThreadLocal<>();
+
+    private void projectTrackedPrEPEvent(SQLiteDatabase db, EventClient eventClient,
+                                         ClientClassification classification) throws Exception {
+        Event event = eventClient.getEvent();
+        boolean primary = PrEP_FOLLOWUP_VISIT.equals(event.getEventType());
+        boolean closure = PrEP_CLIENT_NOT_ELIGIBLE.equals(event.getEventType());
+        String table = primary ? "ec_prep_followup" : closure ? PrEP_REGISTER : PREP_HEPATITIS_AND_CRCL_TEST_RESULTS;
+        PrEPProjection projection = new PrEPProjection(db, event, table, closure);
+        trackedPrEPProjection.set(projection);
+        try {
+            if (primary) {
+                projectPrEPVisit(db, eventClient, classification);
+            } else if (!Boolean.TRUE.equals(processEvent(event, eventClient.getClient(), classification))) {
+                throw new IllegalStateException("Could not classify the tracked PrEP event");
+            }
+            if (!projection.applied || !PrEPProcessingReceipt.hasProjection(db, event, table)) {
+                throw new IllegalStateException("Could not apply the tracked PrEP event");
+            }
+            FamilyDao.fixClientsWithNullDob();
+        } finally {
+            trackedPrEPProjection.remove();
+        }
+    }
+
+    @Override
+    public Boolean processCaseModel(Event event, Client client, List<String> tables) {
+        Boolean success = super.processCaseModel(event, client, tables);
+        PrEPProjection projection = trackedPrEPProjection.get();
+        if (projection != null && !projection.closure && projection.event == event
+                && Boolean.TRUE.equals(success) && tables.contains(projection.table)) {
+            projection.applied = true;
+        }
+        return success;
+    }
+
+    @Override
+    public Boolean closeCase(Client client, List<String> tables) {
+        Boolean success = super.closeCase(client, tables);
+        PrEPProjection projection = trackedPrEPProjection.get();
+        if (projection != null && projection.closure && Boolean.TRUE.equals(success)
+                && projection.event.getBaseEntityId().equals(client.getBaseEntityId())
+                && tables.contains(projection.table)) {
+            projection.applied = true;
+        }
+        return success;
+    }
+
+    @Override
+    public Long executeInsertStatement(ContentValues values, String table) {
+        Long inserted = super.executeInsertStatement(values, table);
+        PrEPProjection projection = trackedPrEPProjection.get();
+        if (projection != null && !projection.closure && projection.table.equals(table)
+                && (inserted == null || inserted == -1L)) {
+            throw new IllegalStateException("Could not write the tracked PrEP projection");
+        }
+        return inserted;
+    }
+
+    @Override
+    public void closeCase(String table, String clientId) {
+        PrEPProjection projection = trackedPrEPProjection.get();
+        if (projection == null || !projection.closure || !projection.table.equals(table)
+                || !projection.event.getBaseEntityId().equals(clientId)) {
+            super.closeCase(table, clientId);
+            return;
+        }
+        // The default repository swallows write errors. Require an actual update for this closure.
+        ContentValues closed = new ContentValues();
+        closed.put("is_closed", 1);
+        if (projection.database.update(table, closed, "base_entity_id = ?", new String[]{clientId}) != 1) {
+            throw new IllegalStateException("Could not apply the tracked PrEP closure");
+        }
+    }
+
+    private static final class PrEPProjection {
+        final SQLiteDatabase database;
+        final Event event;
+        final String table;
+        final boolean closure;
+        boolean applied;
+
+        PrEPProjection(SQLiteDatabase database, Event event, String table, boolean closure) {
+            this.database = database;
+            this.event = event;
+            this.table = table;
+            this.closure = closure;
+        }
+    }
+
     private void processHpsAnnualCensusRegisterEvent(Event event) {
         try {
             List<Obs> censusObs = event.getObs();

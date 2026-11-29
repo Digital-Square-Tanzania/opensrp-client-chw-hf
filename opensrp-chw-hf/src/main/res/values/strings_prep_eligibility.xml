@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_client_weight">Client weight (kg)</string>
+    <string name="prep_eligibility_warning">Not eligible: %1$s</string>
+    <string name="prep_eligibility_reason_age_below_minimum">age below 15 years</string>
+    <string name="prep_eligibility_reason_required_hiv_test_no_result">HIV test is required at this visit and there is no result</string>
+    <string name="prep_eligibility_reason_hiv_result_not_negative">HIV test result is not Negative</string>
+    <string name="prep_eligibility_reason_weight_below_minimum">weight 35 kg or less</string>
+    <string name="prep_eligibility_reason_acute_hiv_symptoms">symptoms of acute HIV infection</string>
+</resources>

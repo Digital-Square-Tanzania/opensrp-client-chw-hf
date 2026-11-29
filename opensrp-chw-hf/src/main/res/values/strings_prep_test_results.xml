@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_test_results">Test Results</string>
+    <string name="prep_hepatitis_test_results">Hepatitis Test Results</string>
+    <string name="prep_record_test_results">Record Results</string>
+    <string name="prep_hepatitis_negative">Negative</string>
+    <string name="prep_hepatitis_positive">Positive</string>
+    <string name="prep_test_result_save_error">Could not save the result for the selected test.</string>
+</resources>

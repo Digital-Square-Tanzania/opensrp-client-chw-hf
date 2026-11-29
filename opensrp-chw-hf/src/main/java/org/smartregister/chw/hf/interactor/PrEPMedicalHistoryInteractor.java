@@ -14,6 +14,7 @@ import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.util.VisitUtils;
 import org.smartregister.chw.core.CoreBaseAncMedicalHistoryInteractor;
 import org.smartregister.chw.hf.domain.SortableVisit;
+import org.smartregister.chw.kvp.KvpLibrary;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,8 +26,11 @@ public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInter
         List<Visit> visits = new ArrayList<>();
         if (eventTypes != null && eventTypes.length > 0) {
             for (String eventType : eventTypes) {
-                List<Visit> visit = getVisitsOnly(memberID, eventType);
-                visits.addAll(visit);
+                for (Visit visit : getVisitsOnly(memberID, eventType)) {
+                    if (!KvpLibrary.getInstance().visitRepository().isPrEPVisitDraft(visit.getVisitId())) {
+                        visits.add(visit);
+                    }
+                }
             }
         }
 

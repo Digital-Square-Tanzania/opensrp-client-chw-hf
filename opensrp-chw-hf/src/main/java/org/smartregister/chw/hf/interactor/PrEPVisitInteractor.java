@@ -1,72 +1,1300 @@
 package org.smartregister.chw.hf.interactor;
 
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper.APPOINTMENT;
 import static org.smartregister.client.utils.constants.JsonFormConstants.FIELDS;
+import static org.smartregister.client.utils.constants.JsonFormConstants.KEY;
 import static org.smartregister.client.utils.constants.JsonFormConstants.STEP1;
 
+import android.database.Cursor;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
+
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.DateTime;
+import org.joda.time.DateTimeZone;
+import org.joda.time.LocalDate;
+import org.joda.time.format.DateTimeFormat;
+import org.joda.time.format.DateTimeFormatter;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.anc.util.AppExecutors;
+
 import org.smartregister.chw.core.utils.FormUtils;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons.Disposition;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHepatitis;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHistory;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHtsPrefill;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiEducationPrefill;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiPrefill;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
+import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
+import org.smartregister.chw.hf.utils.MarpVisitStatus;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
+import org.smartregister.chw.kvp.dao.KvpDao;
+import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.interactor.BaseKvpVisitInteractor;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
+import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
+import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitStatus;
+import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitWrite;
 import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
+import org.smartregister.chw.kvp.util.PrEPDiabetesScreening;
+import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
+import org.smartregister.chw.kvp.util.VisitUtils;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
 
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TimeZone;
+import java.util.function.Consumer;
 
 import timber.log.Timber;
 
 public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
-    String visitType;
-    String clientVisitType;
-    protected BaseKvpVisitContract.InteractorCallBack callBack;
+    private static final String VISIT_TYPE_FIELD = "visit_type";
+    private static final String STOPPING_REASONS_FIELD = "reasons_stopping_prep";
+    private static final String HIV_POSITIVE_REASON = "hiv_positive";
+    private static final String[] RETURNING_SUBMIT_FIELDS = {VISIT_TYPE_FIELD, "place", "diabetes",
+            "should_initiate", "prep_hiv_testing", "prep_hiv_result", "prep_status", "condoms_given", APPOINTMENT};
+    private static final DateTimeFormatter APPOINTMENT_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
+    private final String openedDay;
+    private final boolean historyEdit;
+    private final Map<String, CardSave> historyChanges = new LinkedHashMap<>();
+    private String visitId;
+    private String expectedSubmissionId;
+    private String clientVisitType;
+    private BaseKvpVisitContract.InteractorCallBack callBack;
+    private boolean rebuilding;
+    private boolean usesCondomCompletion;
+    private boolean legacyDispensingHistory;
+    private boolean legacyInjectable;
+    private Event selectedInitiationEvent;
+    private Disposition savedInitialDisposition;
+    private boolean ineligibleWithoutSupply;
+    private PrEPSuppliedAppointment suppliedAppointment;
 
-    public PrEPVisitInteractor(String visitType) {
-        this.visitType = visitType;
+    public PrEPVisitInteractor(String openedDay, boolean historyEdit, String visitId, String expectedSubmissionId) {
+        this.openedDay = openedDay;
+        this.historyEdit = historyEdit;
+        this.visitId = visitId;
+        this.expectedSubmissionId = expectedSubmissionId;
+    }
+
+    public static String deviceDay(Date date, TimeZone zone) {
+        return new LocalDate(date.getTime(), DateTimeZone.forTimeZone(zone)).toString();
     }
 
     @Override
-    protected String getCurrentVisitType() {
-        if (StringUtils.isNotBlank(visitType)) {
-            return visitType;
-        }
-        return super.getCurrentVisitType();
-    }
-
-    @Override
-    protected void populateActionList(BaseKvpVisitContract.InteractorCallBack callBack) {
+    public void calculateActions(BaseKvpVisitContract.View view, MemberObject member,
+                                 BaseKvpVisitContract.InteractorCallBack callBack) {
+        this.context = view.getContext();
+        this.memberObject = member;
         this.callBack = callBack;
-        final Runnable runnable = () -> {
+        appExecutors.diskIO().execute(() -> {
             try {
-                evaluateVisitType(details);
-
-            } catch (BaseKvpVisitAction.ValidationException e) {
+                Date now = new Date();
+                TimeZone zone = TimeZone.getDefault();
+                rebuildActions(resolveSelection(now, zone), now, zone);
+            } catch (Exception e) {
                 Timber.e(e);
+                actionList.clear();
+                publishActions();
+                appExecutors.mainThread().execute(() ->
+                        view.displayToast(context.getString(org.smartregister.chw.kvp.R.string.error_unable_save_visit)));
             }
-
-            appExecutors.mainThread().execute(() -> callBack.preloadActions(actionList));
-        };
-
-        appExecutors.diskIO().execute(runnable);
+        });
     }
 
-    private void evaluateVisitType(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
+    public void saveCard(String formName, String preparedForm, String savedForm, SaveResult callback) {
+        saveCard(formName, preparedForm, savedForm, null, callback);
+    }
+
+    public void saveCard(String formName, String preparedForm, String savedForm, Boolean stoppingReasonsEdited,
+                         SaveResult callback) {
+        boolean retainStoppingReasons = false;
+        boolean legacyStoppingReasons = false;
+        if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)) {
+            try {
+                Set<String> selected = stoppingReasons(savedForm);
+                if (historyEdit) {
+                    CardSave staged = historyChanges.get(formName);
+                    if (staged != null) {
+                        // Keep the stored field list when replacing a staged card before Submit.
+                        preparedForm = staged.preparedForm;
+                    }
+                    Set<String> original = stoppingReasons(preparedForm);
+                    legacyStoppingReasons = original.contains(HIV_POSITIVE_REASON) && original.size() > 1;
+                    // A later save of a staged correction must not bring back the stored mixture.
+                    boolean correctedMixture = legacyStoppingReasons && staged != null && !staged.retainStoppingReasons;
+                    retainStoppingReasons = !Boolean.TRUE.equals(stoppingReasonsEdited)
+                            && !correctedMixture && unchangedHistoryReasons(original, selected);
+                }
+                if (!retainStoppingReasons && selected.contains(HIV_POSITIVE_REASON) && selected.size() > 1) {
+                    callback.complete(SaveOutcome.FAILED, visitId, expectedSubmissionId);
+                    return;
+                }
+            } catch (JSONException e) {
+                callback.complete(SaveOutcome.FAILED, visitId, expectedSubmissionId);
+                return;
+            }
+        }
+        if (historyEdit) {
+            if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+                try {
+                    savedForm = PrEPScreeningHivHistory.prepareHistoricalSave(
+                            preparedForm, savedForm, PrEPScreeningHivHistory.clinicDay());
+                } catch (JSONException e) {
+                    callback.complete(SaveOutcome.FAILED, visitId, expectedSubmissionId);
+                    return;
+                }
+            }
+            historyChanges.put(formName, new CardSave(preparedForm, savedForm, retainStoppingReasons, legacyStoppingReasons));
+            callback.complete(SaveOutcome.SAVED, visitId, expectedSubmissionId);
+            return;
+        }
+        write(Collections.singletonMap(formName, new CardSave(preparedForm, savedForm, false, false)),
+                PrEPVisitWrite.SAVE_DRAFT, callback);
+    }
+
+    public boolean hasStagedLegacyStoppingReasons() {
+        CardSave staged = historyChanges.get(Constants.PrEP_FOLLOWUP_FORMS.INITIATION);
+        return staged != null && staged.legacyStoppingReasons;
+    }
+
+    private static Set<String> stoppingReasons(String form) throws JSONException {
+        JSONArray fields = new JSONObject(form).getJSONObject(Constants.STEP_TWO).getJSONArray(FIELDS);
+        JSONObject reasons = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, STOPPING_REASONS_FIELD);
+        Set<String> selected = new HashSet<>();
+        if (reasons != null) {
+            JSONArray options = reasons.getJSONArray("options");
+            for (int i = 0; i < options.length(); i++) {
+                JSONObject option = options.getJSONObject(i);
+                if (option.optBoolean("value")) {
+                    // The combined observation stores the concept IDs of checked options.
+                    selected.add(option.getString("openmrs_entity_id"));
+                }
+            }
+        }
+        return selected;
+    }
+
+    private static boolean unchangedHistoryReasons(Set<String> original, Set<String> selected) {
+        if (selected.equals(original)) {
+            return true;
+        }
+        // Native Form clears HIV positive during hydration when later options were also saved.
+        return original.remove(HIV_POSITIVE_REASON) && !original.isEmpty() && selected.equals(original);
+    }
+
+    public void submitSelectedVisit(SaveResult callback) {
+        write(new LinkedHashMap<>(historyChanges), PrEPVisitWrite.SUBMIT, callback);
+    }
+
+    private void write(Map<String, CardSave> cards, PrEPVisitWrite action, SaveResult callback) {
+        appExecutors.diskIO().execute(() -> {
+            Date now = new Date();
+            TimeZone zone = TimeZone.getDefault();
+            boolean success = false;
+            try {
+                Visit previous = resolveSelection(now, zone);
+                if (action == PrEPVisitWrite.SUBMIT && !historyEdit) {
+                    SaveOutcome requiredCards = requiredCardsBeforeSubmit(previous, now, zone);
+                    if (requiredCards != null) {
+                        appExecutors.mainThread().execute(() -> callback.complete(requiredCards,
+                                previous.getVisitId(), previous.getFormSubmissionId()));
+                        return;
+                    }
+                }
+                Visit replacement = prepareReplacement(previous, cards, action, now, zone);
+                if (replacement == null) {
+                    // A History Submit with unchanged clinical answers keeps the selected revision.
+                    resolveSelection(now, zone);
+                } else if (historyEdit) {
+                    PrEPVisitRevisions.replace(visitRepository(), previous, replacement);
+                } else {
+                    boolean screeningCardSave = action == PrEPVisitWrite.SAVE_DRAFT
+                            && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.SCREENING);
+                    visitRepository().savePrEPVisit(replacement, previous != null, expectedSubmissionId,
+                            action, now, zone, () -> isEligible()
+                                    && zone.getID().equals(TimeZone.getDefault().getID())
+                                    && openedDay.equals(deviceDay(new Date(), zone)), screeningCardSave);
+                }
+                if (replacement != null) {
+                    visitId = replacement.getVisitId();
+                    expectedSubmissionId = replacement.getFormSubmissionId();
+                }
+                success = true;
+                if (action == PrEPVisitWrite.SAVE_DRAFT) {
+                    rebuildActions(replacement, now, zone);
+                }
+            } catch (InjectableOnly e) {
+                appExecutors.mainThread().execute(() ->
+                        callback.complete(SaveOutcome.INJECTABLE_ONLY, visitId, expectedSubmissionId));
+                return;
+            } catch (SuppliedAppointmentRequired e) {
+                appExecutors.mainThread().execute(() ->
+                        callback.complete(SaveOutcome.OTHER_SERVICES_REQUIRED, visitId, expectedSubmissionId));
+                return;
+            } catch (DispensingDetailsRequired e) {
+                appExecutors.mainThread().execute(() ->
+                        callback.complete(SaveOutcome.DISPENSING_DETAILS_REQUIRED, visitId, expectedSubmissionId));
+                return;
+            } catch (Exception e) {
+                Timber.e(e);
+                if (success) {
+                    actionList.clear();
+                    publishActions();
+                }
+            }
+            SaveOutcome outcome = success ? SaveOutcome.SAVED : SaveOutcome.FAILED;
+            String savedVisitId = visitId;
+            String savedSubmissionId = expectedSubmissionId;
+            appExecutors.mainThread().execute(() -> callback.complete(outcome, savedVisitId, savedSubmissionId));
+        });
+    }
+
+    public void readAcceptedScreeningWarning(String savedVisitId, String savedSubmissionId, Consumer<String> onReady) {
+        if (historyEdit || StringUtils.isAnyBlank(savedVisitId, savedSubmissionId)) {
+            return;
+        }
+        appExecutors.diskIO().execute(() -> {
+            Date now = new Date();
+            TimeZone zone = TimeZone.getDefault();
+            String clientId = memberObject.getBaseEntityId();
+            try {
+                Visit saved = resolveScreeningSelection(clientId, savedVisitId, savedSubmissionId, now, zone);
+                Set<PrEPScreeningInjectableRestriction.Reason> reasons = savedRestrictions(saved, loadDetails(saved), now, zone);
+                if (!reasons.isEmpty()) {
+                    String warning = PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, context);
+                    appExecutors.mainThread().execute(() -> {
+                        if (isScreeningSelectionCurrent(clientId, savedVisitId, savedSubmissionId, zone)
+                                && PrEPScreeningHivHistory.clinicDay(now.getTime()).equals(PrEPScreeningHivHistory.clinicDay())) {
+                            onReady.accept(warning);
+                        }
+                    });
+                }
+            } catch (RuntimeException e) {
+                Timber.d("Accepted PrEP Screening is unavailable (%s)", e.getClass().getSimpleName());
+            }
+        });
+    }
+
+    private Set<PrEPScreeningInjectableRestriction.Reason> savedRestrictions(
+            Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone) {
+        return isActiveOrdinaryDraft(draft, now, zone)
+                ? PrEPScreeningInjectableRestriction.verifiedReasons(draft, savedDetails,
+                        memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
+                        PrEPScreeningHivHistory.clinicDay(now.getTime()))
+                : Collections.emptySet();
+    }
+
+    private void validateOralInitiation(Event event, Visit draft, Map<String, List<VisitDetail>> savedDetails,
+                                        Date now, TimeZone zone) throws InjectableOnly {
+        if (!historyEdit && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)
+                && !savedRestrictions(draft, savedDetails, now, zone).isEmpty()) {
+            throw new InjectableOnly();
+        }
+    }
+
+    private SaveOutcome requiredCardsBeforeSubmit(Visit draft, Date now, TimeZone zone) throws JSONException {
+        if (draft == null || StringUtils.isAnyBlank(draft.getVisitId(), draft.getFormSubmissionId())
+                || !PrEPVisitsUtil.usesCondomCompletion(draft)) {
+            return null;
+        }
+        Map<String, List<VisitDetail>> savedDetails = loadDetails(draft);
+        boolean dedicated = PrEPDiabetesScreening.hasDedicatedEvidence(draft)
+                || savedDetails.keySet().stream().anyMatch(PrEPDiabetesScreening::isDedicatedKey);
+        if (dedicated) {
+            if (PrEPDiabetesScreening.readDraft(visitRepository(), draft) == null || !isExactDraft(draft, now, zone)) {
+                return SaveOutcome.FAILED;
+            }
+        } else if (!visitRepository().isPrEPVisitDraft(draft.getVisitId())) {
+            return null;
+        }
+        SaveOutcome requiredCards = PrEPInitialScreeningReasons.draftNeedsInitiation(draft, savedDetails)
+                ? SaveOutcome.INITIATION_REQUIRED
+                : returningCardsBeforeSubmit(draft, savedDetails, dedicated,
+                        suppliedAppointment(draft, savedDetails, now, zone) != null);
+        return requiredCards != null && (dedicated || isExactDraft(draft, now, zone)) ? requiredCards : null;
+    }
+
+    private boolean isExactDraft(Visit draft, Date now, TimeZone zone) {
+        // Details are keyed by visit ID. Recheck the exact draft after reading them.
+        Visit current = resolveSelection(now, zone);
+        if (!Objects.equals(draft.getJson(), current.getJson())
+                || !Objects.equals(draft.getPreProcessedJson(), current.getPreProcessedJson())) {
+            return false;
+        }
+        // The visit lookup enforces a unique visit ID. A reused submission is also ambiguous.
+        try (Cursor cursor = visitRepository().getReadableDatabase().rawQuery(
+                "SELECT 1 FROM " + VisitRepository.VISIT_TABLE + " WHERE form_submission_id = ? LIMIT 2",
+                new String[]{draft.getFormSubmissionId()})) {
+            return cursor.getCount() == 1;
+        }
+    }
+
+    private SaveOutcome returningCardsBeforeSubmit(Visit draft, Map<String, List<VisitDetail>> savedDetails,
+                                                   boolean dedicated, boolean usesSuppliedAppointment) {
+        // Use the same checklist as Continue, including its saved HIV visibility rule.
+        if (!"returning_client".equals(clientVisitType)
+                || !actionList.containsKey(context.getString(R.string.prep_initiation))
+                || !actionList.containsKey(context.getString(R.string.other_services))) {
+            return null;
+        }
+        List<VisitDetail> weights = savedDetails.getOrDefault("client_weight", Collections.emptyList());
+        if (!dedicated && weights.stream().anyMatch(detail -> StringUtils.isNotBlank(detail.getPreProcessedType()))) {
+            return null;
+        }
+
+        Map<String, String> answers = returningDraftAnswers(draft, savedDetails, dedicated && !usesSuppliedAppointment);
+        if (answers == null) {
+            return dedicated ? SaveOutcome.FAILED : null;
+        }
+        if (!"returning_client".equals(answers.get(VISIT_TYPE_FIELD))
+                || !answers.containsKey("place") || (!dedicated && !answers.containsKey("diabetes"))
+                || !"yes".equalsIgnoreCase(answers.get("should_initiate"))) {
+            return null;
+        }
+        String condoms = answers.get("condoms_given");
+        if (condoms != null && !"yes".equals(condoms) && !"no".equals(condoms)) {
+            if (!dedicated) {
+                return null;
+            }
+            condoms = null;
+        }
+        Event saved = dedicated ? MarpPepVisitInteractor.readEvent(draft) : null;
+        LocalDate appointment = recordedAppointment(saved);
+        if (!answers.containsKey("prep_status") || (!usesSuppliedAppointment && PrEPDispensing.isDispensing(saved)
+                && (appointment == null || appointment.isBefore(LocalDate.now())))) {
+            return condoms == null ? SaveOutcome.INITIATION_AND_OTHER_SERVICES_REQUIRED
+                    : SaveOutcome.INITIATION_REQUIRED;
+        }
+        return condoms == null ? SaveOutcome.OTHER_SERVICES_REQUIRED : null;
+    }
+
+    private static Map<String, String> returningDraftAnswers(Visit draft,
+                                                            Map<String, List<VisitDetail>> savedDetails,
+                                                            boolean verifyAppointment) {
+        Gson gson = new Gson();
+        try {
+            JsonObject saved = gson.fromJson(draft.getJson(), JsonObject.class);
+            JsonObject staged = gson.fromJson(draft.getPreProcessedJson(), JsonObject.class);
+            Event event = gson.fromJson(saved, Event.class);
+            if (staged == null || event == null || !draft.getBaseEntityId().equals(event.getBaseEntityId())
+                    || !draft.getFormSubmissionId().equals(event.getFormSubmissionId())
+                    || !Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(event.getEventType())
+                    || event.getObs() == null) {
+                return null;
+            }
+            for (String key : new String[]{"baseEntityId", "eventType", "formSubmissionId", "obs", "details"}) {
+                if (!Objects.equals(saved.get(key), staged.get(key))) {
+                    return null;
+                }
+            }
+            Map<String, String> answers = new LinkedHashMap<>();
+            for (String field : RETURNING_SUBMIT_FIELDS) {
+                if (!verifyAppointment && APPOINTMENT.equals(field)) {
+                    continue;
+                }
+                List<VisitDetail> rows = savedDetails.getOrDefault(field, Collections.emptyList());
+                Obs observation = null;
+                for (Obs obs : event.getObs()) {
+                    if (field.equalsIgnoreCase(obs.getFormSubmissionField())
+                            || field.equalsIgnoreCase(obs.getFieldCode())) {
+                        if (observation != null) {
+                            return null;
+                        }
+                        observation = obs;
+                    }
+                }
+                if (observation == null && rows.isEmpty()) {
+                    continue;
+                }
+                if (observation == null || rows.size() != 1) {
+                    return null;
+                }
+                VisitDetail detail = rows.get(0);
+                List<Object> values = observation.getValues();
+                if (!field.equals(observation.getFormSubmissionField()) || !field.equals(observation.getFieldCode())
+                        || values == null || values.size() != 1 || !(values.get(0) instanceof String)
+                        || StringUtils.isBlank((String) values.get(0))
+                        || !field.equals(detail.getVisitKey()) || !draft.getVisitId().equals(detail.getVisitId())
+                        || StringUtils.isBlank(detail.getVisitDetailsId())
+                        || (detail.getBaseEntityId() != null && !draft.getBaseEntityId().equals(detail.getBaseEntityId()))
+                        || !normalizedReturningAnswer(field, (String) values.get(0)).equals(detail.getDetails())
+                        || !gson.toJsonTree(observation).equals(gson.fromJson(detail.getJsonDetails(), JsonObject.class))) {
+                    return null;
+                }
+                answers.put(field, (String) values.get(0));
+            }
+            return answers;
+        } catch (JsonParseException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String normalizedReturningAnswer(String field, String value) {
+        return APPOINTMENT.equals(field) ? APPOINTMENT_DATE.parseLocalDate(value).toString() : value;
+    }
+
+    private boolean isActiveOrdinaryDraft(Visit draft, Date now, TimeZone zone) {
+        return !historyEdit && draft != null && visitRepository().isPrEPVisitDraft(draft.getVisitId())
+                && isExactDraft(draft, now, zone);
+    }
+
+    private PrEPSuppliedAppointment suppliedAppointment(Visit draft, Map<String, List<VisitDetail>> savedDetails,
+                                                       Date now, TimeZone zone) {
+        if (historyEdit) {
+            return null;
+        }
+        PrEPSuppliedAppointment exact = PrEPSuppliedAppointment.fromSavedDraft(draft, savedDetails,
+                memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
+                PrEPScreeningHivHistory.clinicDay(now.getTime()));
+        return exact != null && isActiveOrdinaryDraft(draft, now, zone) ? exact : null;
+    }
+
+    private boolean isIneligibleWithoutSupply(Visit visit, Map<String, List<VisitDetail>> retained,
+                                              Event event, boolean condomRule, Date now, TimeZone zone) {
+        if (historyEdit || visit == null || !condomRule || event == null || event.getObs() == null
+                || !visitRepository().isPrEPVisitDraft(visit.getVisitId())
+                || !PrEPInitialScreeningReasons.draftHasIneligibleScreening(visit, retained)) {
+            return false;
+        }
+        // An Initiation decision or retained dispensing evidence keeps its existing appointment path.
+        return retained.keySet().stream().noneMatch(PrEPVisitInteractor::isInitiationOrSupplyField)
+                && event.getObs().stream().noneMatch(obs -> isInitiationOrSupplyField(obs.getFormSubmissionField())
+                        || isInitiationOrSupplyField(obs.getFieldCode()))
+                && isExactDraft(visit, now, zone);
+    }
+
+    private static boolean isInitiationOrSupplyField(String field) {
+        return "prep_status".equals(field) || PrEPDispensing.DRUG.equals(field)
+                || PrEPDispensing.PILLS.equals(field) || PrEPDispensing.isSupplyField(field);
+    }
+
+    private Visit resolveSelection(Date now, TimeZone zone) {
+        VisitRepository repository = visitRepository();
+        String clientId = memberObject.getBaseEntityId();
+        if (historyEdit) {
+            Visit previous = repository.getPrEPVisit(clientId, visitId, expectedSubmissionId);
+            if (previous != null && !repository.isPrEPVisitDraft(visitId)) {
+                return previous;
+            }
+        } else if (deviceDay(now, zone).equals(openedDay) && isEligible()) {
+            if (visitId == null) {
+                if (repository.getPrEPVisitDay(clientId, now, zone).getStatus() == PrEPVisitStatus.NO_VISIT) {
+                    return null;
+                }
+            } else {
+                Visit draft = repository.getPrEPDraft(clientId, visitId, expectedSubmissionId, now, zone);
+                if (draft != null) {
+                    return draft;
+                }
+            }
+        }
+        throw new IllegalStateException("The PrEP visit selection is no longer available");
+    }
+
+    private boolean isEligible() {
+        return !KvpDao.isClientClosed(memberObject.getBaseEntityId(), Constants.PROFILE_TYPES.PrEP_PROFILE);
+    }
+
+    public void prepareScreeningLaunch(BaseKvpVisitAction action, JSONObject prepared, String clientId,
+                                       String selectedVisitId, String selectedSubmissionId, TimeZone zone,
+                                       Consumer<JSONObject> onReady) {
+        if (!isScreeningDayCurrent(zone)) {
+            onReady.accept(null);
+            return;
+        }
+        appExecutors.diskIO().execute(() -> {
+            JSONObject launch = null;
+            try {
+                if (action != actionList.get(context.getString(R.string.prep_screening)) || !isScreeningDayCurrent(zone)) {
+                    throw new IllegalStateException("PrEP Screening card changed");
+                }
+                Date now = new Date();
+                Visit selected = resolveScreeningSelection(clientId, selectedVisitId, selectedSubmissionId, now, zone);
+                if (isScreeningDayCurrent(zone)) {
+                    launch = historyEdit ? historicalScreeningCopy(prepared, selected, now)
+                            : screeningLaunchCopy(prepared, selected, clientId, now, zone);
+                }
+            } catch (JSONException | RuntimeException e) {
+                Timber.d("PrEP Screening selection unavailable (%s)", e.getClass().getSimpleName());
+            }
+            JSONObject result = launch;
+            appExecutors.mainThread().execute(() -> onReady.accept(result));
+        });
+    }
+
+    private JSONObject historicalScreeningCopy(JSONObject prepared, Visit selected, Date now)
+            throws JSONException {
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
+        Event saved = MarpPepVisitInteractor.readEvent(selected);
+        if (!isExactSavedEvent(selected, saved)) {
+            throw new IllegalStateException("PrEP History event does not match selected visit");
+        }
+        LocalDate visitDay = PrEPScreeningHivHistory.clinicDay(selected.getDate().getTime());
+        return PrEPScreeningHivHistory.prepareHistoricalEdit(prepared, saved, visitDay, clinicDay);
+    }
+
+    public boolean isScreeningSelectionCurrent(String clientId, String selectedVisitId, String selectedSubmissionId,
+                                               TimeZone zone) {
+        if (!isScreeningDayCurrent(zone)) {
+            return false;
+        }
+        try {
+            // Recheck storage at delivery. A save elsewhere can supersede a queued foreground result.
+            resolveScreeningSelection(clientId, selectedVisitId, selectedSubmissionId, new Date(), zone);
+            return isScreeningDayCurrent(zone);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean isScreeningDayCurrent(TimeZone zone) {
+        return zone.equals(TimeZone.getDefault()) && openedDay.equals(deviceDay(new Date(), zone));
+    }
+
+    private Visit resolveScreeningSelection(String clientId, String selectedVisitId, String selectedSubmissionId,
+                                            Date now, TimeZone zone) {
+        if (StringUtils.isBlank(clientId) || !clientId.equals(memberObject.getBaseEntityId())
+                || !Objects.equals(selectedVisitId, visitId) || !Objects.equals(selectedSubmissionId, expectedSubmissionId)
+                || !openedDay.equals(deviceDay(now, zone))) {
+            throw new IllegalStateException("PrEP Screening selection changed");
+        }
+        return resolveSelection(now, zone);
+    }
+
+    private JSONObject screeningLaunchCopy(JSONObject prepared, Visit selected, String clientId, Date now, TimeZone zone) {
+        JSONObject launch = prepared;
+        try {
+            VisitRepository repository = visitRepository();
+            Event saved = MarpPepVisitInteractor.readEvent(selected);
+            boolean exactEvent = selected != null && isExactSavedEvent(selected, saved);
+            String disposition = "insufficient_records";
+            if (selected != null) {
+                String priorSubmission = PrEPScreeningHistory.priorSubmission(repository, clientId,
+                        selected.getVisitId(), selected.getFormSubmissionId(), now.getTime());
+                if (priorSubmission != null) {
+                    disposition = "verified_prior";
+                } else if (exactEvent && "new_client".equals(clientVisitType) && isSavedNewVisitType(saved)) {
+                    disposition = "first_screening";
+                }
+            }
+            // The dated-test flag still drives eligibility. The saved Visit Type only affects presentation.
+            launch = new JSONObject(prepared.toString());
+            launch.getJSONObject("global").put("prep_screening_history_disposition", disposition);
+            if (selected != null && !exactEvent) {
+                return launch;
+            }
+            Calendar serviceDay = Calendar.getInstance(zone);
+            serviceDay.setTime(now);
+            boolean allowOrdinarySuggestions = selected == null || PrEPVisitsUtil.usesCondomCompletion(selected);
+            if (allowOrdinarySuggestions) {
+                launch = PrEPScreeningStiPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
+                        repository, context);
+            }
+            // The first-Screening HTS rule also applies to a verified New Visit Type on an older draft.
+            launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
+                    repository, context, allowOrdinarySuggestions);
+            if (allowOrdinarySuggestions) {
+                launch = PrEPScreeningStiEducationPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
+                        repository, context);
+            }
+            if (selected != null) {
+                PrEPInitiationRestrictionNotice.appendAcceptedScreening(launch,
+                        savedRestrictions(selected, loadDetails(selected), now, zone), context);
+            }
+            return launch;
+        } catch (JSONException | RuntimeException e) {
+            Timber.d("PrEP Screening suggestion unavailable (%s)", e.getClass().getSimpleName());
+            return launch;
+        }
+    }
+
+    private static boolean isSavedNewVisitType(Event event) {
+        Obs visitType = null;
+        if (event.getObs() != null) {
+            for (Obs obs : event.getObs()) {
+                if (obs != null && VISIT_TYPE_FIELD.equals(obs.getFormSubmissionField())) {
+                    if (visitType != null) {
+                        return false;
+                    }
+                    visitType = obs;
+                }
+            }
+        }
+        return visitType != null && VISIT_TYPE_FIELD.equals(visitType.getFieldCode())
+                && "concept".equals(visitType.getFieldType())
+                && Collections.singletonList("new_client").equals(visitType.getValues());
+    }
+
+    public void prepareInitiationLaunch(BaseKvpVisitAction action, JSONObject prepared, Consumer<JSONObject> onReady) {
+        appExecutors.diskIO().execute(() -> {
+            JSONObject launch = null;
+            Visit selected = null;
+            Date now = new Date();
+            TimeZone zone = TimeZone.getDefault();
+            LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
+            try {
+                if (!historyEdit && action != null && action == actionList.get(context.getString(R.string.prep_initiation))) {
+                    selected = resolveSelection(now, zone);
+                    JSONObject copy = new JSONObject(prepared.toString());
+                    PrEPInitiationActionHelper.prepareSideEffectEligibility(copy, visitRepository(), selected, now.getTime());
+                    if (selected != null && visitRepository().isPrEPVisitDraft(selected.getVisitId())) {
+                        Map<String, List<VisitDetail>> savedDetails = loadDetails(selected);
+                        if (!isExactDraft(selected, now, zone)) {
+                            throw new IllegalStateException("PrEP Initiation draft changed while reading Screening");
+                        }
+                        PrEPInitiationRestrictionNotice.apply(copy, PrEPScreeningInjectableRestriction.verifiedReasons(
+                                selected, savedDetails, memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
+                                clinicDay), context);
+                    }
+                    if (isActiveOrdinaryDraft(selected, now, zone)) {
+                        String formattedDay = PrEPSuppliedAppointment.format(clinicDay);
+                        copy.getJSONObject("global").put(PrEPSuppliedAppointment.CLINIC_DAY, formattedDay);
+                        if (clinicDay.isAfter(new LocalDate(now.getTime(), DateTimeZone.forTimeZone(zone)))) {
+                            JSONArray fields = copy.getJSONObject("step2").getJSONArray(FIELDS);
+                            // The existing "today" cap uses the device day, which can still be yesterday.
+                            org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DATE)
+                                    .put("max_date", formattedDay);
+                        }
+                    }
+                    launch = copy;
+                }
+            } catch (JSONException | RuntimeException e) {
+                Timber.d("PrEP Initiation selection unavailable (%s)", e.getClass().getSimpleName());
+            }
+            JSONObject launchForm = launch;
+            Visit openedSelection = selected;
+            appExecutors.mainThread().execute(() -> onReady.accept(launchForm != null
+                    && isInitiationSelectionCurrent(action, openedSelection, zone, clinicDay) ? launchForm : null));
+        });
+    }
+
+    private boolean isInitiationSelectionCurrent(BaseKvpVisitAction action, Visit opened, TimeZone zone,
+                                                 LocalDate clinicDay) {
+        Date now = new Date();
+        if (historyEdit || action != actionList.get(context.getString(R.string.prep_initiation))
+                || !zone.equals(TimeZone.getDefault())
+                || !clinicDay.equals(PrEPScreeningHivHistory.clinicDay(now.getTime()))) {
+            return false;
+        }
+        try {
+            Visit current = resolveSelection(now, zone);
+            return opened == null ? current == null
+                    : current != null && opened.getBaseEntityId().equals(current.getBaseEntityId())
+                    && opened.getVisitId().equals(current.getVisitId())
+                    && opened.getFormSubmissionId().equals(current.getFormSubmissionId())
+                    && Objects.equals(opened.getJson(), current.getJson())
+                    && Objects.equals(opened.getPreProcessedJson(), current.getPreProcessedJson());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    public void prepareOtherServicesLaunch(JSONObject prepared, Consumer<JSONObject> onReady) {
+        if (historyEdit) {
+            onReady.accept(prepared);
+            return;
+        }
+        appExecutors.diskIO().execute(() -> {
+            JSONObject launch = otherServicesLaunchCopy(prepared, new Date(), TimeZone.getDefault());
+            appExecutors.mainThread().execute(() -> onReady.accept(launch));
+        });
+    }
+
+    private JSONObject otherServicesLaunchCopy(JSONObject prepared, Date now, TimeZone zone) {
+        try {
+            Visit destination = resolveSelection(now, zone);
+            String clientId = memberObject.getBaseEntityId();
+            Set<String> savedFields = Collections.emptySet();
+            List<Obs> savedObservations = Collections.emptyList();
+            Set<String> savedDetailKeys = Collections.emptySet();
+            if (destination != null) {
+                Event event = MarpPepVisitInteractor.readEvent(destination);
+                // An unreadable or mismatched exact event cannot establish that a field is unanswered.
+                if (!isExactSavedEvent(destination, event)) {
+                    return prepared;
+                }
+                Map<String, List<VisitDetail>> savedDetails = loadDetails(destination);
+                PrEPSuppliedAppointment supplied = suppliedAppointment(destination, savedDetails, now, zone);
+                if (supplied != null) {
+                    prepared = new JSONObject(prepared.toString());
+                    supplied.prepareOtherServices(prepared);
+                    prepared.getJSONObject("global").put(PrEPSuppliedAppointment.CLINIC_DAY, PrEPSuppliedAppointment.format(
+                            PrEPScreeningHivHistory.clinicDay(now.getTime())));
+                } else if (suppliedAppointment != null && !isNotInitiated(event)
+                        && !isIneligibleWithoutSupply(destination, savedDetails, event, usesCondomCompletion, now, zone)) {
+                    prepared = new JSONObject(prepared.toString());
+                    PrEPOtherServicesActionHelper.removeAppointment(prepared);
+                }
+                Set<String> detailAnswers = savedDetailFields(savedDetails);
+                savedFields = savedAnswerFields(event, detailAnswers);
+                savedObservations = event.getObs();
+                savedDetailKeys = savedDetails.keySet();
+                if (savedFields.stream().anyMatch(PrEPOtherServicesActionHelper::isReferralField)) {
+                    prepared = PrEPOtherServicesActionHelper.withSavedReferral(prepared, event.getObs(), detailAnswers);
+                }
+            }
+            prepared = PrEPOtherServicesActionHelper.withNewCardOptions(
+                    prepared, memberObject.getGender(), savedObservations, savedDetailKeys);
+            Calendar serviceDay = Calendar.getInstance(zone);
+            serviceDay.setTime(now);
+            VisitRepository repository = visitRepository();
+            Map<String, List<VisitDetail>> condoms = Collections.emptyMap();
+            if (!PrEPOtherServicesActionHelper.hasPreparedCondomAnswers(prepared)
+                    && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isCondomField)) {
+                condoms = PrEPOtherServicesCondomPrefill.project(
+                        repository.getVisits(clientId, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT),
+                        clientId, serviceDay);
+            }
+            boolean cardAlreadySaved = PrEPOtherServicesActionHelper.hasSavedCard(
+                    prepared, savedObservations, savedDetailKeys);
+            Map<String, List<VisitDetail>> referral = Collections.emptyMap();
+            if (PrEPOtherServicesActionHelper.canSuggestReferral(prepared)
+                    && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isReferralField)) {
+                referral = referralSuggestion(repository, clientId, serviceDay, prepared, cardAlreadySaved);
+            }
+            Map<String, List<VisitDetail>> services = Collections.emptyMap();
+            if (!cardAlreadySaved) {
+                services = servicesSuggestion(repository, clientId, serviceDay, prepared);
+            }
+            prepared = PrEPOtherServicesActionHelper.withMarpSuggestions(prepared, condoms, referral, services);
+            if (!cardAlreadySaved) {
+                return PrEPOtherServicesIecPrefill.withSuggestion(prepared, PrEPOtherServicesIecPrefill.project(
+                        repository.getVisits(clientId, Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT),
+                        clientId, serviceDay));
+            }
+            return prepared;
+        } catch (JSONException | RuntimeException e) {
+            Timber.d("PrEP Other Services suggestion unavailable (%s)", e.getClass().getSimpleName());
+            return prepared;
+        }
+    }
+
+    private Map<String, List<VisitDetail>> referralSuggestion(VisitRepository repository, String clientId,
+            Calendar serviceDay, JSONObject prepared, boolean cardAlreadySaved) {
+        Map<String, List<VisitDetail>> vmmc = Collections.emptyMap();
+        try {
+            if (MarpVisitStatus.read(repository, clientId, serviceDay).isCompleteToday()) {
+                List<Visit> visits = repository.getVisits(clientId, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT);
+                if (cardAlreadySaved) {
+                    // Preserve the legacy single-VMMC suggestion. A saved card owns its mixed referral choices.
+                    return PrEPOtherServicesVmmcPrefill.project(visits, clientId, serviceDay, true);
+                }
+                vmmc = PrEPOtherServicesVmmcPrefill.project(visits, clientId, serviceDay);
+                return PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
+                        prepared, vmmc, visits, clientId, serviceDay, context);
+            }
+        } catch (RuntimeException e) {
+            Timber.d("PrEP Other Services referral suggestion unavailable (%s)", e.getClass().getSimpleName());
+        }
+        return vmmc;
+    }
+
+    private Map<String, List<VisitDetail>> servicesSuggestion(VisitRepository repository, String clientId,
+            Calendar serviceDay, JSONObject prepared) {
+        try {
+            if (MarpVisitStatus.read(repository, clientId, serviceDay).isCompleteToday()) {
+                List<Visit> visits = repository.getVisits(clientId, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT);
+                Map<String, List<VisitDetail>> typedOther = PrEPOtherServicesTypedOtherPrefill.project(
+                        prepared, visits, clientId, serviceDay);
+                return typedOther.isEmpty()
+                        ? PrEPOtherServicesMentalHealthPrefill.project(prepared, visits, clientId, serviceDay)
+                        : typedOther;
+            }
+        } catch (RuntimeException e) {
+            Timber.d("PrEP Other Services service suggestion unavailable (%s)", e.getClass().getSimpleName());
+        }
+        return Collections.emptyMap();
+    }
+
+    private boolean isExactSavedEvent(Visit destination, Event event) {
+        return destination != null && event != null && StringUtils.isNotBlank(destination.getFormSubmissionId())
+                && memberObject.getBaseEntityId().equals(event.getBaseEntityId()) && getEncounterType().equals(event.getEventType())
+                && destination.getFormSubmissionId().equals(event.getFormSubmissionId());
+    }
+
+    private Set<String> savedAnswerFields(Event event, Set<String> detailAnswers) {
+        Set<String> fields = new HashSet<>(detailAnswers);
+        if (event.getObs() != null) {
+            for (Obs obs : event.getObs()) {
+                if (obs != null && (hasAnswer(obs.getValues()) || hasAnswer(obs.getHumanReadableValues()))) {
+                    fields.add(obs.getFormSubmissionField());
+                    fields.add(obs.getFieldCode());
+                }
+            }
+        }
+        return fields;
+    }
+
+    private Set<String> savedDetailFields(Map<String, List<VisitDetail>> details) {
+        Set<String> fields = new HashSet<>();
+        details.forEach((key, values) -> {
+            if (values.stream().anyMatch(detail -> StringUtils.isNotBlank(detail.getDetails())
+                    || StringUtils.isNotBlank(detail.getHumanReadable()))) {
+                fields.add(key);
+            }
+        });
+        return fields;
+    }
+
+    private static boolean hasAnswer(List<?> values) {
+        return values != null && values.stream().anyMatch(
+                value -> value != null && StringUtils.isNotBlank(value.toString()));
+    }
+
+    private Visit prepareReplacement(Visit previous, Map<String, CardSave> cards, PrEPVisitWrite action,
+                                     Date now, TimeZone zone) throws Exception {
+        Event event = previous == null ? null : new Gson().fromJson(previous.getJson(), Event.class);
+        if (historyEdit && !isExactSavedEvent(previous, event)) {
+            throw new IllegalStateException("The saved PrEP event does not match the selected History visit");
+        }
+        List<String> originalAnswers = historyEdit ? clinicalAnswers(event) : Collections.emptyList();
+        if (event != null && previous.getDate() != null) {
+            // Legacy PrEP JSON can label local time as UTC. The selected row holds the stored instant.
+            event.setEventDate(previous.getDate());
+        }
+        boolean legacyDispensing = historyEdit && PrEPDispensing.needsHistoryCapture(event);
+        boolean condomRule = previous == null || PrEPVisitsUtil.usesCondomCompletion(previous);
+        Map<String, List<VisitDetail>> retained = previous == null ? Collections.emptyMap() : loadDetails(previous);
+        PrEPSuppliedAppointment savedSupply = suppliedAppointment(previous, retained, now, zone);
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
+        boolean movedAppointment = false;
+        boolean requiresIneligibleAppointment = (action == PrEPVisitWrite.SUBMIT
+                || cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES))
+                && isIneligibleWithoutSupply(previous, retained, event, condomRule, now, zone);
+        Event savedScreening = null;
+        JSONObject preparedScreening = null;
+        JSONObject returnedScreening = null;
+        Set<String> changedFields = new HashSet<>();
+        Set<String> hiddenReferralAnswers = Collections.emptySet();
+        for (Map.Entry<String, CardSave> entry : cards.entrySet()) {
+            String formName = entry.getKey();
+            CardSave card = entry.getValue();
+            Event savedCard = prepareVisitEvent(memberObject.getBaseEntityId(), getEncounterType(),
+                    Collections.singletonMap(formName, card.savedForm), "");
+            if (savedCard == null) {
+                throw new IllegalArgumentException("The PrEP card could not be converted");
+            }
+            if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+                JSONObject prepared = new JSONObject(card.preparedForm);
+                JSONObject returned = new JSONObject(card.savedForm);
+                PrEPScreeningHepatitis.retainLinks(event == null ? savedCard : event, savedCard,
+                        prepared, returned);
+                if (!historyEdit && action == PrEPVisitWrite.SAVE_DRAFT && previous != null && condomRule) {
+                    savedScreening = savedCard;
+                    preparedScreening = prepared;
+                    returnedScreening = returned;
+                }
+            }
+            Set<String> cardFields = card.changedFields(savedCard);
+            if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
+                    && "no".equals(singleAnswer(savedCard, "tested_crcl"))) {
+                // A late form return can still contain the discarded device-day default.
+                cardFields.add("crcl_test_date");
+                savedCard.getObs().removeIf(obs -> "crcl_test_date".equals(obs.getFormSubmissionField()));
+            }
+            if (!historyEdit && previous != null && Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName)) {
+                if (!isExactSavedEvent(previous, event)) {
+                    throw new IllegalStateException("The saved PrEP event does not match the selected visit");
+                }
+                hiddenReferralAnswers = PrEPOtherServicesActionHelper.hiddenReferralAnswers(
+                        new JSONObject(card.preparedForm), event.getObs(), savedCard.getObs());
+                cardFields.removeAll(hiddenReferralAnswers);
+            }
+            if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)) {
+                validateOralInitiation(savedCard, previous, retained, now, zone);
+                PrEPInitiationActionHelper.validateAllergyAnswers(savedCard, singleAnswer(savedCard, "prep_status"),
+                        singleAnswer(event, VISIT_TYPE_FIELD));
+                if (PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(savedCard, PrEPDispensing.DRUG))) {
+                    if (!isExactSavedEvent(previous, event)
+                            || !PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(event, PrEPDispensing.DRUG))) {
+                        throw new IllegalArgumentException("Legacy injectable is only valid on its original PrEP supply");
+                    }
+                    // Preserve the original medicine observation and detail on an unrelated edit.
+                    cardFields.remove(PrEPDispensing.DRUG);
+                }
+                if (!historyEdit) {
+                    LocalDate openedClinicDay = suppliedAppointmentDay(card.preparedForm);
+                    movedAppointment = PrEPSuppliedAppointment.hasSameDaySupply(savedCard, openedClinicDay);
+                    if (movedAppointment && (!clinicDay.equals(openedClinicDay)
+                            || !isActiveOrdinaryDraft(previous, now, zone))) {
+                        throw new IllegalStateException("The clinic day or selected PrEP supply changed");
+                    }
+                    if (movedAppointment) {
+                        savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
+                        if (savedSupply != null) {
+                            // Keep the chosen Other Services date until the recomputed range is applied.
+                            cardFields.remove(APPOINTMENT);
+                        } else {
+                            cardFields.add(APPOINTMENT);
+                        }
+                    } else if ("discontinued_quit".equals(singleAnswer(savedCard, "prep_status"))
+                            || (savedSupply != null && isNotInitiated(savedCard))) {
+                        cardFields.add(APPOINTMENT);
+                        savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
+                    }
+                }
+                if (historyEdit) {
+                    cardFields.remove(PrEPDispensing.PILLS);
+                }
+                if (legacyDispensing) {
+                    // A separate History card captures the missing pair on the same supply.
+                    cardFields.removeIf(PrEPDispensing::isSupplyField);
+                } else if (PrEPDispensing.isDispensing(savedCard)) {
+                    if (!movedAppointment && !PrEPDispensing.hasPair(savedCard)) {
+                        throw new DispensingDetailsRequired();
+                    }
+                } else {
+                    savedCard.getObs().removeIf(obs -> PrEPDispensing.isSupplyField(obs.getFormSubmissionField()));
+                }
+            } else if (PrEPDispensing.HISTORY_FORM.equals(formName)) {
+                if (!legacyDispensing || !PrEPDispensing.hasPair(savedCard)) {
+                    throw new DispensingDetailsRequired();
+                }
+                cardFields.removeIf(field -> !PrEPDispensing.isSupplyField(field));
+            }
+            if ((Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName) && !condomRule)
+                    || (Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName) && condomRule)) {
+                // A card outside the saved workflow must not remove or replace its STI answers.
+                cardFields.removeIf(PrEPOtherServicesActionHelper::isStiField);
+                savedCard.getObs().removeIf(obs -> PrEPOtherServicesActionHelper.isStiField(obs.getFormSubmissionField()));
+            }
+            if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName) && isNotInitiated(savedCard)
+                    && (historyEdit || savedSupply == null)) {
+                // Initiation prepares a date for dispensing choices. Its hidden date must not
+                // replace or erase the date owned by Other Services for this decision.
+                cardFields.remove(APPOINTMENT);
+                savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
+            }
+            if (Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName)) {
+                if (savedSupply != null) {
+                    if (!savedSupply.allows(savedCard)) {
+                        throw new SuppliedAppointmentRequired();
+                    }
+                } else if (!historyEdit && suppliedAppointmentDay(card.preparedForm) != null) {
+                    throw new SuppliedAppointmentRequired();
+                } else if (!isNotInitiated(event) && !requiresIneligibleAppointment) {
+                    cardFields.remove(APPOINTMENT);
+                    savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
+                } else if (!isFutureAppointment(savedCard)) {
+                    throw new IllegalArgumentException("Other Services requires a future PrEP appointment");
+                }
+            }
+            changedFields.addAll(cardFields);
+            if (event == null) {
+                event = savedCard;
+            } else {
+                applyCard(event, savedCard, cardFields);
+            }
+        }
+        if (event == null || (!historyEdit && action == PrEPVisitWrite.SUBMIT && !hasVisitType(event))) {
+            throw new IllegalStateException("Save Visit Type before submitting the PrEP visit");
+        }
+        if (previous == null) {
+            PrEPVisitsUtil.markCondomCompletionRule(event);
+        }
+        if (action == PrEPVisitWrite.SUBMIT) {
+            validateOralInitiation(event, previous, retained, now, zone);
+        }
+        if (!historyEdit && action == PrEPVisitWrite.SUBMIT && savedSupply != null && !savedSupply.hasSavedDate()) {
+            throw new SuppliedAppointmentRequired();
+        }
+        if (!historyEdit && action == PrEPVisitWrite.SUBMIT && (isNotInitiated(event) || requiresIneligibleAppointment)
+                && !isFutureAppointment(event)) {
+            throw new IllegalStateException("Save the next PrEP appointment in Other Services before submitting");
+        }
+        if (historyEdit) {
+            if (originalAnswers.equals(clinicalAnswers(event))) {
+                return null;
+            }
+            if (legacyDispensing && !PrEPDispensing.hasPair(event)) {
+                throw new DispensingDetailsRequired();
+            }
+            PrEPVisitRevisions.linkReplacement(event, previous.getFormSubmissionId());
+        }
+        event.setFormSubmissionId(KvpJsonFormUtils.generateRandomUUIDString());
+        event.setEventId(null);
+        String id = previous == null ? KvpJsonFormUtils.generateRandomUUIDString() : previous.getVisitId();
+        Visit replacement = buildVisit(event, id, "");
+        if (previous != null) {
+            replacement.setCreatedAt(previous.getCreatedAt());
+            replacement.setParentVisitID(previous.getParentVisitID());
+            replacement.setVisitGroup(previous.getVisitGroup());
+            // Keep the existing detail snapshot for hidden answers, including absent detail rows.
+            replacement.getVisitDetails().keySet().removeAll(hiddenReferralAnswers);
+            // Preserve missing legacy detail evidence instead of synthesizing it on an unrelated save.
+            replacement.getVisitDetails().keySet().removeIf(field ->
+                    ("diabetes".equals(field) || "blood_pressure".equals(field))
+                            && !changedFields.contains(field) && !retained.containsKey(field));
+            retained.forEach((field, values) -> {
+                if (!changedFields.contains(field)) {
+                    replacement.getVisitDetails().put(field, values);
+                }
+            });
+            if (savedScreening != null) {
+                PrEPInitialScreeningReasons.recordDisposition(previous, retained, replacement,
+                        preparedScreening, returnedScreening, savedScreening);
+            }
+        }
+        // Keep the explicit UTC offset understood by the prior-supply reader.
+        String eventDate = new DateTime(replacement.getDate().getTime(), DateTimeZone.UTC)
+                .toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ");
+        replacement.setJson(new JSONObject(replacement.getJson()).put("eventDate", eventDate).toString());
+        replacement.setPreProcessedJson(new JSONObject(replacement.getPreProcessedJson())
+                .put("eventDate", eventDate).toString());
+        if (movedAppointment && PrEPSuppliedAppointment.fromSavedDraft(replacement, replacement.getVisitDetails(),
+                memberObject.getBaseEntityId(), id, replacement.getFormSubmissionId(), clinicDay) == null) {
+            throw new DispensingDetailsRequired();
+        }
+        return replacement;
+    }
+
+    private static LocalDate suppliedAppointmentDay(String form) throws JSONException {
+        JSONObject global = new JSONObject(form).optJSONObject("global");
+        String formatted = global == null ? null : global.optString(PrEPSuppliedAppointment.CLINIC_DAY, null);
+        if (StringUtils.isBlank(formatted)) {
+            return null;
+        }
+        LocalDate date = APPOINTMENT_DATE.parseLocalDate(formatted);
+        return formatted.equals(APPOINTMENT_DATE.print(date)) ? date : null;
+    }
+
+    private static boolean isNotInitiated(Event event) {
+        return "not_initiated".equals(singleAnswer(event, "prep_status"));
+    }
+
+    private static boolean isFutureAppointment(Event event) {
+        LocalDate date = recordedAppointment(event);
+        return date != null && date.isAfter(LocalDate.now());
+    }
+
+    private static LocalDate recordedAppointment(Event event) {
+        String value = singleAnswer(event, APPOINTMENT);
+        if (value == null) {
+            return null;
+        }
+        try {
+            LocalDate date = APPOINTMENT_DATE.parseLocalDate(value);
+            return value.equals(APPOINTMENT_DATE.print(date)) ? date : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String singleAnswer(Event event, String field) {
+        String answer = null;
+        if (event != null && event.getObs() != null) {
+            for (Obs obs : event.getObs()) {
+                if (field.equals(obs.getFormSubmissionField())) {
+                    List<Object> values = obs.getValues();
+                    if (answer != null || values == null || values.size() != 1 || !(values.get(0) instanceof String)) {
+                        return null;
+                    }
+                    answer = (String) values.get(0);
+                }
+            }
+        }
+        return answer;
+    }
+
+    static void applyCard(Event visit, Event card, Set<String> fields) {
+        if (visit.getObs() != null) {
+            visit.getObs().removeIf(obs -> fields.contains(obs.getFormSubmissionField()));
+        }
+        for (Obs obs : card.getObs()) {
+            if (fields.contains(obs.getFormSubmissionField())) {
+                visit.addObs(obs);
+            }
+        }
+    }
+
+    static List<String> clinicalAnswers(Event event) {
+        List<String> answers = new ArrayList<>();
+        Gson gson = new Gson();
+        if (event.getObs() != null) {
+            for (Obs obs : event.getObs()) {
+                if (obs == null || !hasAnswer(obs.getValues())) {
+                    continue;
+                }
+                JsonArray answer = new JsonArray();
+                answer.add(obs.getFormSubmissionField());
+                answer.add(obs.getFieldCode());
+                answer.add(obs.getParentCode());
+                answer.add(gson.toJsonTree(obs.getValues()));
+                answers.add(answer.toString());
+            }
+        }
+        Collections.sort(answers);
+        return answers;
+    }
+
+    static boolean hasVisitType(Event event) {
+        return event.getObs() != null && event.getObs().stream()
+                .anyMatch(obs -> VISIT_TYPE_FIELD.equals(obs.getFormSubmissionField())
+                && obs.getValues() != null && obs.getValues().stream()
+                        .anyMatch(value -> value != null && StringUtils.isNotBlank(value.toString())));
+    }
+
+    private Map<String, List<VisitDetail>> loadDetails(Visit visit) {
+        return VisitUtils.getVisitGroups(KvpLibrary.getInstance().visitDetailsRepository().getPrEPVisitDetails(visit.getVisitId()));
+    }
+
+    private void rebuildActions(Visit visit, Date now, TimeZone zone)
+            throws BaseKvpVisitAction.ValidationException, JSONException {
+        details = visit == null ? null : loadDetails(visit);
+        Event event = visit == null ? null : new Gson().fromJson(visit.getJson(), Event.class);
+        selectedInitiationEvent = isExactSavedEvent(visit, event) ? event : null;
+        legacyDispensingHistory = historyEdit && PrEPDispensing.needsHistoryCapture(event);
+        legacyInjectable = isExactSavedEvent(visit, event)
+                && PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(event, PrEPDispensing.DRUG));
+        usesCondomCompletion = visit == null || PrEPVisitsUtil.usesCondomCompletion(visit);
+        savedInitialDisposition = visit != null && usesCondomCompletion
+                ? PrEPInitialScreeningReasons.savedDisposition(visit, details) : null;
+        if (savedInitialDisposition != null && visitRepository().getPrEPVisit(
+                memberObject.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId()) == null) {
+            throw new IllegalStateException("The saved PrEP Screening selection changed");
+        }
+        ineligibleWithoutSupply = isIneligibleWithoutSupply(visit, details, event, usesCondomCompletion, now, zone);
+        suppliedAppointment = suppliedAppointment(visit, details, now, zone);
+        actionList.clear();
+        rebuilding = true;
+        try {
+            evaluateVisitType(details, visit);
+            if (legacyDispensingHistory) {
+                evaluateHistoryDispensing();
+            }
+        } finally {
+            rebuilding = false;
+        }
+        publishActions();
+    }
+
+    private void publishActions() {
+        if (!rebuilding) {
+            LinkedHashMap<String, BaseKvpVisitAction> snapshot = new LinkedHashMap<>(actionList);
+            appExecutors.mainThread().execute(() -> callBack.preloadActions(snapshot));
+        }
+    }
+
+    public enum SaveOutcome {
+        SAVED, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
+        DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED
+    }
+
+    private static final class InjectableOnly extends Exception {
+    }
+
+    private static final class DispensingDetailsRequired extends Exception {
+    }
+
+    private static final class SuppliedAppointmentRequired extends Exception {
+    }
+
+    public interface SaveResult {
+        void complete(SaveOutcome outcome, String visitId, String submissionId);
+    }
+
+    private static final class CardSave {
+        private final String preparedForm;
+        private final String savedForm;
+        private final boolean retainStoppingReasons;
+        private final boolean legacyStoppingReasons;
+
+        private CardSave(String preparedForm, String savedForm, boolean retainStoppingReasons,
+                         boolean legacyStoppingReasons) {
+            this.preparedForm = preparedForm;
+            this.savedForm = savedForm;
+            this.retainStoppingReasons = retainStoppingReasons;
+            this.legacyStoppingReasons = legacyStoppingReasons;
+        }
+
+        private Set<String> changedFields(Event savedCard) throws Exception {
+            Set<String> fields = new HashSet<>();
+            JSONArray prepared = KvpJsonFormUtils.kvpFormFields(new JSONObject(preparedForm));
+            if (prepared == null) {
+                throw new IllegalArgumentException("The prepared PrEP card is missing");
+            }
+            for (int i = 0; i < prepared.length(); i++) {
+                fields.add(prepared.getJSONObject(i).getString(KEY));
+            }
+            for (Obs obs : savedCard.getObs()) {
+                String field = obs.getFormSubmissionField();
+                if (!"kvp_visit_date".equals(field)) {
+                    fields.add(field);
+                }
+            }
+            if (retainStoppingReasons) {
+                fields.remove(STOPPING_REASONS_FIELD);
+            }
+            return fields;
+        }
+    }
+
+    private void evaluateVisitType(Map<String, List<VisitDetail>> details, Visit visit)
+            throws BaseKvpVisitAction.ValidationException {
         JSONObject prepVisitType = FormUtils.getFormUtils().getFormJson(Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE);
 
         try {
+            JSONObject step = prepVisitType.getJSONObject(STEP1);
+            JSONArray fields = step.getJSONArray(FIELDS);
+            if (!Constants.FEMALE.equalsIgnoreCase(memberObject.getGender())) {
+                for (int i = 0; i < fields.length(); i++) {
+                    if (MarpPregnancyStatus.FIELD.equals(fields.getJSONObject(i).optString(KEY))) {
+                        fields.remove(i);
+                        break;
+                    }
+                }
+            }
+
             if (HfKvpDao.hasPrepFollowup(memberObject.getBaseEntityId())) {
-                JSONArray fields = prepVisitType.getJSONObject(STEP1).getJSONArray(FIELDS);
                 JSONObject visitType = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "visit_type");
-                visitType.getJSONArray("options").remove(2);
-                visitType.getJSONArray("options").remove(0);
+                JSONArray options = visitType.getJSONArray("options");
+                List<VisitDetail> retainedType = details == null ? null : details.get(VISIT_TYPE_FIELD);
+                String savedType = retainedType == null || retainedType.isEmpty() ? null
+                        : retainedType.get(0).getDetails();
+                for (int i = options.length() - 1; i >= 0; i--) {
+                    String key = options.getJSONObject(i).getString(KEY);
+                    if (("new_client".equals(key) || "transfer_in".equals(key)) && !key.equals(savedType)) {
+                        options.remove(i);
+                    }
+                }
+            }
+            if (!historyEdit) {
+                PrEPVisitTypePrefill.apply(step, details, visit, memberObject.getBaseEntityId(),
+                        Calendar.getInstance(), visitRepository());
             }
         } catch (Exception e) {
             Timber.e(e);
@@ -86,9 +1314,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private void evaluatePrEPScreening(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
         PrEPScreeningActionHelper actionHelper = new PrEPScreeningActionHelper(memberObject.getBaseEntityId());
+        if (!historyEdit) {
+            actionHelper.setFollowUpSelection(visitId, expectedSubmissionId);
+        }
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.prep_screening))
                 .withOptional(true)
-                .withDetails(details)
+                .withDetails(PrEPScreeningHtsPrefill.withoutUnsetTestDate(details))
                 .withHelper(actionHelper)
                 .withFormName(Constants.PrEP_FOLLOWUP_FORMS.SCREENING)
                 .build();
@@ -98,8 +1329,37 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private void evaluatePrEPInitiation(Map<String, List<VisitDetail>> details, String prepVisitType) throws BaseKvpVisitAction.ValidationException {
         JSONObject prepInitiation = FormUtils.getFormUtils().getFormJson(Constants.PrEP_FOLLOWUP_FORMS.INITIATION);
+        try {
+            // Allergy prefill uses codes and literal text from the same saved event.
+            if (details != null && details.keySet().stream().anyMatch(PrEPInitiationActionHelper::isAllergyField)) {
+                details = new HashMap<>(details);
+                details.keySet().removeIf(PrEPInitiationActionHelper::isAllergyField);
+            }
+            if (historyEdit) {
+                PrEPDispensing.prepareHistoryInitiation(prepInitiation, legacyDispensingHistory);
+            }
+            if (legacyInjectable) {
+                PrEPDispensing.restoreLegacyMedicine(prepInitiation);
+                boolean codedDispensing = PrEPDispensing.isDispensing(selectedInitiationEvent)
+                        && selectedInitiationEvent.getObs().stream().anyMatch(obs ->
+                        PrEPDispensing.DRUG.equals(obs.getFormSubmissionField())
+                                && PrEPDispensing.DRUG.equals(obs.getFieldCode()) && "concept".equals(obs.getFieldType()));
+                if (codedDispensing && PrEPDispensing.LEN.equals(PrEPDispensing.clinicalMedicine(
+                        singleAnswer(selectedInitiationEvent, PrEPDispensing.DRUG)))) {
+                    prepInitiation.getJSONObject("global").put("prep_exact_legacy_len", "yes");
+                }
+                // Use the exact event's coded answer in the prepared form. KVP population
+                // otherwise prefers the detail's human-readable value over its raw code.
+                details = new HashMap<>(details);
+                details.remove(PrEPDispensing.DRUG);
+            }
+        } catch (JSONException e) {
+            Timber.e(e);
+            return;
+        }
 
-        PrEPInitiationActionHelper actionHelper = new PrEPInitiationActionHelper(memberObject.getBaseEntityId(), prepVisitType);
+        PrEPInitiationActionHelper actionHelper = new PrEPInitiationActionHelper(memberObject.getBaseEntityId(),
+                prepVisitType, visitId, expectedSubmissionId, openedDay, historyEdit, allergySource(prepVisitType));
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.prep_initiation))
                 .withOptional(true)
                 .withDetails(details)
@@ -111,9 +1371,68 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         actionList.put(context.getString(R.string.prep_initiation), action);
     }
 
+    private Event allergySource(String visitType) {
+        if ("new_client".equals(visitType)) {
+            return null;
+        }
+        if (historyEdit || (selectedInitiationEvent != null && selectedInitiationEvent.getObs() != null
+                && selectedInitiationEvent.getObs().stream().anyMatch(obs -> obs != null
+                        && PrEPInitiationActionHelper.isAllergyField(obs.getFormSubmissionField())))) {
+            return selectedInitiationEvent;
+        }
+        // A fresh card may reuse the prior completed answer. History and a saved current
+        // card always use their own event, including an explicit No or an unnamed Other.
+        String client = memberObject.getBaseEntityId();
+        VisitRepository repository = visitRepository();
+        TimeZone zone = TimeZone.getDefault();
+        Date latestDate = null;
+        Event latestAnswer = null;
+        for (Visit prior : repository.getVisits(client, getEncounterType())) {
+            Date date = prior.getDate();
+            if (StringUtils.isNotBlank(prior.getParentVisitID())
+                    || StringUtils.isAnyBlank(prior.getVisitId(), prior.getFormSubmissionId())
+                    || Objects.equals(visitId, prior.getVisitId()) || date == null
+                    || (latestDate != null && date.before(latestDate))
+                    || deviceDay(date, zone).compareTo(openedDay) >= 0) {
+                continue;
+            }
+            Event previous = MarpPepVisitInteractor.readEvent(prior);
+            if (isExactSavedEvent(prior, previous) && PrEPInitiationActionHelper.allergyAnswer(previous) != null
+                    && isCompletedAllergySource(repository, prior, zone)) {
+                latestDate = date;
+                latestAnswer = previous;
+            }
+        }
+        return latestAnswer;
+    }
+
+    private static boolean isCompletedAllergySource(VisitRepository repository, Visit prior, TimeZone zone) {
+        if (prior.getProcessed()) {
+            return true;
+        }
+        PrEPVisitDay day = repository.getPrEPVisitDay(prior.getBaseEntityId(), prior.getDate(), zone);
+        return (day.getStatus() == PrEPVisitStatus.SUBMITTED || day.getStatus() == PrEPVisitStatus.RETAINED_PROCESSED)
+                && prior.getVisitId().equals(day.getVisitId())
+                && prior.getFormSubmissionId().equals(day.getFormSubmissionId());
+    }
+
+    private void evaluateHistoryDispensing() throws JSONException, BaseKvpVisitAction.ValidationException {
+        JSONObject initiation = FormUtils.getFormUtils().getFormJson(Constants.PrEP_FOLLOWUP_FORMS.INITIATION);
+        String title = context.getString(R.string.prep_dispensing_details);
+        JSONObject translated = new JSONObject(NativeFormLangUtils.getTranslatedString(initiation.toString(), context));
+        BaseKvpVisitAction action = getBuilder(title)
+                .withOptional(true)
+                .withDetails(details)
+                .withJsonPayload(PrEPDispensing.historyForm(translated, title).toString())
+                .withFormName(PrEPDispensing.HISTORY_FORM)
+                .build();
+        actionList.put(title, action);
+    }
+
     private void evaluateOtherServices(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
 
-        PrEPOtherServicesActionHelper actionHelper = new PrEPOtherServicesActionHelper();
+        PrEPOtherServicesActionHelper actionHelper =
+                new PrEPOtherServicesActionHelper(usesCondomCompletion, ineligibleWithoutSupply, suppliedAppointment);
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.other_services))
                 .withOptional(true)
                 .withDetails(details)
@@ -153,32 +1472,57 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 actionList.remove(context.getString(R.string.prep_initiation));
                 actionList.remove(context.getString(R.string.other_services));
             }
-            new AppExecutors().mainThread().execute(() -> callBack.preloadActions(actionList));
+            publishActions();
             return super.postProcess(s);
         }
 
     }
 
     private class PrEPScreeningActionHelper extends org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningActionHelper {
+        private Disposition disposition;
+
         public PrEPScreeningActionHelper(String baseEntityId) {
-            super(baseEntityId);
+            super(baseEntityId, !historyEdit, usesCondomCompletion);
+        }
+
+        @Override
+        public void onPayloadReceived(String jsonPayload) {
+            super.onPayloadReceived(jsonPayload);
+            // History edits still use their existing in-memory payload handling until an exact reload.
+            disposition = rebuilding ? savedInitialDisposition : null;
+        }
+
+        @Override
+        public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+            if (disposition == null) {
+                return super.evaluateStatusOnPayload();
+            }
+            return disposition == Disposition.ELIGIBLE
+                    ? BaseKvpVisitAction.Status.COMPLETED : BaseKvpVisitAction.Status.PARTIALLY_COMPLETED;
         }
 
         @Override
         public String postProcess(String s) {
-            if (should_initiate.equalsIgnoreCase("yes")) {
+            String initiation = context.getString(R.string.prep_initiation);
+            boolean meetsExistingEligibility = "yes".equalsIgnoreCase(should_initiate);
+            boolean canInitiate = disposition == null
+                    ? meetsExistingEligibility && hivAllowsInitiation() : disposition == Disposition.ELIGIBLE;
+            if (!canInitiate) {
+                actionList.remove(initiation);
+            }
+            if (disposition != null || meetsExistingEligibility) {
                 try {
-                    if (!actionList.containsKey(context.getString(R.string.prep_initiation)))
+                    if (canInitiate && !actionList.containsKey(initiation)) {
                         evaluatePrEPInitiation(details, clientVisitType);
+                    }
                     evaluateOtherServices(details);
                 } catch (BaseKvpVisitAction.ValidationException e) {
                     e.printStackTrace();
                 }
             } else {
-                actionList.remove(context.getString(R.string.prep_initiation));
                 actionList.remove(context.getString(R.string.other_services));
             }
-            new AppExecutors().mainThread().execute(() -> callBack.preloadActions(actionList));
+            publishActions();
             return super.postProcess(s);
         }
     }
