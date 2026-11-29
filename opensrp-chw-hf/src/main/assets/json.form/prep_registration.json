@@ -44,7 +44,7 @@
   },
   "global": {},
   "step1": {
-    "title": "PrEP Registration",
+    "title": "{{prep_registration_title}}",
     "fields": [
       {
         "key": "agreed_to_use_prep",
@@ -57,14 +57,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_registration_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_registration_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -178,14 +178,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_registration_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_registration_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
