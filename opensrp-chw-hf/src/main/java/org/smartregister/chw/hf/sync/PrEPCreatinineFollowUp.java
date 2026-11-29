@@ -23,23 +23,28 @@ import org.smartregister.clientandeventmodel.Event;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
-/** Uses a stored initiation link only when the current form provides the clinician and weight evidence. */
+/** Prepares the linked-result schedule and the initial no-result check. */
 public final class PrEPCreatinineFollowUp {
     private static final String REQUEST = "prep_crcl_clinician_requested";
     private static final String LINKED = "prep_crcl_linked_normal";
     private static final String DUE = "prep_crcl_linked_due";
     private static final String REVISION = "prep_crcl_follow_up_revision";
+    private static final String NO_RESULT_STAGE = "prep_crcl_no_result_stage";
+    private static final String NO_RESULT_DUE_DAY = "prep_crcl_no_result_due_day";
 
     private PrEPCreatinineFollowUp() {
     }
 
     public static void prepare(JSONObject form, VisitRepository repository, String client, String currentVisit,
                                long now, Context context) throws JSONException {
+        JSONObject global = form.getJSONObject("global");
+        global.put(NO_RESULT_STAGE, "").put(NO_RESULT_DUE_DAY, "");
         PrEPCreatinineSpecimens.State linked = earlierInitiation(repository, client, currentVisit, now);
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now);
         if (linked == null) {
+            prepareNoResult(global, repository.getReadableDatabase(), client, currentVisit, now, clinicDay);
             return;
         }
-        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now);
         PrEPScreeningCreatinineTiming.Result timing = PrEPCreatinineInitiation.linkedTiming(
                 repository.getReadableDatabase(), client, linked.selection.revision, clinicDay, false, false);
         if (!timing.isApplicable()) {
@@ -57,6 +62,27 @@ public final class PrEPCreatinineFollowUp {
         note.put("text", text.replace("{date}", format.print(LocalDate.parse(linked.collectionDay)))
                 .replace("{value}", linked.clearance)
                 .replace("{due}", format.print(timing.getRoutineDueDate())));
+    }
+
+    private static void prepareNoResult(JSONObject global, SQLiteDatabase db, String client, String currentVisit,
+                                        long now, LocalDate clinicDay) throws JSONException {
+        String previousResult = HfKvpDao.getCrclResults(client);
+        if ("less_than_60".equalsIgnoreCase(previousResult) || "greater_than_60".equalsIgnoreCase(previousResult)
+                || PrEPCreatinineSpecimens.results(db, client).stream().anyMatch(result ->
+                    result.resultSource != null && result.resultSource.recordedAt <= now
+                        && (result.collectionDay != null || "below_60".equals(result.resultSource.outcome)))) {
+            return;
+        }
+        LocalDate initiation = PrEPSubmittedInitiation.earlierDay(db, client, currentVisit, now);
+        if (initiation == null) {
+            if ("first_screening".equals(global.optString("prep_screening_history_disposition"))) {
+                global.put(NO_RESULT_STAGE, "before_start");
+            }
+            return;
+        }
+        LocalDate due = initiation.plusMonths(3);
+        global.put(NO_RESULT_STAGE, clinicDay.isBefore(due) ? "due_by" : "overdue");
+        global.put(NO_RESULT_DUE_DAY, DateTimeFormat.forPattern("dd-MM-yyyy").print(due));
     }
 
     public static boolean shouldOfferTest(boolean existing, boolean linked, boolean due, Object clinician,
