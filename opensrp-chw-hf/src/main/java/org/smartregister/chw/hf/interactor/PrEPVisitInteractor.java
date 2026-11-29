@@ -796,7 +796,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
                 // The first-Screening HTS rule also applies to a verified New Visit Type on an older draft.
                 launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
-                        repository, context, allowOrdinarySuggestions);
+                        repository, context, allowOrdinarySuggestions,
+                        PrEPScreeningHivHistory.clinicDay(serviceDay.getTimeInMillis())
+                                .isBefore(PrEPScreeningHivHistory.clinicDay(now.getTime())));
                 if (allowOrdinarySuggestions) {
                     launch = PrEPScreeningStiEducationPrefill.withSuggestion(launch, selected, saved, clientId,
                             serviceDay, repository, context);
@@ -1123,6 +1125,14 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 JSONObject returned = new JSONObject(card.savedForm);
+                PrEPScreeningHtsPrefill.removeNewTestDeclaration(savedCard);
+                if (!historyEdit && PrEPScreeningHtsPrefill.hasCarriedSuggestion(prepared)) {
+                    if (!isExactSavedEvent(previous, event)) {
+                        throw new IllegalStateException("The carried PrEP Screening event changed");
+                    }
+                    PrEPScreeningHtsPrefill.verifyCarriedSave(prepared, returned, previous, event, savedCard,
+                            visitRepository(), marpPrefillDay(previous, now, zone), clinicDay);
+                }
                 PrEPScreeningHepatitis.retainLinks(event == null ? savedCard : event, savedCard,
                         prepared, returned);
                 if (!historyEdit && action == PrEPVisitWrite.SAVE_DRAFT && previous != null && condomRule) {

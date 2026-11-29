@@ -6,6 +6,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.LocalDate;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
@@ -29,17 +30,29 @@ final class PrEPScreeningHtsSource {
     private static final String TESTED = "tested_hiv";
     private static final String RESULT = "hiv_status";
     private static final String SERVICE_DAY = "kvp_visit_date";
+    private static final String TEST_DATE = "hiv_test_date";
     private static final Gson GSON = new Gson();
 
     private PrEPScreeningHtsSource() {
     }
 
-    static String read(VisitRepository repository, String clientId, Calendar serviceDay) {
+    static final class Evidence {
+        final String outcome;
+        final Visit source;
+
+        Evidence(String outcome, Visit source) {
+            this.outcome = outcome;
+            this.source = source;
+        }
+    }
+
+    static Evidence read(VisitRepository repository, String clientId, Calendar serviceDay) {
         SimpleDateFormat format = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT);
         format.setTimeZone(serviceDay.getTimeZone());
         String date = format.format(serviceDay.getTime());
         Set<String> outcomes = new HashSet<>();
         int sources = 0;
+        Visit exact = null;
         boolean incomplete = false;
         for (Visit row : repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT)) {
             if (!clientId.equals(row.getBaseEntityId()) || !KVP_BIO_MEDICAL_SERVICE_VISIT.equals(row.getVisitType())
@@ -57,6 +70,7 @@ final class PrEPScreeningHtsSource {
             String outcome = readSource(source, date);
             if (!outcome.isEmpty()) {
                 sources++;
+                exact = source;
                 incomplete |= INCOMPLETE.equals(outcome);
                 if (!INCOMPLETE.equals(outcome)) {
                     outcomes.add(outcome);
@@ -64,13 +78,31 @@ final class PrEPScreeningHtsSource {
             }
         }
         if (outcomes.size() > 1) {
-            return CONFLICT;
+            return new Evidence(CONFLICT, null);
         }
         if (incomplete) {
-            return INCOMPLETE;
+            return new Evidence(INCOMPLETE, null);
         }
         // As with the ordinary prefill, require one authoritative record before suggesting an answer.
-        return sources == 1 ? outcomes.iterator().next() : "";
+        return sources == 1 ? new Evidence(outcomes.iterator().next(), exact) : new Evidence("", null);
+    }
+
+    static String documentedDate(Visit source, Calendar serviceDay) {
+        SimpleDateFormat format = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT);
+        format.setTimeZone(serviceDay.getTimeZone());
+        String serviceDate = format.format(serviceDay.getTime());
+        Event saved = exactEvent(source, source.getJson(), serviceDate);
+        Event pending = Boolean.TRUE.equals(source.getProcessed())
+                ? saved : exactEvent(source, source.getPreProcessedJson(), serviceDate);
+        String recorded = answer(saved, TEST_DATE);
+        LocalDate date = PrEPScreeningHivHistory.parseFormDate(recorded);
+        LocalDate sourceDay = PrEPScreeningHivHistory.parseFormDate(serviceDate);
+        if (date == null || date.isAfter(sourceDay) || !recorded.equals(answer(pending, TEST_DATE))) {
+            return "";
+        }
+        List<VisitDetail> details = KvpLibrary.getInstance().visitDetailsRepository()
+                .getPrEPVisitDetails(source.getVisitId());
+        return matchesDetail(details, source, TEST_DATE, recorded, date.toString()) ? recorded : "";
     }
 
     private static String readSource(Visit source, String date) {
@@ -154,6 +186,11 @@ final class PrEPScreeningHtsSource {
     }
 
     private static boolean matchesDetail(List<VisitDetail> details, Visit source, String key, String value) {
+        return matchesDetail(details, source, key, value, value);
+    }
+
+    private static boolean matchesDetail(List<VisitDetail> details, Visit source, String key, String value,
+                                         String normalizedValue) {
         VisitDetail match = null;
         for (VisitDetail detail : details) {
             if (key.equals(detail.getVisitKey())) {
@@ -168,7 +205,7 @@ final class PrEPScreeningHtsSource {
         }
         return source.getVisitId().equals(match.getVisitId())
                 && (match.getBaseEntityId() == null || source.getBaseEntityId().equals(match.getBaseEntityId()))
-                && value.equals(StringUtils.defaultString(match.getDetails()))
+                && normalizedValue.equals(StringUtils.defaultString(match.getDetails()))
                 && value.equals(code(decode(match.getJsonDetails(), Obs.class), key));
     }
 

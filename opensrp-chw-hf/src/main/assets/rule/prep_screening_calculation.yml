@@ -72,9 +72,13 @@ actions:
         ? (global_prep_hiv_historical_edit
             ? ((global_prep_hiv_existing_test_date != '' && global_prep_hiv_historical_saved_result == step1_prep_hiv_result)
                 ? global_prep_hiv_existing_test_date : step1_prep_hiv_actual_test_date)
-            : (global_prep_hiv_existing_test_date == ''
-                ? org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory.clinicDay().toString('dd-MM-yyyy')
-                : global_prep_hiv_existing_test_date)) : ''"
+            : (global_prep_hiv_carried_suggestion
+                ? (step1_prep_hiv_new_test == 'yes'
+                    ? org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory.clinicDay().toString('dd-MM-yyyy')
+                    : (global_prep_hiv_carried_result == step1_prep_hiv_result ? global_prep_hiv_carried_date : ''))
+                : (global_prep_hiv_existing_test_date == ''
+                    ? org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory.clinicDay().toString('dd-MM-yyyy')
+                    : global_prep_hiv_existing_test_date))) : ''"
 ---
 name: step1_hbv_test_date
 description: hbv_test_date calculation

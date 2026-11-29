@@ -49,6 +49,9 @@
     "prep_hiv_first_test_required": true,
     "prep_hiv_follow_up_timing": "",
     "prep_hiv_existing_test_date": "",
+    "prep_hiv_carried_suggestion": false,
+    "prep_hiv_carried_result": "",
+    "prep_hiv_carried_date": "",
     "prep_hiv_historical_edit": false,
     "prep_hiv_historical_saved_result": "",
     "prep_part17_initial_screening": false,
@@ -307,6 +310,37 @@
         "type": "toaster_notes",
         "text": "{{prep_ctc_link_reminder}}",
         "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_hiv_new_test",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "native_radio",
+        "label": "{{prep_hiv_new_test}}",
+        "text_color": "#000000",
+        "value": "no",
+        "options": [
+          {
+            "key": "no",
+            "text": "{{prep_hiv_keep_marp_result}}"
+          },
+          {
+            "key": "yes",
+            "text": "{{prep_hiv_record_new_test}}"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        },
         "relevance": {
           "rules-engine": {
             "ex-rules": {

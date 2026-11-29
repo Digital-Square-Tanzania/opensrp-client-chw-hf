@@ -141,11 +141,10 @@ public final class PrEPScreeningStiPrefill {
         return matches == 1 ? field : null;
     }
 
-    static boolean hasSubmittedBiomedicalAnswers(VisitRepository repository, String clientId, Calendar serviceDay,
-                                                   String firstKey, String firstCode, String secondKey,
-                                                   String secondCode) {
-        return hasBiomedicalAnswers(findSubmittedBiomedicalVisit(repository, clientId, serviceDay), serviceDay,
-                firstKey, firstCode, secondKey, secondCode);
+    static Visit matchingBiomedicalSource(VisitRepository repository, String clientId, Calendar serviceDay,
+                                           String firstKey, String firstCode, String secondKey, String secondCode) {
+        Visit source = findSubmittedBiomedicalVisit(repository, clientId, serviceDay);
+        return hasBiomedicalAnswers(source, serviceDay, firstKey, firstCode, secondKey, secondCode) ? source : null;
     }
 
     private static Visit findSubmittedBiomedicalVisit(VisitRepository repository, String clientId, Calendar serviceDay) {
