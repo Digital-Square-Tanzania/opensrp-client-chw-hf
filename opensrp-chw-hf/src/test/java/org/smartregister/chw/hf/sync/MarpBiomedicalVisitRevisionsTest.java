@@ -43,6 +43,22 @@ public class MarpBiomedicalVisitRevisionsTest {
                 event("original", "client", VISIT_DATE), selected("original"));
     }
 
+    @Test(expected = IllegalStateException.class)
+    public void otherEncountersSubmissionCannotBeLinked() {
+        Event previous = event("original", "client", VISIT_DATE);
+        previous.setEventType("Other Encounter");
+        MarpBiomedicalVisitRevisions.linkReplacement(event("new", "client", VISIT_DATE),
+                previous, selected("original"));
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void unrelatedPredecessorTimestampCannotBeLinked() {
+        Visit selected = selected("original");
+        selected.setJson("{\"eventDate\":\"2026-09-03T11:08:47.123Z\"}");
+        MarpBiomedicalVisitRevisions.linkReplacement(event("new", "client", VISIT_DATE),
+                event("original", "client", new Date(VISIT_DATE.getTime() + 3000)), selected);
+    }
+
     private static Event event(String submission, String client, Date date) {
         Event event = new Event();
         event.setBaseEntityId(client);
