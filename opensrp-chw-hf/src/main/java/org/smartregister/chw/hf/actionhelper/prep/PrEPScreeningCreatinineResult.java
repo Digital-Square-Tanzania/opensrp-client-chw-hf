@@ -14,6 +14,7 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.Map;
@@ -146,6 +147,18 @@ public final class PrEPScreeningCreatinineResult {
         Clearance clearance = SERUM.equals(method) ? serum(age, sex, weight, unit, umol, mgDl) : null;
         return clearance == null ? ""
                 : classify(clearance.numerator.compareTo(BOUNDARY.multiply(clearance.denominator)));
+    }
+
+    public static String canonicalClearance(Object method, Object lab, Object age, Object sex, Object weight,
+                                            Object unit, Object umol, Object mgDl) {
+        BigDecimal value;
+        if (LAB.equals(method)) {
+            value = positiveDecimal(lab);
+        } else {
+            Clearance estimate = SERUM.equals(method) ? serum(age, sex, weight, unit, umol, mgDl) : null;
+            value = estimate == null ? null : estimate.numerator.divide(estimate.denominator, MathContext.DECIMAL128);
+        }
+        return value == null ? null : value.stripTrailingZeros().toPlainString();
     }
 
     private static String classify(int comparison) {

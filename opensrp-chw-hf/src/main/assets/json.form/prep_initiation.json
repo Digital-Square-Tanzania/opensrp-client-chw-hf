@@ -46,6 +46,7 @@
     "prep_visit_type": "",
     "prep_supplied_appointment_day": "",
     "prep_exact_legacy_len": "no",
+    "prep_crcl_earlier_results_available": false,
     "prep_allergy_reminder": "{{prep_allergy_reminder}}",
     "prep_allergy_other": "{{prep_allergy_other}}"
   },
@@ -223,6 +224,57 @@
   "step2": {
     "title": "PrEP Initiation",
     "fields": [
+      {
+        "key": "prep_crcl_use_earlier_result",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_use_earlier_result",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_crcl_use_earlier_result}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_crcl_use_earlier_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes",
+            "openmrs_entity_parent": ""
+          },
+          {
+            "key": "no",
+            "text": "{{prep_crcl_use_earlier_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no",
+            "openmrs_entity_parent": ""
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_select_earlier_result",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_select_earlier_result",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_crcl_select_earlier_result}}",
+        "options": [],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_earlier_result_required}}"
+        }
+      },
       {
         "key": "prep_preferred_type",
         "openmrs_entity_parent": "",

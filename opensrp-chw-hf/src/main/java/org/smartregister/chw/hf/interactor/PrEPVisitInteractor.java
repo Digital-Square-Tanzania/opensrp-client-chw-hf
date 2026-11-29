@@ -40,6 +40,8 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiEducationPrefi
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiPrefill;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
+import org.smartregister.chw.hf.sync.PrEPCreatinineInitiation;
 import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
@@ -617,6 +619,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (selected != null && !exactEvent) {
                 return launch;
             }
+            PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, context);
             Calendar serviceDay = Calendar.getInstance(zone);
             serviceDay.setTime(now);
             boolean allowOrdinarySuggestions = selected == null || PrEPVisitsUtil.usesCondomCompletion(selected);
@@ -689,6 +692,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DATE)
                                     .put("max_date", formattedDay);
                         }
+                    }
+                    Event exactDraft = MarpPepVisitInteractor.readEvent(selected);
+                    if (isExactSavedEvent(selected, exactDraft)) {
+                        PrEPCreatinineInitiation.prepare(copy, visitRepository(), selected, exactDraft,
+                                now.getTime());
                     }
                     launch = copy;
                 }
@@ -920,6 +928,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
             Set<String> cardFields = card.changedFields(savedCard);
+            if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+                PrEPCreatinineCapture.prepareSave(savedCard, new JSONObject(card.preparedForm),
+                        cardFields, clinicDay, visitRepository().getReadableDatabase());
+            }
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
                     && "no".equals(singleAnswer(savedCard, "tested_crcl"))) {
                 // A late form return can still contain the discarded device-day default.
@@ -935,6 +947,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 cardFields.removeAll(hiddenReferralAnswers);
             }
             if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)) {
+                if (!historyEdit) {
+                    PrEPCreatinineInitiation.apply(savedCard, new JSONObject(card.preparedForm), visitRepository(),
+                            previous, now.getTime(), cardFields);
+                }
                 validateOralInitiation(savedCard, previous, retained, now, zone);
                 PrEPInitiationActionHelper.validateAllergyAnswers(savedCard, singleAnswer(savedCard, "prep_status"),
                         singleAnswer(event, VISIT_TYPE_FIELD));
@@ -1027,6 +1043,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             PrEPVisitsUtil.markCondomCompletionRule(event);
         }
         if (action == PrEPVisitWrite.SUBMIT) {
+            if (!historyEdit) {
+                PrEPCreatinineInitiation.validateSubmit(event, visitRepository(), previous, now.getTime());
+            }
             validateOralInitiation(event, previous, retained, now, zone);
         }
         if (!historyEdit && action == PrEPVisitWrite.SUBMIT && savedSupply != null && !savedSupply.hasSavedDate()) {
@@ -1337,6 +1356,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             if (historyEdit) {
                 PrEPDispensing.prepareHistoryInitiation(prepInitiation, legacyDispensingHistory);
+                PrEPCreatinineInitiation.showHistory(prepInitiation, visitRepository().getReadableDatabase(),
+                        selectedInitiationEvent, context);
             }
             if (legacyInjectable) {
                 PrEPDispensing.restoreLegacyMedicine(prepInitiation);

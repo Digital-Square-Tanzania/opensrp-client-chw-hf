@@ -120,6 +120,9 @@ public class HfClientProcessor extends CoreClientProcessor {
                 return;
             }
         }
+        if (PrEPCreatinineRegistration.targetsPending(event)) {
+            throw new IllegalStateException("The selected creatinine result requires an exact processing receipt");
+        }
         if (PrEP_FOLLOWUP_VISIT.equals(eventType)) {
             projectPrEPVisit(KvpLibrary.getInstance().visitRepository().getWritableDatabase(),
                     eventClient, clientClassification);
@@ -216,8 +219,14 @@ public class HfClientProcessor extends CoreClientProcessor {
         try {
             if (primary) {
                 projectPrEPVisit(db, eventClient, classification);
-            } else if (!Boolean.TRUE.equals(processEvent(event, eventClient.getClient(), classification))) {
-                throw new IllegalStateException("Could not classify the tracked PrEP event");
+            } else {
+                if (!closure && PrEPCreatinineRegistration.apply(db, event)) {
+                    completeProcessing(event);
+                    return;
+                }
+                if (!Boolean.TRUE.equals(processEvent(event, eventClient.getClient(), classification))) {
+                    throw new IllegalStateException("Could not classify the tracked PrEP event");
+                }
             }
             if (!projection.applied || !PrEPProcessingReceipt.hasProjection(db, event, table)) {
                 throw new IllegalStateException("Could not apply the tracked PrEP event");

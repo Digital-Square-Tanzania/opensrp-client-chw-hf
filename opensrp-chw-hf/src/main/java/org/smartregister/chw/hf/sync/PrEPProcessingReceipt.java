@@ -48,6 +48,12 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     }
 
     @Override
+    public org.smartregister.clientandeventmodel.Event prepareCreatinineCompanion(SQLiteDatabase db, Visit visit,
+            org.smartregister.clientandeventmodel.Event companion) {
+        return PrEPCreatinineRegistration.prepareCompanion(db, visit, companion);
+    }
+
+    @Override
     public List<String> unfinished(SQLiteDatabase db) {
         List<String> ids = new ArrayList<>();
         if (hasTable(db)) {

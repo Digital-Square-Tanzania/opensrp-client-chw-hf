@@ -85,13 +85,6 @@ condition: "step1_tested_hcv == 'yes'"
 actions:
   - "calculation = helper.getDateToday()"
 ---
-name: step1_crcl_test_date
-description: crcl_test_date calculation
-priority: 1
-condition: "step1_tested_crcl == 'yes'"
-actions:
-  - "calculation = helper.getDateToday()"
----
 name: step1_prep_crcl_estimated
 description: render the current Cockcroft-Gault estimate in the translated caption
 priority: 1

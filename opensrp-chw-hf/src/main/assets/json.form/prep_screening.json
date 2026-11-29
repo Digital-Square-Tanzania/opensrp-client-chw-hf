@@ -57,6 +57,8 @@
     "prep_hypertension_evidence": "unverified",
     "prep_crcl_ordinary": false,
     "prep_crcl_numeric": false,
+    "prep_crcl_pending_mode": "",
+    "prep_crcl_known_collection": false,
     "prep_crcl_age": "",
     "prep_crcl_sex": ""
   },
@@ -1395,6 +1397,38 @@
         }
       },
       {
+        "key": "prep_crcl_use_profile",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "toaster_type": "info",
+        "text": "{{prep_crcl_use_profile}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_single_pending",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "toaster_type": "info",
+        "text": "{{prep_crcl_single_pending}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "tested_crcl",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1422,6 +1456,53 @@
           "value": "true",
           "err": "Please select an answer"
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_collection_documented",
+        "type": "native_radio",
+        "label": "{{prep_crcl_collection_documented}}",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_collection_documented",
+        "openmrs_entity_parent": "",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_crcl_collection_documented_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes",
+            "openmrs_entity_parent": ""
+          },
+          {
+            "key": "no",
+            "text": "{{prep_crcl_collection_documented_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no",
+            "openmrs_entity_parent": ""
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_collection_day",
+        "type": "date_picker",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_collection_day",
+        "hint": "{{prep_crcl_collection_day}}",
+        "expanded": false,
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1741,14 +1822,7 @@
         "hidden": "true",
         "openmrs_entity_id": "crcl_test_date",
         "openmrs_entity": "concept",
-        "openmrs_entity_parent": "",
-        "calculation": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_calculation.yml"
-            }
-          }
-        }
+        "openmrs_entity_parent": ""
       },
       {
         "key": "client_weight",

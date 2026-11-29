@@ -49,7 +49,7 @@ public class PrEPScreeningRenalLiveFormTest {
     private static final String LAB = "prep_crcl_lab_ml_min";
 
     @Test
-    public void onlyOrdinaryNotScreenedClearsThePendingTestDate() throws Exception {
+    public void ordinaryVisitNeverDefaultsCollectionDayAndStillClearsStaleLegacyDate() throws Exception {
         for (String language : Arrays.asList("en", "sw")) {
             JSONObject current = screening(language);
             current.getJSONObject("global").put("prep_crcl_ordinary", true);
@@ -58,21 +58,24 @@ public class PrEPScreeningRenalLiveFormTest {
                 KvpJsonWizardFormActivity activity = controller.get();
                 openAvailableResult(activity);
                 settle(activity);
-                String defaultDay = testDate(activity);
-                assertTrue(defaultDay.matches("[0-9]{2}-[0-9]{2}-[0-9]{4}"));
+                assertEquals("", testDate(activity));
+                JSONObject collection = getFieldJSONObject(activity.getmJSONObject().getJSONObject("step1")
+                        .getJSONArray("fields"), "prep_crcl_collection_day");
+                assertFalse(collection.has("calculation"));
+                assertEquals("", collection.optString("value"));
 
                 select(activity, "crcl_result_given", "no");
                 settle(activity);
-                assertEquals(defaultDay, testDate(activity));
+                assertEquals("", testDate(activity));
                 select(activity, "tested_crcl", "no");
                 settle(activity);
                 assertEquals(language + " explicit Not Screened", "", testDate(activity));
                 savedNotScreened = new JSONObject(activity.getmJSONObject().toString());
-                testDateField(savedNotScreened).put("value", defaultDay);
+                testDateField(savedNotScreened).put("value", "19-11-2026");
 
                 select(activity, "tested_crcl", "yes");
                 settle(activity);
-                assertEquals(defaultDay, testDate(activity));
+                assertEquals("", testDate(activity));
             }
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(savedNotScreened)) {
                 KvpJsonWizardFormActivity activity = controller.get();

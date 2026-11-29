@@ -253,10 +253,39 @@ condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'  &
 actions:
   - "isRelevant = true "
 ---
+name: step1_prep_crcl_use_profile
+description: direct Screening to active profile results when the pending choice is ambiguous
+priority: 1
+condition: "global_prep_crcl_pending_mode == 'multiple'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_single_pending
+description: show the matched single pending creatinine specimen
+priority: 1
+condition: "global_prep_crcl_pending_mode == 'single'"
+actions:
+  - "isRelevant = true"
+---
 name: step1_tested_crcl
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_crcl_tests"
+condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_crcl_tests && global_prep_crcl_pending_mode != 'multiple'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_collection_documented
+description: explicitly attest known collection day
+priority: 1
+condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && !global_prep_crcl_known_collection"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_collection_day
+description: allow explicit collection day for an ordinary creatinine specimen
+priority: 1
+condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && !global_prep_crcl_known_collection
+            && step1_prep_crcl_collection_documented == 'yes'"
 actions:
   - "isRelevant = true"
 ---
