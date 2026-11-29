@@ -1,0 +1,311 @@
+package org.smartregister.chw.hf.fragment;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
+import static org.smartregister.chw.pmtct.util.DBConstants.KEY.FORM_SUBMISSION_ID;
+
+import android.app.Application;
+import android.content.Intent;
+import android.database.MatrixCursor;
+import android.os.Bundle;
+import android.preference.PreferenceManager;
+import android.view.View;
+import android.widget.Button;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
+
+import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.test.core.app.ApplicationProvider;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
+import org.smartregister.Context;
+import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
+import org.smartregister.chw.kvp.R;
+import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
+import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.DBConstants;
+import org.smartregister.commonregistry.CommonPersonObject;
+import org.smartregister.commonregistry.CommonPersonObjectClient;
+import org.smartregister.commonregistry.CommonRepository;
+
+import java.text.SimpleDateFormat;
+import java.time.Duration;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 28)
+public class KvpHepatitisTestResultsFragmentTest {
+    private static final String CLIENT_ID = "synthetic-client";
+    private static final String TABLE = "synthetic-hepatitis-results";
+
+    @Test
+    public void reopensInSelectedAppLanguageOnEnglishDevice() {
+        assertReopensInSelectedAppLanguage("en");
+    }
+
+    @Test
+    public void reopensInSelectedAppLanguageOnKiswahiliDevice() {
+        assertReopensInSelectedAppLanguage("sw");
+    }
+
+    private void assertReopensInSelectedAppLanguage(String device) {
+        RuntimeEnvironment.setQualifiers(device);
+        selectLanguage("sw");
+        assertKnownLabels("Homa ya Ini B", "Hasi", "Homa ya Ini C", "Chanya");
+        selectLanguage("en");
+        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive");
+        selectLanguage(null);
+        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive");
+        selectLanguage("unsupported");
+        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive");
+    }
+
+    private void assertKnownLabels(String hbv, String negative, String hcv, String positive) {
+        try (Fixture fixture = new Fixture(false)) {
+            fixture.bind("hbv", "hep_b", "negative", 0);
+            String hbvRow = fixture.row.testType.getText() + " / " + fixture.row.testResult.getText();
+            fixture.bind("hcv", "hep_c", "PoSiTiVe", 0);
+            String hcvRow = fixture.row.testType.getText() + " / " + fixture.row.testResult.getText();
+            assertEquals(hbv + " / " + negative + ", " + hcv + " / " + positive,
+                    hbvRow + ", " + hcvRow);
+        }
+    }
+
+    @Test
+    public void reusesRowWithOriginalClientAndCorrectEditOrRecordAction() throws JSONException {
+        RuntimeEnvironment.setQualifiers("sw");
+        selectLanguage("sw");
+        try (Fixture fixture = new Fixture(false)) {
+            Map<String, String> edited = fixture.bind("edit-hbv", "hep_b", "negative", 0);
+            assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
+            assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+            assertEquals(new SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(new Date()),
+                    fixture.row.testDate.getText().toString());
+            assertSame(edited, fixture.click(true, "Hepatitis B").getColumnmaps());
+
+            Map<String, String> pending = fixture.bind("record-hcv", "hep_c", null, 0);
+            assertEquals("Homa ya Ini C", fixture.row.testType.getText().toString());
+            assertEquals("", fixture.row.testResult.getText().toString());
+            assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+            assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+            assertEquals(fixture.row.itemView.getContext().getString(R.string.record_results),
+                    fixture.row.recordTestResults.getText().toString());
+            assertSame(pending, fixture.click(false, "Hepatitis C").getColumnmaps());
+
+            fixture.bind("blank", "hep_b", "  ", 45);
+            assertEquals("", fixture.row.testResult.getText().toString());
+            assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+            assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+
+            fixture.bind("old", "legacy-type", "indeterminate", 45);
+            assertEquals("legacy-type", fixture.row.testType.getText().toString());
+            assertEquals("indeterminate", fixture.row.testResult.getText().toString());
+            assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
+            assertEquals(View.GONE, fixture.row.dueWrapper.getVisibility());
+        }
+    }
+
+    @Test
+    public void failedDateBindingDoesNotRetainPreviousRowOrClickTarget() {
+        try (Fixture fixture = new Fixture(false)) {
+            fixture.bind("valid-hbv", "hep_b", "negative", 0);
+            fixture.bind("bad-date", "hep_c", "positive", "invalid-date");
+            assertNull(fixture.row.recordTestResults.getTag());
+            assertEquals("", fixture.row.testType.getText().toString());
+            assertEquals("", fixture.row.testDate.getText().toString());
+            assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+            assertEquals(View.GONE, fixture.row.dueWrapper.getVisibility());
+        }
+    }
+
+    @Test
+    public void prepAdapterStillUsesItsOwnResultBinder() {
+        RuntimeEnvironment.setQualifiers("en");
+        selectLanguage("sw");
+        try (Fixture fixture = new Fixture(true)) {
+            fixture.bind("prep-hbv", "hep_b", "negative", 0);
+            assertEquals("Hepatitis B", fixture.row.testType.getText().toString());
+            assertEquals("Negative", fixture.row.testResult.getText().toString());
+        }
+    }
+
+    private void selectLanguage(String language) {
+        PreferenceManager.getDefaultSharedPreferences(ApplicationProvider.getApplicationContext())
+                .edit().putString("locale", language).commit();
+    }
+
+    private static final class Fixture implements AutoCloseable {
+        private final ActivityController<FragmentActivity> controller;
+        private final KvpHepatitisTestResultsFragment fragment;
+        private final CommonRepository repository = mock(CommonRepository.class);
+        private final MatrixCursor cursor = new MatrixCursor(new String[0]);
+        private final TestResultsViewProvider.RegisterViewHolder row;
+
+        Fixture(boolean prep) {
+            Context context = mock(Context.class);
+            when(context.IsUserLoggedOut()).thenReturn(false);
+            when(context.commonrepository(TABLE)).thenReturn(repository);
+
+            controller = Robolectric.buildActivity(FragmentActivity.class).create();
+            FragmentActivity activity = controller.get();
+            fragment = prep ? new PrepFragment(context) : new LegacyFragment(context);
+            Bundle arguments = new Bundle();
+            arguments.putString(KvpHepatitisTestResultsFragment.BASE_ENTITY_ID, CLIENT_ID);
+            fragment.setArguments(arguments);
+            activity.getSupportFragmentManager().beginTransaction().add(fragment, null).commitNow();
+            fragment.tablename = TABLE;
+            fragment.clientsView = new RecyclerView(activity);
+            fragment.initializeAdapter(Collections.emptySet());
+            assertSame(fragment.clientAdapter, fragment.clientsView.getAdapter());
+
+            // Isolate the row binder from the rest of the register and its custom font resources.
+            RelativeLayout item = new RelativeLayout(activity);
+            addView(item, new TextView(activity), R.id.test_type);
+            addView(item, new TextView(activity), R.id.test_date);
+            addView(item, new TextView(activity), R.id.test_date_title);
+            RelativeLayout results = new RelativeLayout(activity);
+            addView(item, results, R.id.rlTestResultsWrapper);
+            addView(results, new TextView(activity), R.id.result);
+            RelativeLayout due = new RelativeLayout(activity);
+            addView(item, due, R.id.due_button_wrapper);
+            Button button = new Button(activity);
+            button.setText(R.string.record_results);
+            addView(due, button, R.id.record_test_results_button);
+            row = new TestResultsViewProvider(activity, null, null, Collections.emptySet())
+                    .new RegisterViewHolder(item);
+        }
+
+        Map<String, String> bind(String id, String type, String result, int daysAgo) {
+            Date date = new Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(daysAgo));
+            return bind(id, type, result, new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US).format(date));
+        }
+
+        Map<String, String> bind(String id, String type, String result, String date) {
+            Map<String, String> columns = new HashMap<>();
+            columns.put(DBConstants.KEY.BASE_ENTITY_ID, CLIENT_ID);
+            columns.put(DBConstants.KEY.ENTITY_ID, id);
+            columns.put(FORM_SUBMISSION_ID, "submission-" + id);
+            columns.put(DBConstants.KEY.HEPATITIS_TEST_TYPE, type);
+            columns.put(DBConstants.KEY.HEP_TEST_RESULTS, result);
+            columns.put(DBConstants.KEY.TEST_DATE, date);
+            Map<String, String> original = new HashMap<>(columns);
+            CommonPersonObject source = new CommonPersonObject(id, null, Collections.emptyMap(), TABLE);
+            source.setColumnmaps(columns);
+            when(repository.readAllcommonforCursorAdapter(cursor)).thenReturn(source);
+
+            fragment.clientAdapter.onBindViewHolder(row, cursor);
+            assertEquals(original, columns);
+            return columns;
+        }
+
+        CommonPersonObjectClient click(boolean edit, String formTitle) throws JSONException {
+            LegacyFragment legacy = (LegacyFragment) fragment;
+            Object clientTag = row.recordTestResults.getTag();
+            assertSame(KvpHepatitisTestResultsFragment.CLICK_VIEW_NORMAL,
+                    row.recordTestResults.getTag(R.id.VIEW_ID));
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(6));
+            assertTrue(row.recordTestResults.performClick());
+            assertSame(clientTag, legacy.clicked);
+            assertEquals(edit, legacy.edit);
+            Map<String, String> clicked = legacy.clicked.getColumnmaps();
+            Intent intent = shadowOf(controller.get()).getNextStartedActivity();
+            assertEquals(KvpTestResultsViewActivity.class.getName(), intent.getComponent().getClassName());
+            assertEquals(CLIENT_ID, intent.getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID));
+            assertEquals(clicked.get(DBConstants.KEY.ENTITY_ID),
+                    intent.getStringExtra(Constants.ACTIVITY_PAYLOAD.PARENT_FORM_ENTITY_ID));
+            JSONObject form = new JSONObject(intent.getStringExtra(Constants.ACTIVITY_PAYLOAD.KVP_FORM_NAME));
+            assertEquals("KVP Hepatitis Results", form.getString("encounter_type"));
+            assertEquals(formTitle, form.getJSONObject("step1").getString("title"));
+            if (edit) {
+                assertEquals(clicked.get(FORM_SUBMISSION_ID), form.getString(FORM_SUBMISSION_ID));
+            } else {
+                assertFalse(form.has(FORM_SUBMISSION_ID));
+            }
+            return legacy.clicked;
+        }
+
+        @Override
+        public void close() {
+            cursor.close();
+            controller.destroy();
+        }
+
+        private static void addView(RelativeLayout parent, View child, int id) {
+            child.setId(id);
+            parent.addView(child);
+        }
+    }
+
+    public static final class LegacyFragment extends KvpHepatitisTestResultsFragment {
+        private final Context context;
+        private CommonPersonObjectClient clicked;
+        private boolean edit;
+
+        LegacyFragment(Context context) {
+            this.context = context;
+        }
+
+        @Override
+        protected Context context() {
+            return context;
+        }
+
+        @Override
+        protected void initializePresenter() {
+            // The adapter gets its rows from the synthetic repository.
+        }
+
+        @Override
+        public void openResultsForm(CommonPersonObjectClient client) {
+            clicked = client;
+            edit = false;
+            super.openResultsForm(client);
+        }
+
+        @Override
+        protected void openEditResultsForm(CommonPersonObjectClient client) {
+            clicked = client;
+            edit = true;
+            super.openEditResultsForm(client);
+        }
+    }
+
+    public static final class PrepFragment extends PrepHepatitisTestResultsFragment {
+        private final Context context;
+
+        PrepFragment(Context context) {
+            this.context = context;
+        }
+
+        @Override
+        protected Context context() {
+            return context;
+        }
+
+        @Override
+        protected void initializePresenter() {
+            // The adapter gets its rows from the synthetic repository.
+        }
+    }
+}
