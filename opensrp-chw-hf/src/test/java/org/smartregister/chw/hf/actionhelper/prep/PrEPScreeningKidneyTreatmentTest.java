@@ -319,6 +319,71 @@ public class PrEPScreeningKidneyTreatmentTest {
         assertEquals("off", historical.getJSONObject("global").getString(EVIDENCE));
     }
 
+    @Test
+    public void exactSaveWritesDedicatedAnswerAndNextVisitRecognizesItsProvenContext() throws Exception {
+        for (String language : Arrays.asList("en", "sw")) {
+            visit("prior", CLIENT, 100, 1, true, observation(LEGACY, "treated"));
+            JSONObject prepared = form(language);
+            prepare(prepared, null, null, null);
+            JSONObject returned = new JSONObject(prepared.toString());
+            Event saved = new Event();
+            JsonFormUtils.addObservation(saved, field(returned, "hypertension_screening").put("value", "screened"));
+            JsonFormUtils.addObservation(saved, field(returned, LEGACY).put("value", "treated"));
+            java.util.Set<String> changed = new java.util.HashSet<>();
+            org.junit.Assert.assertThrows(IllegalArgumentException.class, () ->
+                    PrEPScreeningKidneyTreatment.prepareSave(saved, prepared, returned, changed, visits, CLIENT, null, NOW));
+            field(returned, KNOWN).put("value", "started");
+            org.junit.Assert.assertThrows(IllegalArgumentException.class, () ->
+                    PrEPScreeningKidneyTreatment.prepareSave(saved, prepared, returned, changed, visits, CLIENT, null, NOW));
+            field(returned, KNOWN).put("value", "discontinued");
+            PrEPScreeningKidneyTreatment.prepareSave(saved, prepared, returned, changed, visits, CLIENT, null, NOW);
+            assertTrue(changed.contains(FIELD));
+            assertEquals("discontinued", NCUtil.eventsObsToDetails(saved.getObs(), "current", CLIENT).get(FIELD).get(0).getDetails());
+            assertEquals("treated", NCUtil.eventsObsToDetails(saved.getObs(), "current", CLIENT).get(LEGACY).get(0).getDetails());
+
+            visit("current", CLIENT, 200, 1, false,
+                    observation(LEGACY, "treated"), observation(FIELD, "discontinued"));
+            Visit row = visits.getPrEPVisit(CLIENT, "current", "current-submission");
+            JSONObject snapshot = new JSONObject(row.getJson()).put("details", new JSONObject(saved.getDetails()));
+            row.setJson(snapshot.toString());
+            row.setPreProcessedJson(snapshot.toString());
+            storage.execSQL("UPDATE visits SET visit_json = ?, pre_processed = ? WHERE visit_id = 'current'",
+                    new Object[]{row.getJson(), row.getPreProcessedJson()});
+            JSONObject next = form(language);
+            prepare(next, null, null, null);
+            assertEquals(CAN_START, choices(next, KNOWN));
+            assertEquals("", field(next, KNOWN).optString("value"));
+            assertEquals("treated", DatabaseUtils.stringForQuery(storage,
+                    "SELECT details FROM visit_details WHERE visit_id = 'prior'", null));
+            clearStore();
+        }
+    }
+
+    @Test
+    public void newlyDetectedChoiceRequiresCanonicalBelowSixtyAndRejectsAnInactiveValue() throws Exception {
+        JSONObject prepared = form("sw");
+        prepare(prepared, null, null, null);
+        JSONObject returned = new JSONObject(prepared.toString());
+        Event card = new Event();
+        JsonFormUtils.addObservation(card, field(returned, "hypertension_screening").put("value", "screened"));
+        JsonFormUtils.addObservation(card, field(returned, LEGACY).put("value", "no_disease"));
+        JsonFormUtils.addObservation(card, field(returned, "nephrotoxic_drugs").put("value", "no"));
+        JsonFormUtils.addObservation(card, field(returned, "tested_crcl").put("value", "yes"));
+        JsonFormUtils.addObservation(card, field(returned, "crcl_result_given").put("value", "yes"));
+        field(returned, NEW).put("value", "started");
+        java.util.Set<String> changed = new java.util.HashSet<>();
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () ->
+                PrEPScreeningKidneyTreatment.prepareSave(card, prepared, returned, changed, visits, CLIENT, null, NOW));
+        card.addObs(new org.smartregister.clientandeventmodel.Obs().withFieldCode("prep_crcl_exact_outcome")
+                .withFormSubmissionField("prep_crcl_exact_outcome").withFieldType("formsubmissionField")
+                .withValue("below_60").withHumanReadableValues(java.util.Collections.emptyList()));
+        PrEPScreeningKidneyTreatment.prepareSave(card, prepared, returned, changed, visits, CLIENT, null, NOW);
+        assertEquals("started", NCUtil.eventsObsToDetails(card.getObs(), "current", CLIENT).get(FIELD).get(0).getDetails());
+        JSONObject canonical = new JSONObject(new com.google.gson.Gson().toJson(card));
+        assertEquals(ConditionContext.NEWLY_DETECTED,
+                PrEPScreeningKidneyTreatment.verifiedContext(canonical, "no_disease", "started"));
+    }
+
     private void prepare(JSONObject form, String selected, List<VisitDetail> details, ConditionContext savedContext)
             throws Exception {
         long writes = DatabaseUtils.longForQuery(storage, "SELECT total_changes()", null);

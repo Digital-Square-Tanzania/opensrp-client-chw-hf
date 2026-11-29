@@ -27,6 +27,7 @@ import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -360,11 +361,15 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         }
 
         private void addLiteralRow(Context context, LinearLayout layout, int title, String value) {
+            addLiteralRow(context, layout, context.getString(title), value);
+        }
+
+        private void addLiteralRow(Context context, LinearLayout layout, String title, String value) {
             TextView row = new TextView(context);
             int padding = (int) (10 * context.getResources().getDisplayMetrics().density + 0.5f);
             row.setPadding(padding, 0, 0, 0);
             SpannableStringBuilder text = new SpannableStringBuilder();
-            text.append(context.getString(title), new StyleSpan(android.graphics.Typeface.BOLD),
+            text.append(title, new StyleSpan(android.graphics.Typeface.BOLD),
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n").append(value).append("\n");
             row.setText(text);
             layout.addView(row, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -407,24 +412,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     renderPreferredType(visits.get(x), context, visitDetailsLayout);
                     renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
-                    Visit displayed = visits.get(x);
-                    if (isClientPrEPVisit(displayed) && displayed.getJson() != null
-                            && displayed.getJson().contains(PrEPSuppliedAppointment.ELAPSED_ADMISSION)) {
-                        org.smartregister.chw.kvp.domain.Visit exact = org.smartregister.chw.kvp.KvpLibrary.getInstance()
-                                .visitRepository().getPrEPVisit(memberId, displayed.getVisitId(), displayed.getFormSubmissionId());
-                        if (exact != null) {
-                            exact.setVisitDetails(org.smartregister.chw.kvp.util.VisitUtils.getVisitGroups(
-                                    org.smartregister.chw.kvp.KvpLibrary.getInstance().visitDetailsRepository()
-                                            .getPrEPVisitDetails(exact.getVisitId())));
-                        }
-                        PrEPSuppliedAppointment elapsed = PrEPSuppliedAppointment.readElapsedHistory(exact);
-                        if (elapsed != null) {
-                            addLiteralRow(context, visitDetailsLayout, R.string.prep_original_appointment_window,
-                                    context.getString(R.string.prep_original_appointment_window_dates,
-                                            PrEPSuppliedAppointment.format(elapsed.getOriginalWindowStart()),
-                                            PrEPSuppliedAppointment.format(elapsed.getOriginalWindowEnd())));
-                        }
-                    }
+                    renderExactPrEPDetails(visits.get(x), context, visitDetailsLayout);
 
                     for (LinkedHashMap.Entry<String, String> entry : vals.entrySet()) {
                         TextView visitDetailTv = new TextView(context);
@@ -450,6 +438,42 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     linearLayoutHealthFacilityVisitDetails.addView(view, 0);
 
                     x++;
+                }
+            }
+        }
+
+        private void renderExactPrEPDetails(Visit displayed, Context context, LinearLayout layout) {
+            if (!isClientPrEPVisit(displayed) || displayed.getJson() == null
+                    || !displayed.getJson().contains(PrEPSuppliedAppointment.ELAPSED_ADMISSION)
+                            && !displayed.getJson().contains(PrEPScreeningKidneyTreatment.FIELD)) {
+                return;
+            }
+            org.smartregister.chw.kvp.KvpLibrary library = org.smartregister.chw.kvp.KvpLibrary.getInstance();
+            org.smartregister.chw.kvp.domain.Visit exact = library.visitRepository().getPrEPVisit(
+                    memberId, displayed.getVisitId(), displayed.getFormSubmissionId());
+            if (exact == null) {
+                return;
+            }
+            exact.setVisitDetails(org.smartregister.chw.kvp.util.VisitUtils.getVisitGroups(
+                    library.visitDetailsRepository().getPrEPVisitDetails(exact.getVisitId())));
+            PrEPSuppliedAppointment elapsed = PrEPSuppliedAppointment.readElapsedHistory(exact);
+            if (elapsed != null) {
+                addLiteralRow(context, layout, R.string.prep_original_appointment_window,
+                        context.getString(R.string.prep_original_appointment_window_dates,
+                                PrEPSuppliedAppointment.format(elapsed.getOriginalWindowStart()),
+                                PrEPSuppliedAppointment.format(elapsed.getOriginalWindowEnd())));
+            }
+            String kidney = PrEPScreeningKidneyTreatment.readRecordedChoice(exact);
+            if (kidney != null) {
+                try {
+                    JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
+                            .put("title", "{{prep_kidney_disease_treatment}}")
+                            .put("answer", "{{prep_diabetes_" + kidney + "}}");
+                    JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
+                            .getTranslatedString(labels.toString(), context));
+                    addLiteralRow(context, layout, localized.getString("title"), localized.getString("answer"));
+                } catch (JSONException e) {
+                    Timber.w(e);
                 }
             }
         }

@@ -222,10 +222,14 @@ public final class PrEPScreeningTreatmentHistory {
             String pending = text(row, "pending");
             long processed = integer(row, "processed");
             boolean ordinarySubmission = ordinarySnapshot(event);
+            ConditionContext kidneyContext = field.condition == Condition.KIDNEY_DISEASE
+                    ? PrEPScreeningKidneyTreatment.verifiedContext(event, oldAnswer, answer) : null;
             if (processed == 0) {
                 JSONObject waiting = exactEvent(pending, client, submission);
                 if (!Objects.equals(answer, answer(waiting, field.field, field.concept))
-                        || !Objects.equals(oldAnswer, answer(waiting, legacy, legacy))) {
+                        || !Objects.equals(oldAnswer, answer(waiting, legacy, legacy))
+                        || field.condition == Condition.KIDNEY_DISEASE && kidneyContext
+                                != PrEPScreeningKidneyTreatment.verifiedContext(waiting, oldAnswer, answer)) {
                     return withoutChoices(EvidenceState.UNVERIFIED);
                 }
                 ordinarySubmission &= ordinarySnapshot(waiting);
@@ -242,7 +246,8 @@ public final class PrEPScreeningTreatmentHistory {
                 return null;
             }
             if (!submittedInTime || StringUtils.isBlank(text(row, "visit")) || integer(row, "unique_ids") != 1
-                    || (hasTreatment && hasLegacy)) {
+                    || hasTreatment && hasLegacy && (kidneyContext == null
+                            || !matchesDetail(row, "legacy", legacy, legacy, oldAnswer))) {
                 return withoutChoices(EvidenceState.UNVERIFIED);
             }
             if (hasTreatment && matchesDetail(row, "treatment", field.field, field.concept, answer)) {

@@ -40,6 +40,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHtsPrefill;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiEducationPrefill;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiPrefill;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
 import org.smartregister.chw.hf.sync.PrEPCreatinineInitiation;
@@ -636,6 +637,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (global.optBoolean("prep_crcl_numeric") && global.optString("prep_crcl_pending_mode").isEmpty()) {
                 PrEPCreatinineFollowUp.prepare(launch, repository, clientId, visitId, now.getTime(), context);
             }
+            Map<String, List<VisitDetail>> screeningDetails = selected == null ? Collections.emptyMap() : loadDetails(selected);
+            PrEPScreeningKidneyTreatment.prepare(launch, true, repository, clientId,
+                    selected == null ? null : selected.getVisitId(), selected == null ? null : selected.getFormSubmissionId(),
+                    now.getTime(), screeningDetails.get(PrEPScreeningKidneyTreatment.FIELD),
+                    PrEPScreeningKidneyTreatment.savedContext(selected, saved, screeningDetails));
             Calendar serviceDay = Calendar.getInstance(zone);
             serviceDay.setTime(now);
             boolean allowOrdinarySuggestions = selected == null || PrEPVisitsUtil.usesCondomCompletion(selected);
@@ -958,6 +964,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         visitRepository().getReadableDatabase(), clinicDay);
                 PrEPCreatinineCapture.prepareSave(savedCard, new JSONObject(card.preparedForm),
                         cardFields, clinicDay, visitRepository().getReadableDatabase());
+                PrEPScreeningKidneyTreatment.prepareSave(savedCard, new JSONObject(card.preparedForm), new JSONObject(card.savedForm),
+                        cardFields, visitRepository(), memberObject.getBaseEntityId(), previous, now.getTime());
             }
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
                     && "no".equals(singleAnswer(savedCard, "tested_crcl"))) {
@@ -1081,6 +1089,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 event = savedCard;
             } else {
                 applyCard(event, savedCard, cardFields);
+                if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
+                        && cardFields.contains(PrEPScreeningKidneyTreatment.FIELD)) {
+                    PrEPScreeningKidneyTreatment.applyProof(event, savedCard);
+                }
             }
         }
         if (event == null || (!historyEdit && action == PrEPVisitWrite.SUBMIT && !hasVisitType(event))) {
