@@ -16,6 +16,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
+import android.preference.PreferenceManager;
 import android.text.Spanned;
 import android.text.style.BulletSpan;
 import android.view.LayoutInflater;
@@ -43,6 +44,7 @@ import org.smartregister.chw.anc.repository.VisitDetailsRepository;
 import org.smartregister.chw.anc.repository.VisitRepository;
 import org.smartregister.chw.anc.util.NCUtils;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
@@ -50,17 +52,21 @@ import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.repository.AllSharedPreferences;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28, qualifiers = "en")
 public class PrEPPreferenceHistoryTest {
     private static final String CLIENT = "synthetic-client";
+    private static final String APPOINTMENT = "next_visit_date";
     private static final String PREFERENCE = "prep_preferred_type";
     private static final String SPECIFICATION = "prep_preferred_type_other_specification";
     private static final String SPECIFIED = "MiXeD  name,  [Plan B]; Other (A/B).";
@@ -81,6 +87,8 @@ public class PrEPPreferenceHistoryTest {
 
         KvpLibrary kvp = mock(KvpLibrary.class);
         when(kvp.visitRepository()).thenReturn(drafts);
+        when(kvp.getSourceDateFormat()).thenReturn("dd-MM-yyyy");
+        when(kvp.getSaveDateFormat()).thenReturn("yyyy-MM-dd");
         setLibrary(KvpLibrary.class, kvp);
     }
 
@@ -101,6 +109,99 @@ public class PrEPPreferenceHistoryTest {
     public void rendersExactKiswahiliHistoryAndRoutesEdit() throws Exception {
         verifyHistory("sw", "Mteja amechagua aina gani ya PrEP?", "PrEP ya Vidonge", "LEN (sindano)",
                 "Nyingine", "Taja aina ya PrEP aliyochagua mteja");
+    }
+
+    @Test
+    public void rendersAppointmentInEnglishOnEnglishAndroid() throws Exception {
+        verifyAppointments("en", "en", "Next Appointment Date:", "Visit Type");
+    }
+
+    @Test
+    public void rendersAppointmentInKiswahiliOnEnglishAndroid() throws Exception {
+        verifyAppointments("en", "sw", "Tarehe ya hudhurio lijalo:", "Aina ya Hudhurio");
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void rendersAppointmentInEnglishOnKiswahiliAndroid() throws Exception {
+        verifyAppointments("sw", "en", "Next Appointment Date:", "Visit Type");
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void rendersAppointmentInKiswahiliOnKiswahiliAndroid() throws Exception {
+        verifyAppointments("sw", "sw", "Tarehe ya hudhurio lijalo:", "Aina ya Hudhurio");
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void rendersDefaultEnglishAppointmentWithoutAppPreference() throws Exception {
+        verifyAppointments("sw", null, "Next Appointment Date:", "Visit Type");
+    }
+
+    private void verifyAppointments(String device, String language, String caption, String visitTypeCaption)
+            throws Exception {
+        Context application = RuntimeEnvironment.getApplication();
+        assertEquals(device, application.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        if (language != null) {
+            // Store only the app preference so History must apply it at its own Context boundary.
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(application))
+                    .saveLanguagePreference(language);
+        }
+
+        Visit historical = seedAppointmentVisit("historical", "2026-10-01T10:00:00Z",
+                obs(APPOINTMENT, "31-10-2026"));
+        Visit oral = seedAppointmentVisit("oral", "2026-11-29T08:00:00Z", obs(APPOINTMENT, "01-01-2027"),
+                obs(PrEPDispensing.DRUG, "tdf_ftc"), obs(PrEPDispensing.DATE, "29-11-2026"),
+                obs(PrEPDispensing.DAYS, "30"), obs(PrEPDispensing.PILLS, "30"));
+        Visit len = seedAppointmentVisit("len", "2026-11-29T09:00:00Z", obs(APPOINTMENT, "25-12-2026"),
+                obs(PrEPDispensing.DRUG, "len"), obs(PrEPDispensing.DATE, "28-11-2026"),
+                obs(PrEPDispensing.DAYS, "30"));
+        seedAppointmentVisit("blank-date", "2026-11-27T10:00:00Z",
+                obs(APPOINTMENT, " "), obs("visit_type", "synthetic-visit-type"));
+        seedAppointmentVisit("absent-date", "2026-11-28T10:00:00Z",
+                obs("visit_type", "synthetic-visit-type"));
+        List<String> originalEvents = List.of(historical.getJson(), oral.getJson(), len.getJson());
+
+        View rendered = openHistory();
+
+        assertAppointment(rendered, historical, originalEvents.get(0), caption, "2026-10-31");
+        Visit selectedOral = assertAppointment(rendered, oral, originalEvents.get(1), caption, "2027-01-01");
+        assertSavedDetail(selectedOral, PrEPDispensing.DRUG, "tdf_ftc");
+        assertSavedDetail(selectedOral, PrEPDispensing.DATE, "2026-11-29");
+        assertSavedDetail(selectedOral, PrEPDispensing.DAYS, "30");
+        assertSavedDetail(selectedOral, PrEPDispensing.PILLS, "30");
+        Visit selectedLen = assertAppointment(rendered, len, originalEvents.get(2), caption, "2026-12-25");
+        assertSavedDetail(selectedLen, PrEPDispensing.DRUG, "len");
+        assertSavedDetail(selectedLen, PrEPDispensing.DATE, "2026-11-28");
+        assertSavedDetail(selectedLen, PrEPDispensing.DAYS, "30");
+        List<String> control = List.of(visitTypeCaption + "\nsynthetic-visit-type\n");
+        assertEquals(control, rowText(rendered, "blank-date"));
+        assertEquals(control, rowText(rendered, "absent-date"));
+    }
+
+    private Visit assertAppointment(View rendered, Visit original, String eventJson, String caption, String date) {
+        String id = original.getVisitId();
+        Visit selected = history.loaded.stream().filter(visit -> id.equals(visit.getVisitId()))
+                .findFirst().orElseThrow();
+        assertEquals(CLIENT, selected.getBaseEntityId());
+        assertEquals("event-" + id, selected.getEventId());
+        assertEquals("submission-" + id, selected.getFormSubmissionId());
+        assertEquals(eventJson, original.getJson());
+        assertEquals(eventJson, selected.getJson());
+        assertSavedDetail(selected, APPOINTMENT, date);
+        assertEquals(List.of(caption + "\n" + date + "\n"), rowText(rendered, id).stream()
+                .filter(text -> text.startsWith("Next Appointment Date:") || text.startsWith("Tarehe ya hudhurio lijalo:"))
+                .collect(Collectors.toList()));
+        return selected;
+    }
+
+    private void assertSavedDetail(Visit selected, String key, String expected) {
+        List<VisitDetail> savedDetails = selected.getVisitDetails().get(key);
+        assertEquals(1, savedDetails.size());
+        assertEquals(selected.getVisitId(), savedDetails.get(0).getVisitId());
+        assertEquals(key, savedDetails.get(0).getVisitKey());
+        assertEquals(expected, savedDetails.get(0).getDetails());
     }
 
     private void verifyHistory(String language, String question, String oral, String len, String other,
@@ -205,10 +306,15 @@ public class PrEPPreferenceHistoryTest {
     }
 
     private View openHistory(String language) throws InterruptedException {
-        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(saved);
         LangUtils.saveLanguage(RuntimeEnvironment.getApplication(), language);
-        history = Robolectric.buildActivity(HistoryActivity.class).get();
+        View view = openHistory();
         assertEquals(language, history.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        return view;
+    }
+
+    private View openHistory() throws InterruptedException {
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(saved);
+        history = Robolectric.buildActivity(HistoryActivity.class).get();
         MemberObject member = new MemberObject();
         member.setBaseEntityId(CLIENT);
         PrEPMedicalHistoryActivity.startMe(history, member);
@@ -288,11 +394,24 @@ public class PrEPPreferenceHistoryTest {
 
     private Visit makeVisit(String id, String encounter, String parent, List<VisitDetail> stored,
                             Obs... observations) throws Exception {
+        Date date = new Date(FIXTURE_START + saved.size() * 1000L);
+        return makeVisit(id, encounter, parent, stored, date, observations);
+    }
+
+    private Visit seedAppointmentVisit(String id, String timestamp, Obs... observations) throws Exception {
+        Visit visit = makeVisit(id, PrEP_FOLLOWUP_VISIT, null, new ArrayList<>(),
+                Date.from(Instant.parse(timestamp)), observations);
+        saved.add(visit);
+        return visit;
+    }
+
+    private Visit makeVisit(String id, String encounter, String parent, List<VisitDetail> stored,
+                            Date date, Obs... observations) throws Exception {
         Event event = new Event();
         event.setBaseEntityId(CLIENT);
+        event.setEventId("event-" + id);
         event.setFormSubmissionId("submission-" + id);
         event.setEventType(encounter);
-        Date date = new Date(FIXTURE_START + saved.size() * 1000L);
         event.setEventDate(date);
         for (Obs observation : observations) {
             event.addObs(observation);
