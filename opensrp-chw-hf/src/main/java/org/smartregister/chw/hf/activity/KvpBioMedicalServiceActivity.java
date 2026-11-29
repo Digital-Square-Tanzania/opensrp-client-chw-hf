@@ -110,10 +110,7 @@ public class KvpBioMedicalServiceActivity extends BaseKvpVisitActivity {
     public void initializeActions(LinkedHashMap<String, BaseKvpVisitAction> map) {
         actionList.clear();
 
-        //Necessary evil to rearrange the actions according to a specific arrangement
-        //assuming the list will have client_status, then hts, then the third action is prep_pep
-
-        //TODO: fix this if the case of client_status action would be moved from biomedical
+        // Keep the prerequisite rows first when actions are restored or rebuilt.
         if (map.containsKey(getString(R.string.kvp_client_status))) {
             BaseKvpVisitAction clientStatusAction = map.get(getString(R.string.kvp_client_status));
             actionList.put(getString(R.string.kvp_client_status), clientStatusAction);
@@ -124,9 +121,12 @@ public class KvpBioMedicalServiceActivity extends BaseKvpVisitActivity {
             actionList.put(getString(R.string.kvp_hts), htsAction);
         }
 
-        if (map.containsKey(getString(R.string.kvp_pep_assesment))) {
-            BaseKvpVisitAction PrEPPepAction = map.get(getString(R.string.kvp_pep_assesment));
-            actionList.put(getString(R.string.kvp_pep_assesment), PrEPPepAction);
+        String pepTitle = getString(R.string.kvp_pep_assesment);
+        String hepatitisTitle = getString(R.string.kvp_heptitis_test);
+        BaseKvpVisitAction pepAction = map.get(pepTitle);
+        boolean placePepAfterHepatitis = pepAction != null && map.containsKey(hepatitisTitle);
+        if (pepAction != null && !placePepAfterHepatitis) {
+            actionList.put(pepTitle, pepAction);
         }
 
         if (map.containsKey(getString(R.string.kvp_condom_provision))) {
@@ -140,13 +140,19 @@ public class KvpBioMedicalServiceActivity extends BaseKvpVisitActivity {
         }
 
         for (Map.Entry<String, BaseKvpVisitAction> entry : map.entrySet()) {
+            String title = entry.getKey();
+            if (placePepAfterHepatitis && pepTitle.equals(title)) {
+                continue;
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                actionList.putIfAbsent(entry.getKey(), entry.getValue());
+                actionList.putIfAbsent(title, entry.getValue());
             } else {
-                actionList.put(entry.getKey(), entry.getValue());
+                actionList.put(title, entry.getValue());
+            }
+            if (placePepAfterHepatitis && hepatitisTitle.equals(title)) {
+                actionList.put(pepTitle, pepAction);
             }
         }
-        //====================End of Necessary evil ====================================
 
         if (mAdapter != null) {
             mAdapter.notifyDataSetChanged();
