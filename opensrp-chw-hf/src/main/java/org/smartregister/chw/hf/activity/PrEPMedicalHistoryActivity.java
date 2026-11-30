@@ -30,6 +30,9 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
+import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.util.Constants;
 
@@ -413,6 +416,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     renderPreferredType(visits.get(x), context, visitDetailsLayout);
                     renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
                     renderExactPrEPDetails(visits.get(x), context, visitDetailsLayout);
+                    renderRecordedCreatinine(visits.get(x), context, visitDetailsLayout);
 
                     for (LinkedHashMap.Entry<String, String> entry : vals.entrySet()) {
                         TextView visitDetailTv = new TextView(context);
@@ -439,6 +443,33 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     x++;
                 }
+            }
+        }
+
+        private void renderRecordedCreatinine(Visit selected, Context context, LinearLayout layout) {
+            if (!isClientPrEPVisit(selected) || selected.getDate() == null || selected.getJson() == null
+                    || !selected.getJson().contains(PrEPCreatinineCapture.CLEARANCE)) {
+                return;
+            }
+            PrEPCreatinineRestrictionEvidence.Measurement result = PrEPCreatinineRestrictionEvidence.selectedHistory(
+                    KvpLibrary.getInstance().visitRepository(), memberId, selected.getVisitId(),
+                    selected.getFormSubmissionId(), selected.getDate().getTime());
+            if (result == null) {
+                return;
+            }
+            try {
+                JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
+                        .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}");
+                JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
+                        .getTranslatedString(labels.toString(), context));
+                addLiteralRow(context, layout, localized.getString("result"),
+                        context.getString(R.string.prep_creatinine_clearance_label, result.clearanceMlMin));
+                if (result.collectionDay != null) {
+                    addLiteralRow(context, layout, localized.getString("date"),
+                            org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.collectionDay));
+                }
+            } catch (JSONException e) {
+                Timber.w(e);
             }
         }
 

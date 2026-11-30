@@ -178,10 +178,16 @@ public class PrEPCreatinineRestrictionEvidenceTest {
         assertEquals(ABSENT, evidence.diabetesWithoutQualifyingClearance);
         assertEquals(result.selection.revision, evidence.qualifyingDiabetesEvidence.specimenRevision);
         assertEquals(visit, evidence.qualifyingDiabetesEvidence.resultVisitId);
+        PrEPCreatinineRestrictionEvidence.Measurement history = PrEPCreatinineRestrictionEvidence.selectedHistory(
+                repository, CLIENT, visit, submission, screening.getEventDate().getTime());
+        assertEquals(result.selection.revision, history.specimenRevision);
+        assertEquals(collected, history.collectionDay);
         db.execSQL("DELETE FROM event WHERE formSubmissionId = ?", new Object[]{companion.getFormSubmissionId()});
         companion.addDetails(TARGET, "unrelated-pending-revision");
         queue(companion);
         assertEquals(UNKNOWN, evaluate(draft).diabetesWithoutQualifyingClearance);
+        assertNull(PrEPCreatinineRestrictionEvidence.selectedHistory(
+                repository, CLIENT, visit, submission, screening.getEventDate().getTime()));
     }
 
     @Test

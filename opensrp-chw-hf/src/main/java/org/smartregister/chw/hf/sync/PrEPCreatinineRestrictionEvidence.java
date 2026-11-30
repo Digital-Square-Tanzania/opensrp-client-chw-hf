@@ -326,18 +326,40 @@ public final class PrEPCreatinineRestrictionEvidence {
         return new EarlierMeasurements(!verified.isEmpty(), unambiguous ? latest : null);
     }
 
+    /** Read the result recorded by this processed Screening submission for selected visit History. */
+    public static Measurement selectedHistory(VisitRepository repository, String clientId, String visitId,
+                                              String submissionId, long serviceTime) {
+        try {
+            SQLiteDatabase db = repository.getReadableDatabase();
+            State state = PrEPCreatinineSpecimens.recordedBy(db, clientId, visitId, submissionId);
+            if (state == null || state.resultSource == null || state.selection.revision.equals(submissionId)
+                    || state.resultSource.recordedAt != serviceTime) {
+                return null;
+            }
+            return verifyRecordedMeasurement(db, state, PrEPScreeningHivHistory.clinicDay(serviceTime));
+        } catch (JSONException | RuntimeException unverified) {
+            return null;
+        }
+    }
+
     private static Measurement historicalMeasurement(SQLiteDatabase db, State state, LocalDate clinicDay)
+            throws JSONException {
+        require(state.collectionDay != null && state.collectionProof != null
+                && PrEPCreatinineSpecimens.isCurrent(db, state.selection));
+        return verifyRecordedMeasurement(db, state, clinicDay);
+    }
+
+    private static Measurement verifyRecordedMeasurement(SQLiteDatabase db, State state, LocalDate clinicDay)
             throws JSONException {
         Selection selected = state.selection;
         PrEPCreatinineSpecimens.ResultSource source = state.resultSource;
-        require(source != null && source.input != null && state.collectionDay != null
-                && state.collectionProof != null && state.previousRevision != null
-                && PrEPCreatinineSpecimens.isCurrent(db, selected));
+        require(source != null && source.input != null && state.previousRevision != null
+                && ((state.collectionDay == null) == (state.collectionProof == null)));
         State previous = PrEPCreatinineSpecimens.revision(db, new Selection(selected.clientId, selected.sourceVisitId,
                 selected.sourceSubmissionId, selected.specimenId, state.previousRevision));
-        LocalDate day = LocalDate.parse(state.collectionDay);
+        LocalDate day = state.collectionDay == null ? null : LocalDate.parse(state.collectionDay);
         LocalDate recorded = PrEPScreeningHivHistory.clinicDay(source.recordedAt);
-        require(previous != null && !day.isAfter(recorded) && !recorded.isAfter(clinicDay)
+        require(previous != null && (day == null || !day.isAfter(recorded)) && !recorded.isAfter(clinicDay)
                 && Objects.equals(state.method, source.input.method) && Objects.equals(state.clearance, source.input.clearanceMlMin)
                 && Objects.equals(source.outcome, source.input.outcome)
                 && previous.selection.next("result").revision.equals(selected.revision)
@@ -443,7 +465,7 @@ public final class PrEPCreatinineRestrictionEvidence {
                                 && previous.status == PrEPCreatinineSpecimens.Status.PENDING));
         String day = PrEPCreatinineCapture.documentedDay(answers.read(COLLECTION_DAY), recorded);
         boolean documented = "yes".equals(answers.read(DOCUMENTED));
-        require(day != null && state.collectionDay.equals(day) && (documented
+        require(Objects.equals(state.collectionDay, day) && (day == null ? !documented : documented
                 || !newSpecimen && day.equals(previous.collectionDay) && previous.collectionProof != null));
         if (!newSpecimen) {
             JSONObject companion = PrEPCreatinineRegistration.storedEvent(db,
@@ -454,7 +476,9 @@ public final class PrEPCreatinineRestrictionEvidence {
             require(target.equals(details.opt(TARGET)));
             JSONObject proof = new JSONObject(details.getString(PrEPCreatinineMutation.TARGET));
             verifyMutationIdentity(proof, previous, state);
-            require(day.equals(proof.opt("collection")) && Boolean.valueOf(documented).equals(proof.opt("documented"))
+            require(proof.has("collection") && Objects.equals(day, proof.isNull("collection")
+                    ? null : proof.getString("collection"))
+                    && Boolean.valueOf(documented).equals(proof.opt("documented"))
                     && source.input.equals(PrEPCreatinineResultPayload.decode(proof.getString("result"))));
         }
     }

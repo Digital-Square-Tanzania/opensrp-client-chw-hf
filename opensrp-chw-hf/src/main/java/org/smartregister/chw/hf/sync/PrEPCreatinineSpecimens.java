@@ -143,6 +143,22 @@ public final class PrEPCreatinineSpecimens {
         return latest(db, clientId, Status.RESULT);
     }
 
+    /** Each result belongs to the submission that recorded it, even after a later specimen revision. */
+    static State recordedBy(SQLiteDatabase db, String clientId, String visitId, String submissionId) {
+        if (!hasTable(db)) {
+            return null;
+        }
+        try (Cursor rows = db.rawQuery("SELECT " + COLUMNS + " FROM " + TABLE
+                + " WHERE client_id = ? AND result_visit = ? AND result_submission = ? AND status = ? LIMIT 2",
+                new String[]{clientId, visitId, submissionId, Status.RESULT.name()})) {
+            if (!rows.moveToFirst()) {
+                return null;
+            }
+            State state = read(rows);
+            return rows.moveToNext() ? null : state;
+        }
+    }
+
     static List<State> unreplacedLosses(SQLiteDatabase db, String clientId) {
         List<State> states = latest(db, clientId, Status.LOST);
         states.removeIf(state -> one(db, "replaces_specimen = ?", new String[]{state.selection.specimenId}) != null);
