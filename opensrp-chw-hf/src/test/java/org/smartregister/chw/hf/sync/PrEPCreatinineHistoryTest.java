@@ -65,6 +65,7 @@ public class PrEPCreatinineHistoryTest {
     private static final DateTimeZone CLINIC = DateTimeZone.forID("Africa/Dar_es_Salaam");
     private static final LocalDate SERVICE_DAY = new LocalDate(2026, 11, 30);
     private static final LocalDate COLLECTION_DAY_BEFORE_SERVICE = SERVICE_DAY.minusDays(1);
+    private static final int SELECTED_SERVICE_MILLIS = 550;
     private static final Gson GSON = new Gson();
     private SQLiteDatabase db;
     private Field libraryInstance;
@@ -120,7 +121,8 @@ public class PrEPCreatinineHistoryTest {
     }
 
     private void checkDocumented(String language, String resultLabel, String dateLabel) throws Exception {
-        Visit selected = recorded("selected", COLLECTION_DAY_BEFORE_SERVICE, SERVICE_DAY, "60");
+        Visit selected = recorded("selected", COLLECTION_DAY_BEFORE_SERVICE, SERVICE_DAY, "60",
+                SELECTED_SERVICE_MILLIS);
         Visit newer = recorded("newer", SERVICE_DAY.plusDays(1), SERVICE_DAY.plusDays(2), "74.125");
         PrEPCreatinineSpecimens.State original = PrEPCreatinineSpecimens.find(db, CLIENT,
                 selected.getVisitId(), selected.getFormSubmissionId(), selected.getVisitId() + "-crcl");
@@ -131,7 +133,7 @@ public class PrEPCreatinineHistoryTest {
                         original.selection.next("result").revision, instant(SERVICE_DAY.plusDays(3)).getTime(),
                         revised.outcome, revised), original.collectionProof);
         long originalWrites = totalChanges();
-        SelectedHistoryActivity history = render(language, selected, newer);
+        SelectedHistoryActivity history = render(language, newer, selected);
 
         String selectedRow = text(history, selected);
         assertTrue(selectedRow, selectedRow.contains(resultLabel + "\n60 mL/min\n"));
@@ -140,7 +142,27 @@ public class PrEPCreatinineHistoryTest {
         assertFalse(selectedRow.contains("74.125"));
         assertFalse(selectedRow.contains("82.25"));
         assertTrue(text(history, newer).contains("74.125 mL/min"));
-        assertEquals(instant(SERVICE_DAY), selected.getDate());
+        assertEquals(instant(SERVICE_DAY).getTime() + SELECTED_SERVICE_MILLIS,
+                historyVisit(history, selected).getDate().getTime());
+        assertEquals(instant(SERVICE_DAY.plusDays(2)), historyVisit(history, newer).getDate());
+        assertEquals(selected.getVisitId(), history.rows.get(0).getVisitId());
+        assertEquals(originalWrites, totalChanges());
+    }
+
+    @Test
+    public void differentServiceInstantWithinSameSecondDoesNotDisplayResult() throws Exception {
+        Visit selected = recorded("timestamp-mismatch", COLLECTION_DAY_BEFORE_SERVICE, SERVICE_DAY, "60",
+                SELECTED_SERVICE_MILLIS);
+        Date differentInstant = new Date(selected.getDate().getTime() + 1);
+        selected.setDate(differentInstant);
+        long originalWrites = totalChanges();
+
+        SelectedHistoryActivity history = render("en", selected);
+
+        String row = text(history, selected);
+        assertTrue(row, row.contains("Tested for Serum Creatinine (CrCL):\nYes"));
+        assertFalse(row, row.contains("60 mL/min") || row.contains("29-11-2026"));
+        assertEquals(differentInstant.getTime(), historyVisit(history, selected).getDate().getTime());
         assertEquals(originalWrites, totalChanges());
     }
 
@@ -227,13 +249,17 @@ public class PrEPCreatinineHistoryTest {
         }
     }
 
-    private String text(SelectedHistoryActivity history, Visit selected) {
+    private Visit historyVisit(SelectedHistoryActivity history, Visit selected) {
         Visit loaded = history.rows.stream().filter(visit -> selected.getVisitId().equals(visit.getVisitId()))
                 .findFirst().orElseThrow();
+        assertEquals(selected.getBaseEntityId(), loaded.getBaseEntityId());
         assertEquals(selected.getFormSubmissionId(), loaded.getFormSubmissionId());
-        assertEquals(selected.getDate(), loaded.getDate());
         assertEquals(selected.getJson(), loaded.getJson());
-        int index = history.rows.size() - 1 - history.rows.indexOf(loaded);
+        return loaded;
+    }
+
+    private String text(SelectedHistoryActivity history, Visit selected) {
+        int index = history.rows.size() - 1 - history.rows.indexOf(historyVisit(history, selected));
         LinearLayout fields = history.rendered.getChildAt(index).findViewById(R.id.visit_details_layout);
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < fields.getChildCount(); i++) {
@@ -243,7 +269,13 @@ public class PrEPCreatinineHistoryTest {
     }
 
     private Visit recorded(String id, LocalDate collection, LocalDate service, String clearance) throws Exception {
+        return recorded(id, collection, service, clearance, 0);
+    }
+
+    private Visit recorded(String id, LocalDate collection, LocalDate service, String clearance, int serviceMillis)
+            throws Exception {
         Event primary = event(id, service, PrEP_FOLLOWUP_VISIT);
+        primary.setEventDate(new Date(primary.getEventDate().getTime() + serviceMillis));
         primary.addDetails(LINK_VISIT, id);
         answer(primary, "tested_crcl", "yes");
         answer(primary, "crcl_result_given", "yes");

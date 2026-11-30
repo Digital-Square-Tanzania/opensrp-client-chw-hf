@@ -18,6 +18,7 @@ import org.smartregister.chw.kvp.KvpLibrary;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 
 public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInteractor {
@@ -46,6 +47,9 @@ public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInter
         for (Visit visit : visits) {
             Gson gson = new Gson();
             SortableVisit sortableVisit = gson.fromJson(gson.toJson(visit), SortableVisit.class);
+            // Gson's default Date format drops the milliseconds used for exact History matching.
+            Date serviceDate = visit.getDate();
+            sortableVisit.setDate(serviceDate == null ? null : new Date(serviceDate.getTime()));
             sortableVisits.add(sortableVisit);
         }
 
