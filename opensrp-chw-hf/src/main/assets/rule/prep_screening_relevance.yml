@@ -325,31 +325,51 @@ actions:
 name: step1_tested_crcl
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && (global_prep_crcl_pending_mode == 'single'
-              || (global_prep_crcl_ordinary && global_prep_crcl_numeric
+condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'
+            && global_prep_crcl_pending_mode == '' && ((global_prep_crcl_ordinary && global_prep_crcl_numeric
                   && org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.testDue(
                       global_prep_crcl_no_result_stage, global_prep_crcl_repeat_due, global_prep_crcl_diabetes_due,
                       global_prep_crcl_yearly_due, step1_diabetes_screening, step1_diabetes_glucose_screened))
               || org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp.shouldOfferTest(global_should_record_crcl_tests,
               global_prep_crcl_linked_normal, global_prep_crcl_linked_due, step1_prep_crcl_clinician_requested,
               step1_diabetes_screening, step1_diabetes_glucose_screened, step1_client_weight))
-            && global_prep_crcl_pending_mode != 'multiple'
             && (step1_prep_crcl_confirmed_lost == '' || step1_prep_crcl_confirmed_lost == 'none')
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')"
+actions:
+  - "isRelevant = true"
+---
+name: step1_crcl_result_given
+description: ask for the result of a newly tested or exact pending specimen
+priority: 1
+condition: "(global_prep_crcl_pending_mode == '' && step1_tested_crcl == 'yes')
+            || (global_prep_crcl_pending_mode == 'single'
+                && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.canAskPendingResult(
+                    step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected))"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_pending_lab_reminder
+description: remind the provider to follow up about the pending result
+priority: 1
+condition: "global_prep_crcl_pending_mode == 'single' && step1_crcl_result_given == 'no'
+            && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.canAskPendingResult(
+                step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_collection_documented
 description: explicitly attest known collection day
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && !global_prep_crcl_known_collection"
+condition: "global_prep_crcl_numeric && !global_prep_crcl_known_collection
+            && (step1_tested_crcl == 'yes' || (global_prep_crcl_pending_mode == 'single' && step1_crcl_result_given == 'yes'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_collection_day
 description: allow explicit collection day for an ordinary creatinine specimen
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && !global_prep_crcl_known_collection
+condition: "global_prep_crcl_numeric && !global_prep_crcl_known_collection
+            && (step1_tested_crcl == 'yes' || (global_prep_crcl_pending_mode == 'single' && step1_crcl_result_given == 'yes'))
             && step1_prep_crcl_collection_documented == 'yes'"
 actions:
   - "isRelevant = true"
@@ -357,7 +377,7 @@ actions:
 name: step1_prep_crcl_serum_unavailable
 description: explain when only the lab clearance can be entered
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && (global_prep_crcl_age == '' || global_prep_crcl_sex == '')"
 actions:
   - "isRelevant = true"
@@ -365,14 +385,14 @@ actions:
 name: step1_prep_crcl_method
 description: require a recording method when the result is available
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'"
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_serum_unit
 description: ask for the serum creatinine unit
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && step1_prep_crcl_method == 'serum'"
 actions:
   - "isRelevant = true"
@@ -380,7 +400,7 @@ actions:
 name: step1_prep_crcl_serum_umol_l
 description: collect serum creatinine in micromoles per litre
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && step1_prep_crcl_method == 'serum' && step1_prep_crcl_serum_unit == 'umol_l'"
 actions:
   - "isRelevant = true"
@@ -388,7 +408,7 @@ actions:
 name: step1_prep_crcl_serum_mg_dl
 description: collect serum creatinine in milligrams per decilitre
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && step1_prep_crcl_method == 'serum' && step1_prep_crcl_serum_unit == 'mg_dl'"
 actions:
   - "isRelevant = true"
@@ -396,7 +416,7 @@ actions:
 name: step1_prep_crcl_estimated
 description: show an estimate when the current serum inputs are usable
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && step1_prep_crcl_method == 'serum'
             && !org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl).isEmpty()"
@@ -406,7 +426,7 @@ actions:
 name: step1_prep_crcl_lab_ml_min
 description: collect the directly reported clearance
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && step1_prep_crcl_method == 'lab'"
 actions:
   - "isRelevant = true"
@@ -414,7 +434,7 @@ actions:
 name: step1_prep_crcl_below_60
 description: classify the active clearance before display rounding
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
               step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
               global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
@@ -428,7 +448,7 @@ priority: 1
 condition: "global_prep_kidney_treatment_evidence == 'verified' && global_prep_crcl_numeric
             && global_prep_crcl_pending_mode != 'multiple' && step1_hypertension_screening != ''
             && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
-            && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+            && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
               step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
               global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
@@ -443,7 +463,7 @@ condition: "global_prep_kidney_treatment_evidence == 'unverified' && step1_hyper
             && (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease)
               || (global_prep_crcl_numeric && global_prep_crcl_pending_mode != 'multiple'
                 && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
-                && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+                && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
                 && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
                   step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
                   global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
@@ -454,7 +474,7 @@ actions:
 name: step1_prep_crcl_at_least_60
 description: classify the active clearance before display rounding
 priority: 1
-condition: "global_prep_crcl_numeric && step1_tested_crcl == 'yes' && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
               step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
               global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
@@ -565,9 +585,10 @@ priority: 1
 condition: "(global_prep_part18_ordinary_screening && (step1_kidney_disease == 'not_treated'
             || step1_nephrotoxic_drugs == 'yes'))
             || step1_crcl_result_given == 'no' || step1_tested_crcl == 'no'
-            || (step1_tested_crcl == 'yes'
-                && ((global_prep_crcl_numeric && step1_crcl_result_given == 'yes')
-                    || (!global_prep_crcl_numeric && step1_crcl_results != '' && step1_crcl_results != 'less_than_60')))
+            || (global_prep_crcl_numeric && step1_crcl_result_given == 'yes'
+                && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single'))
+            || (step1_tested_crcl == 'yes' && !global_prep_crcl_numeric
+                && step1_crcl_results != '' && step1_crcl_results != 'less_than_60')
             || (step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && !global_should_record_crcl_tests)"
 actions:
   - "isRelevant = true "

@@ -764,7 +764,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (selected != null && !exactEvent) {
                 return launch;
             }
-            PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, context);
+            PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved, context);
             PrEPCreatinineLoss.prepare(launch, repository.getReadableDatabase(), clientId,
                     PrEPScreeningHivHistory.clinicDay(now.getTime()));
             JSONObject global = launch.getJSONObject("global");

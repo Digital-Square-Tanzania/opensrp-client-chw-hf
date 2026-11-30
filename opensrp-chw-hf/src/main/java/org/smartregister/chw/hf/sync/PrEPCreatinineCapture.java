@@ -15,6 +15,7 @@ import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.util.JsonFormUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -33,63 +34,121 @@ public final class PrEPCreatinineCapture {
     private static final String PENDING_MODE = "prep_crcl_pending_mode";
     private static final String OPENED_REVISION = "prep_crcl_opened_pending_revision";
     private static final String METHOD = "prep_crcl_method";
+    private static final String TESTED = "tested_crcl";
+    private static final String GIVEN = "crcl_result_given";
+    private static final List<String> RESULT_INPUTS = List.of(METHOD, "prep_crcl_lab_ml_min",
+            "prep_crcl_serum_unit", "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl");
     private static final DateTimeFormatter PICKER_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
 
     private PrEPCreatinineCapture() {
     }
 
-    public static void prepareLaunch(JSONObject form, SQLiteDatabase db, String clientId, Context context)
+    public static void prepareLaunch(JSONObject form, SQLiteDatabase db, String clientId, Event saved, Context context)
             throws JSONException {
         JSONObject global = form.getJSONObject("global");
         if (!global.optBoolean("prep_crcl_numeric")) {
             return;
         }
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, clientId);
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        String savedTarget = answer(saved, TARGET);
+        PrEPCreatinineSpecimens.State single = pending.size() == 1 ? pending.get(0) : null;
+        if ((!pending.isEmpty() || savedTarget != null)
+                && (single == null || !single.selection.revision.equals(savedTarget))) {
+            for (String key : RESULT_INPUTS) {
+                clearValue(fields, key);
+            }
+            for (String key : List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, "crcl_test_date")) {
+                clearValue(fields, key);
+            }
+        }
         if (pending.size() > 1) {
             global.put(PENDING_MODE, "multiple");
             return;
         }
-        if (pending.size() == 1) {
-            PrEPCreatinineSpecimens.State state = pending.get(0);
-            global.put(PENDING_MODE, "single").put(OPENED_REVISION, state.selection.revision);
+        if (single != null) {
+            global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision);
             global.put("should_record_crcl_tests", true);
-            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-            JSONObject notice = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_single_pending");
-            String key = state.collectionDay == null ? "prep_crcl_pending_collection_unknown"
-                    : "prep_crcl_pending_collection_day";
-            JSONObject template = new JSONObject().put("properties_file_name", "prep_screening")
-                    .put("text", "{{" + key + "}}");
-            String text = new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context))
-                    .getString("text");
-            if (state.collectionDay != null) {
-                text = text.replace("{date}", PICKER_DATE.print(LocalDate.parse(state.collectionDay)));
+            clearValue(fields, TESTED);
+            JSONObject question = JsonFormUtils.getFieldJSONObject(fields, GIVEN);
+            question.put("label", translated(context, "prep_crcl_result_returned"));
+            JsonFormUtils.getFieldJSONObject(question.getJSONArray("options"), "no")
+                    .put("text", translated(context, "prep_crcl_still_waiting"));
+
+            JSONObject notice = JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_single_pending");
+            JSONObject reminder = JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_pending_lab_reminder");
+            boolean dated = single.collectionDay != null;
+            String noticeText = translated(context, dated ? "prep_crcl_pending_collection_day"
+                    : "prep_crcl_pending_collection_unknown");
+            String reminderText = translated(context, dated ? "prep_crcl_pending_lab_reminder_dated"
+                    : "prep_crcl_pending_lab_reminder");
+            if (dated) {
+                String date = PICKER_DATE.print(LocalDate.parse(single.collectionDay));
+                noticeText = noticeText.replace("{date}", date);
+                reminderText = reminderText.replace("{date}", date);
             }
-            notice.put("text", notice.getString("text") + " " + text);
-            global.put("prep_crcl_known_collection", state.collectionDay != null);
+            notice.put("text", notice.getString("text") + " " + noticeText);
+            reminder.put("text", reminderText);
+            global.put("prep_crcl_known_collection", dated);
         }
+    }
+
+    private static void clearValue(JSONArray fields, String key) {
+        JSONObject field = JsonFormUtils.getFieldJSONObject(fields, key);
+        if (field != null) {
+            field.remove("value");
+        }
+    }
+
+    private static String translated(Context context, String key) throws JSONException {
+        JSONObject template = new JSONObject().put("properties_file_name", "prep_screening")
+                .put("text", "{{" + key + "}}");
+        return new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context)).getString("text");
+    }
+
+    public static boolean canAskPendingResult(String nephrotoxicDrugs, String lost, String replacement) {
+        return "no".equals(nephrotoxicDrugs) && PrEPCreatinineLoss.choice(lost) == null
+                && PrEPCreatinineLoss.choice(replacement) == null;
     }
 
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
                                    SQLiteDatabase db) throws JSONException {
         JSONObject global = prepared.getJSONObject("global");
-        boolean screened = "yes".equals(answer(card, "tested_crcl"));
         if (!global.optBoolean("prep_crcl_numeric")) {
             // A legacy prepared card cannot supply new documentary provenance.
             return;
         }
+        boolean single = "single".equals(global.optString(PENDING_MODE));
+        boolean screened = single ? canAskPendingResult(answer(card, "nephrotoxic_drugs"),
+                answer(card, PrEPCreatinineLoss.LOST), answer(card, PrEPCreatinineLoss.REPLACE))
+                : "yes".equals(answer(card, TESTED));
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, card.getBaseEntityId());
         PrEPCreatinineSpecimens.State target = null;
         if (screened) {
             String opened = global.optString(OPENED_REVISION);
-            if (pending.size() > 1 || pending.isEmpty() != opened.isEmpty()
+            if ((single && opened.isEmpty()) || pending.size() > 1 || pending.isEmpty() != opened.isEmpty()
                     || (!pending.isEmpty() && !pending.get(0).selection.revision.equals(opened))) {
                 throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
             }
             target = pending.isEmpty() ? null : pending.get(0);
         }
-        String given = answer(card, "crcl_result_given");
+        String given = answer(card, GIVEN);
         String supplied = answer(card, COLLECTION_DAY);
         boolean explicitlyDocumented = "yes".equals(answer(card, DOCUMENTED));
+        if (single) {
+            changed.add(TESTED);
+            changed.add(GIVEN);
+            changed.add("crcl_test_date");
+            changed.addAll(RESULT_INPUTS);
+            card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField())
+                    || "crcl_test_date".equals(obs.getFormSubmissionField())
+                    || !screened && GIVEN.equals(obs.getFormSubmissionField())
+                    || (!screened || !"yes".equals(given)) && (DOCUMENTED.equals(obs.getFormSubmissionField())
+                        || RESULT_INPUTS.contains(obs.getFormSubmissionField())));
+            if (!"yes".equals(given)) {
+                explicitlyDocumented = false;
+            }
+        }
         changed.add(DOCUMENTED);
         changed.add(COLLECTION_DAY);
         changed.add(CLEARANCE);
@@ -114,6 +173,12 @@ public final class PrEPCreatinineCapture {
         }
         if (!"yes".equals(given) && !"no".equals(given)) {
             throw new IllegalArgumentException("The creatinine result availability is missing");
+        }
+        if (single) {
+            // This is the original collected specimen. Keep the established coded capture contract.
+            card.addObs(new Obs().withFormSubmissionField(TESTED).withFieldCode(TESTED).withFieldType("concept")
+                    .withFieldDataType("text").withParentCode("").withValue("yes")
+                    .withHumanReadableValues(Collections.emptyList()));
         }
         add(card, CAPTURE, "yes");
         if (target != null) {
