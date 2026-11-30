@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Resume the exact shared PEP draft from the ordinary MARP Biomedical service card and keep submitted History edits on their selected submission (UCSW-181, UCSW-50, UCSW-53).
+
 - Restore the shared PEP answers in ordinary MARP Biomedical Services and submit the same draft at its original service instant (UCSW-181, UCSW-50, UCSW-53).
 
 - Leave the selected MARP Other Services History record unchanged when Save and Submit return the same answers (UCSW-397).

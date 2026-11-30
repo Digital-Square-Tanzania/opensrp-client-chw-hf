@@ -58,6 +58,8 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     private final boolean editingVisit;
     private final String selectedVisitId;
     private final String selectedSubmissionId;
+    private final Long draftInstant;
+    private final Long draftUpdatedAt;
     private boolean offerHtsSuggestion;
     private boolean sexualViolence;
     private KvpClientStatusActionHelper clientStatusActionHelper;
@@ -65,11 +67,23 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     private BaseKvpVisitAction cervicalScreeningAction;
     private String wasCondomGiven;
 
-    public KvpBioMedicalServiceInteractor(boolean editingVisit, String selectedVisitId, String selectedSubmissionId) {
+    public KvpBioMedicalServiceInteractor(boolean editingVisit, String selectedVisitId, String selectedSubmissionId,
+                                         Long draftInstant, Long draftUpdatedAt) {
         super(BIOMEDICAL, STRUCTURAL);
         this.editingVisit = editingVisit;
         this.selectedVisitId = selectedVisitId;
         this.selectedSubmissionId = selectedSubmissionId;
+        this.draftInstant = draftInstant;
+        this.draftUpdatedAt = draftUpdatedAt;
+    }
+
+    @Override
+    protected boolean matchesDraftSelection(Visit draft) {
+        return StringUtils.isNotBlank(selectedVisitId) && selectedVisitId.equals(draft.getVisitId())
+                && StringUtils.isBlank(selectedSubmissionId)
+                && draftInstant != null && draftInstant == draft.getDate().getTime()
+                && draftUpdatedAt != null && draft.getUpdatedAt() != null
+                && draftUpdatedAt == draft.getUpdatedAt().getTime();
     }
 
     @Override
@@ -85,6 +99,9 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
                               String parentEventType) throws Exception {
         Visit selected = getOpenedVisit();
         if (!editMode && selected == null) {
+            if (selectedVisitId != null || selectedSubmissionId != null || draftInstant != null || draftUpdatedAt != null) {
+                throw new IllegalStateException("The selected Biomedical draft is unavailable");
+            }
             return super.saveVisit(false, memberId, encounterType, payloads, parentEventType);
         }
         Event event = prepareVisitEvent(memberId, encounterType, payloads, parentEventType);

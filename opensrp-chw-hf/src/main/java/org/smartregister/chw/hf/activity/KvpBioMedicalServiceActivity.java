@@ -18,6 +18,7 @@ import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpPep;
 import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
 import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
 import org.smartregister.chw.kvp.presenter.BaseKvpVisitPresenter;
 import org.smartregister.chw.kvp.util.Constants;
@@ -35,23 +36,43 @@ public class KvpBioMedicalServiceActivity extends BaseKvpVisitActivity {
 
     private static final String SELECTED_VISIT_ID = "biomedical_visit_id";
     private static final String SELECTED_SUBMISSION_ID = "biomedical_submission_id";
+    private static final String DRAFT_INSTANT = "biomedical_draft_instant";
+    private static final String DRAFT_UPDATED_AT = "biomedical_draft_updated_at";
     private KvpBioMedicalServiceInteractor biomedicalInteractor;
 
     public static void startKvpBioMedicalServiceActivity(Activity activity, String baseEntityId,
                                                        String visitId, String submissionId) {
-        Intent intent = new Intent(activity, KvpBioMedicalServiceActivity.class);
-        intent.putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, baseEntityId);
-        intent.putExtra(Constants.ACTIVITY_PAYLOAD.EDIT_MODE, visitId != null);
+        Intent intent = visitIntent(activity, baseEntityId, true);
         intent.putExtra(SELECTED_VISIT_ID, visitId);
         intent.putExtra(SELECTED_SUBMISSION_ID, submissionId);
-        intent.putExtra(Constants.ACTIVITY_PAYLOAD.PROFILE_TYPE, Constants.PROFILE_TYPES.KVP_PROFILE);
         activity.startActivity(intent);
+    }
+
+    public static void startServiceVisit(Activity activity, String baseEntityId, Visit draft) {
+        Intent intent = visitIntent(activity, baseEntityId, false);
+        if (draft != null) {
+            intent.putExtra(SELECTED_VISIT_ID, draft.getVisitId());
+            intent.putExtra(DRAFT_INSTANT, draft.getDate().getTime());
+            intent.putExtra(DRAFT_UPDATED_AT, draft.getUpdatedAt().getTime());
+        }
+        activity.startActivity(intent);
+    }
+
+    private static Intent visitIntent(Activity activity, String baseEntityId, boolean editMode) {
+        Intent intent = new Intent(activity, KvpBioMedicalServiceActivity.class);
+        intent.putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, baseEntityId);
+        intent.putExtra(Constants.ACTIVITY_PAYLOAD.EDIT_MODE, editMode);
+        intent.putExtra(Constants.ACTIVITY_PAYLOAD.PROFILE_TYPE, Constants.PROFILE_TYPES.KVP_PROFILE);
+        return intent;
     }
 
     @Override
     protected void registerPresenter() {
+        Intent intent = getIntent();
         biomedicalInteractor = new KvpBioMedicalServiceInteractor(getEditMode(),
-                getIntent().getStringExtra(SELECTED_VISIT_ID), getIntent().getStringExtra(SELECTED_SUBMISSION_ID));
+                intent.getStringExtra(SELECTED_VISIT_ID), intent.getStringExtra(SELECTED_SUBMISSION_ID),
+                intent.hasExtra(DRAFT_INSTANT) ? intent.getLongExtra(DRAFT_INSTANT, 0) : null,
+                intent.hasExtra(DRAFT_UPDATED_AT) ? intent.getLongExtra(DRAFT_UPDATED_AT, 0) : null);
         presenter = new BaseKvpVisitPresenter(memberObject, this, biomedicalInteractor);
     }
 

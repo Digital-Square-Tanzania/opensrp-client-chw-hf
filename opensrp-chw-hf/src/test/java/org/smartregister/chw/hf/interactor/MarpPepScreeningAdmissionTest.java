@@ -260,7 +260,7 @@ public class MarpPepScreeningAdmissionTest {
     @Test
     public void ordinaryBiomedicalHydratesTheStructuralDraftAfterHtsSave() throws Exception {
         Visit draft = saveStructuralAssessment();
-        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        KvpBioMedicalServiceActivity ordinary = openBiomedicalDraft(draft);
         assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
         saveHts(ordinary, "");
         assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
@@ -274,7 +274,7 @@ public class MarpPepScreeningAdmissionTest {
     @Test
     public void ordinaryBiomedicalSubmitCompletesTheSameDraftWithoutRequiringPepResave() throws Exception {
         Visit draft = saveStructuralAssessment();
-        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        KvpBioMedicalServiceActivity ordinary = openBiomedicalDraft(draft);
         saveHts(ordinary, "");
         submitBiomedical(ordinary);
         Visit submitted = latest(BIOMEDICAL);
@@ -288,7 +288,7 @@ public class MarpPepScreeningAdmissionTest {
     @Test
     public void ordinaryBiomedicalExplicitNoClearsTheDraftOutcome() throws Exception {
         Visit draft = saveStructuralAssessment();
-        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        KvpBioMedicalServiceActivity ordinary = openBiomedicalDraft(draft);
         saveHts(ordinary, "");
         JSONObject assessment = new JSONObject(action(ordinary, R.string.kvp_pep_assesment).getJsonPayload());
         field(assessment, MarpPep.NEED).put("value", MarpPep.NO);
@@ -302,7 +302,7 @@ public class MarpPepScreeningAdmissionTest {
     @Test
     public void ordinaryBiomedicalRejectsChangedAndAmbiguousDrafts() throws Exception {
         Visit draft = saveStructuralAssessment();
-        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        KvpBioMedicalServiceActivity ordinary = openBiomedicalDraft(draft);
         assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
         Visit revision = GSON.fromJson(GSON.toJson(draft), Visit.class);
         revision.setDate(draft.getDate());
@@ -314,7 +314,7 @@ public class MarpPepScreeningAdmissionTest {
         Visit duplicate = GSON.fromJson(GSON.toJson(draft), Visit.class);
         duplicate.setVisitId("ambiguous-biomedical-draft");
         cards.put(duplicate.getVisitId(), duplicate);
-        KvpBioMedicalServiceActivity ambiguous = openBiomedical(null);
+        KvpBioMedicalServiceActivity ambiguous = openBiomedicalDraft(draft);
         assertAssessment(ambiguous, "", "");
         assertThrows(IllegalStateException.class, () -> submitBiomedical(ambiguous));
         assertEquals(2, cardsOfType(BIOMEDICAL).size());
@@ -325,29 +325,29 @@ public class MarpPepScreeningAdmissionTest {
         Visit draft = saveStructuralAssessment();
         Date sourceInstant = latest(STRUCTURAL).getDate();
         draft.setDate(new Date(sourceInstant.getTime() - 48L * 60 * 60 * 1000));
-        assertAssessment(openBiomedical(null), "", "");
+        assertAssessment(openBiomedicalDraft(draft), "", "");
         draft.setDate(new Date(sourceInstant.getTime() + 1));
-        assertAssessment(openBiomedical(null), "", "");
+        assertAssessment(openBiomedicalDraft(draft), "", "");
         draft.setDate(sourceInstant);
         draft.setBaseEntityId("other-synthetic-client");
-        assertAssessment(openBiomedical(null), "", "");
+        assertAssessment(openBiomedicalDraft(draft), "", "");
         draft.setBaseEntityId(CLIENT);
         Event assessment = MarpPepVisitInteractor.readEvent(draft);
         String exactJson = draft.getJson();
         assessment.setBaseEntityId("other-synthetic-client");
         draft.setJson(GSON.toJson(assessment));
-        assertAssessment(openBiomedical(null), "", "");
+        assertAssessment(openBiomedicalDraft(draft), "", "");
         draft.setJson(exactJson);
         draft.setFormSubmissionId("submitted-biomedical");
         draft.setProcessed(true);
-        assertAssessment(openBiomedical(null), "", "");
+        assertAssessment(openBiomedicalDraft(draft), "", "");
         assertAssessment(openBiomedical(draft), MarpPep.YES, MarpPep.PROVIDED);
     }
 
     @Test
     public void ordinaryBiomedicalRejectsChangedOrAmbiguousStructuralSource() throws Exception {
         Visit draft = saveStructuralAssessment();
-        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        KvpBioMedicalServiceActivity ordinary = openBiomedicalDraft(draft);
         assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
         Visit source = latest(STRUCTURAL);
         Visit revisedSource = GSON.fromJson(GSON.toJson(source), Visit.class);
@@ -358,7 +358,7 @@ public class MarpPepScreeningAdmissionTest {
         revisedSource.setVisitId("another-structural-source");
         cards.put(source.getVisitId(), source);
         cards.put(revisedSource.getVisitId(), revisedSource);
-        KvpBioMedicalServiceActivity ambiguous = openBiomedical(null);
+        KvpBioMedicalServiceActivity ambiguous = openBiomedicalDraft(draft);
         saveHts(ambiguous, "");
         assertAssessment(ambiguous, "", "");
         assertThrows(IllegalStateException.class, () -> submitBiomedical(ambiguous));
@@ -469,8 +469,15 @@ public class MarpPepScreeningAdmissionTest {
         String visitId = selected == null ? null : selected.getVisitId();
         String submission = selected == null ? null : selected.getFormSubmissionId();
         return open(KvpBioMedicalServiceActivity.class,
-                new KvpBioMedicalServiceInteractor(selected != null, visitId, submission),
+                new KvpBioMedicalServiceInteractor(selected != null, visitId, submission, null, null),
                 "biomedicalInteractor", selected != null);
+    }
+
+    private KvpBioMedicalServiceActivity openBiomedicalDraft(Visit draft) {
+        return open(KvpBioMedicalServiceActivity.class,
+                new KvpBioMedicalServiceInteractor(false, draft.getVisitId(), null,
+                        draft.getDate().getTime(), draft.getUpdatedAt().getTime()),
+                "biomedicalInteractor", false);
     }
 
     private static <T extends BaseKvpVisitActivity> T open(Class<T> type, MarpPepVisitInteractor interactor,

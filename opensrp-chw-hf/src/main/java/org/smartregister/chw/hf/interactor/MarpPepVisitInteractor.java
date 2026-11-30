@@ -92,7 +92,8 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
         }
         Visit draft = onlyVisit(sameDayVisits(memberId, BIOMEDICAL));
         // A Structural-first assessment is staged with the exact Structural service instant.
-        if (!MarpVisitStatus.isDraft(draft) || !peerVisit.getDate().equals(draft.getDate())) {
+        if (!MarpVisitStatus.isDraft(draft) || !matchesDraftSelection(draft)
+                || !peerVisit.getDate().equals(draft.getDate())) {
             return;
         }
         Event assessment = readEvent(draft);
@@ -104,6 +105,10 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
         openedVisit = draft;
         visitDate = draft.getDate();
         draftPepDetails = visitDetails(draft);
+    }
+
+    protected boolean matchesDraftSelection(Visit draft) {
+        return false;
     }
 
     protected Visit selectEditedVisit(String memberId) {

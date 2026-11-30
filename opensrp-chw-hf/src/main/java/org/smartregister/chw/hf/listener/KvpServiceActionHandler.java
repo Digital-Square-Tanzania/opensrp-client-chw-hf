@@ -112,8 +112,8 @@ public class KvpServiceActionHandler extends BaseServiceActionHandler {
             isEditMode = MarpVisitStatus.isOnDate(latest.getDate(), Calendar.getInstance());
         }
         if (serviceCard.getServiceId().equals(Constants.SERVICES.KVP_BIO_MEDICAL)) {
-            KvpBioMedicalServiceActivity.startKvpBioMedicalServiceActivity((Activity) context, baseEntityId,
-                    isEditMode ? latest.getVisitId() : null, isEditMode ? latest.getFormSubmissionId() : null);
+            KvpBioMedicalServiceActivity.startServiceVisit((Activity) context, baseEntityId,
+                    isEditMode ? latest : null);
             return;
         }
         else if (serviceCard.getServiceId().equals(Constants.SERVICES.KVP_BEHAVIORAL)) {
