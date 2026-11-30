@@ -26,6 +26,7 @@ import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.KvpStructuralServiceActivity;
+import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpPep;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
@@ -58,8 +59,10 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -255,6 +258,162 @@ public class MarpPepScreeningAdmissionTest {
     }
 
     @Test
+    public void ordinaryBiomedicalHydratesTheStructuralDraftAfterHtsSave() throws Exception {
+        Visit draft = saveStructuralAssessment();
+        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
+        saveHts(ordinary, "");
+        assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
+        assertSame(draft, latest(BIOMEDICAL));
+        assertNull(draft.getFormSubmissionId());
+        assertEquals("community", MarpPepVisitInteractor.readEvent(draft).getObs().stream()
+                .filter(obs -> MarpPep.SERVICE.equals(obs.getFormSubmissionField()))
+                .findFirst().orElseThrow().getValues().get(0));
+    }
+
+    @Test
+    public void ordinaryBiomedicalSubmitCompletesTheSameDraftWithoutRequiringPepResave() throws Exception {
+        Visit draft = saveStructuralAssessment();
+        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        saveHts(ordinary, "");
+        submitBiomedical(ordinary);
+        Visit submitted = latest(BIOMEDICAL);
+        assertEquals(draft.getVisitId(), submitted.getVisitId());
+        assertEquals(draft.getDate(), submitted.getDate());
+        assertNotNull(submitted.getFormSubmissionId());
+        assertEquals(1, cardsOfType(BIOMEDICAL).size());
+        assertAssessment(openBiomedical(submitted), MarpPep.YES, MarpPep.PROVIDED);
+    }
+
+    @Test
+    public void ordinaryBiomedicalExplicitNoClearsTheDraftOutcome() throws Exception {
+        Visit draft = saveStructuralAssessment();
+        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        saveHts(ordinary, "");
+        JSONObject assessment = new JSONObject(action(ordinary, R.string.kvp_pep_assesment).getJsonPayload());
+        field(assessment, MarpPep.NEED).put("value", MarpPep.NO);
+        saveForm(ordinary, R.string.kvp_pep_assesment, assessment);
+        submitBiomedical(ordinary);
+        Visit submitted = latest(BIOMEDICAL);
+        assertEquals(draft.getVisitId(), submitted.getVisitId());
+        assertAssessment(openBiomedical(submitted), MarpPep.NO, "");
+    }
+
+    @Test
+    public void ordinaryBiomedicalRejectsChangedAndAmbiguousDrafts() throws Exception {
+        Visit draft = saveStructuralAssessment();
+        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
+        Visit revision = GSON.fromJson(GSON.toJson(draft), Visit.class);
+        revision.setDate(draft.getDate());
+        revision.setUpdatedAt(new Date(draft.getUpdatedAt().getTime() + 1));
+        cards.put(revision.getVisitId(), revision);
+        assertThrows(IllegalStateException.class, () -> submitBiomedical(ordinary));
+        assertSame(revision, latest(BIOMEDICAL));
+
+        Visit duplicate = GSON.fromJson(GSON.toJson(draft), Visit.class);
+        duplicate.setVisitId("ambiguous-biomedical-draft");
+        cards.put(duplicate.getVisitId(), duplicate);
+        KvpBioMedicalServiceActivity ambiguous = openBiomedical(null);
+        assertAssessment(ambiguous, "", "");
+        assertThrows(IllegalStateException.class, () -> submitBiomedical(ambiguous));
+        assertEquals(2, cardsOfType(BIOMEDICAL).size());
+    }
+
+    @Test
+    public void ordinaryBiomedicalLeavesNonmatchingDraftAndProcessedCardOutOfHydration() throws Exception {
+        Visit draft = saveStructuralAssessment();
+        Date sourceInstant = latest(STRUCTURAL).getDate();
+        draft.setDate(new Date(sourceInstant.getTime() - 48L * 60 * 60 * 1000));
+        assertAssessment(openBiomedical(null), "", "");
+        draft.setDate(new Date(sourceInstant.getTime() + 1));
+        assertAssessment(openBiomedical(null), "", "");
+        draft.setDate(sourceInstant);
+        draft.setBaseEntityId("other-synthetic-client");
+        assertAssessment(openBiomedical(null), "", "");
+        draft.setBaseEntityId(CLIENT);
+        Event assessment = MarpPepVisitInteractor.readEvent(draft);
+        String exactJson = draft.getJson();
+        assessment.setBaseEntityId("other-synthetic-client");
+        draft.setJson(GSON.toJson(assessment));
+        assertAssessment(openBiomedical(null), "", "");
+        draft.setJson(exactJson);
+        draft.setFormSubmissionId("submitted-biomedical");
+        draft.setProcessed(true);
+        assertAssessment(openBiomedical(null), "", "");
+        assertAssessment(openBiomedical(draft), MarpPep.YES, MarpPep.PROVIDED);
+    }
+
+    @Test
+    public void ordinaryBiomedicalRejectsChangedOrAmbiguousStructuralSource() throws Exception {
+        Visit draft = saveStructuralAssessment();
+        KvpBioMedicalServiceActivity ordinary = openBiomedical(null);
+        assertAssessment(ordinary, MarpPep.YES, MarpPep.PROVIDED);
+        Visit source = latest(STRUCTURAL);
+        Visit revisedSource = GSON.fromJson(GSON.toJson(source), Visit.class);
+        revisedSource.setFormSubmissionId("revised-structural-source");
+        cards.put(revisedSource.getVisitId(), revisedSource);
+        assertThrows(IllegalStateException.class, () -> submitBiomedical(ordinary));
+
+        revisedSource.setVisitId("another-structural-source");
+        cards.put(source.getVisitId(), source);
+        cards.put(revisedSource.getVisitId(), revisedSource);
+        KvpBioMedicalServiceActivity ambiguous = openBiomedical(null);
+        saveHts(ambiguous, "");
+        assertAssessment(ambiguous, "", "");
+        assertThrows(IllegalStateException.class, () -> submitBiomedical(ambiguous));
+        assertSame(draft, latest(BIOMEDICAL));
+    }
+
+    @Test
+    public void exactHistoryStillDistinguishesLegacyReceivedAndNotProvided() throws Exception {
+        for (String legacy : List.of(MarpPep.PROVIDED, MarpPep.NOT_PROVIDED)) {
+            Visit selected = storeBiomedical(Map.of(MarpPep.SERVICE, legacy));
+            KvpBioMedicalServiceActivity history = openBiomedical(selected);
+            KvpBioMedicalServiceInteractor interactor = ReflectionHelpers.getField(history, "biomedicalInteractor");
+            JSONObject stored = new JSONObject(action(history, R.string.kvp_pep_assesment).getJsonPayload());
+            JSONObject display = interactor.preparePepForm(stored);
+            boolean received = MarpPep.PROVIDED.equals(legacy);
+            assertEquals(received ? MarpPep.YES : "", field(display, MarpPep.NEED).optString("value"));
+            assertEquals(received ? MarpPep.PROVIDED : "", field(display, MarpPep.SERVICE).optString("value"));
+            if (received) {
+                saveForm(history, R.string.kvp_pep_assesment, display);
+            }
+            Event replacement = event(CLIENT, BIOMEDICAL, "replacement", Map.of());
+            interactor.prepareEvent(replacement);
+            assertEquals("", MarpEnrollmentDate.observation(replacement, MarpPep.NEED));
+            assertEquals(legacy, MarpEnrollmentDate.observation(replacement, MarpPep.SERVICE));
+        }
+    }
+
+    private Visit saveStructuralAssessment() throws Exception {
+        KvpStructuralServiceInteractor interactor = new KvpStructuralServiceInteractor();
+        KvpStructuralServiceActivity structural = openStructural(interactor, false);
+        saveSexualViolence(structural);
+        JSONObject assessment = new JSONObject(action(structural, R.string.kvp_pep_assesment).getJsonPayload());
+        field(assessment, MarpPep.NEED).put("value", MarpPep.YES);
+        field(assessment, MarpPep.SERVICE).put("value", MarpPep.PROVIDED);
+        saveForm(structural, R.string.kvp_pep_assesment, assessment);
+        interactor.saveCurrentCard(false, CLIENT, structural.getKvpVisitActions(), "");
+        Visit draft = latest(BIOMEDICAL);
+        assertNotNull(draft);
+        assertEquals(latest(STRUCTURAL).getDate(), draft.getDate());
+        return draft;
+    }
+
+    private static void submitBiomedical(KvpBioMedicalServiceActivity activity) throws Exception {
+        KvpBioMedicalServiceInteractor interactor = ReflectionHelpers.getField(activity, "biomedicalInteractor");
+        interactor.saveCurrentCard(false, CLIENT, activity.getKvpVisitActions(), "");
+    }
+
+    private static void assertAssessment(BaseKvpVisitActivity card, String need, String service) {
+        assertPep(true, card);
+        String payload = action(card, R.string.kvp_pep_assesment).getJsonPayload();
+        assertEquals(need, MarpPep.payloadAnswer(payload, MarpPep.NEED));
+        assertEquals(service, MarpPep.payloadAnswer(payload, MarpPep.SERVICE));
+    }
+
+    @Test
     public void sharedReviewKeepsTheSinglePriorAssessmentInSelectedHistory() throws Exception {
         Visit existing = storeBiomedical(Map.of("tested_hiv", "no", MarpPep.NEED, MarpPep.NO));
         KvpStructuralServiceInteractor interactor = new KvpStructuralServiceInteractor();
@@ -435,7 +594,8 @@ public class MarpPepScreeningAdmissionTest {
     }
 
     private List<Visit> cardsOfType(String type) {
-        return cards.values().stream().filter(visit -> type.equals(visit.getVisitType())).collect(Collectors.toList());
+        return cards.values().stream().filter(visit -> CLIENT.equals(visit.getBaseEntityId())
+                && type.equals(visit.getVisitType())).collect(Collectors.toList());
     }
 
     private Visit latest(String type) {

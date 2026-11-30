@@ -83,18 +83,32 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     @Override
     protected Visit saveVisit(boolean editMode, String memberId, String encounterType, Map<String, String> payloads,
                               String parentEventType) throws Exception {
-        if (!editMode) {
+        Visit selected = getOpenedVisit();
+        if (!editMode && selected == null) {
             return super.saveVisit(false, memberId, encounterType, payloads, parentEventType);
         }
-        Visit selected = getOpenedVisit();
         Event event = prepareVisitEvent(memberId, encounterType, payloads, parentEventType);
         if (selected == null || event == null) {
             throw new IllegalStateException("The selected Biomedical visit is unavailable");
         }
-        MarpBiomedicalVisitRevisions.linkReplacement(event, originalEvent, selected);
-        Visit replacement = buildVisit(event, selected.getVisitId(), parentEventType);
-        MarpBiomedicalVisitRevisions.replaceLocal(visitRepository(), selected, replacement, event);
-        return replacement;
+        if (editMode) {
+            MarpBiomedicalVisitRevisions.linkReplacement(event, originalEvent, selected);
+            Visit replacement = buildVisit(event, selected.getVisitId(), parentEventType);
+            MarpBiomedicalVisitRevisions.replaceLocal(visitRepository(), selected, replacement, event);
+            return replacement;
+        }
+
+        Visit submitted = buildVisit(event, selected.getVisitId(), parentEventType);
+        submitted.setCreatedAt(selected.getCreatedAt());
+        visitRepository().deleteVisit(selected.getVisitId());
+        if (visitRepository().getVisitByVisitId(selected.getVisitId()) != null) {
+            throw new IllegalStateException("The shared PEP draft could not be replaced");
+        }
+        visitRepository().addVisit(submitted);
+        if (!sameSnapshot(submitted, visitRepository().getVisitByVisitId(submitted.getVisitId()))) {
+            throw new IllegalStateException("The shared PEP draft could not be submitted");
+        }
+        return submitted;
     }
 
     @Override
@@ -115,7 +129,7 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
             try {
                 sexualViolence = MarpPep.hasSexualViolence(peerEvent);
                 reviewTrigger = sexualViolence ? MarpPep.eventDetail(peerEvent, MarpPep.REVIEW_TRIGGER) : null;
-                reviewedTrigger = MarpPep.eventDetail(originalEvent, MarpPep.REVIEWED_TRIGGER);
+                reviewedTrigger = MarpPep.eventDetail(pepSourceEvent(), MarpPep.REVIEWED_TRIGGER);
                 evaluateClientStatus(details);
                 evaluateHts(details);
                 evaluateCondomProvision(details);
@@ -215,14 +229,15 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
         MarpHts.retainRemovedAnswers(originalEvent, event);
         retainHiddenFamilyPlanningAnswers(originalEvent, event);
         retainHistoricalMatAnswers(originalEvent, event);
+        Event pepSource = pepSourceEvent();
         boolean editedPep = pepSaved && actionList.containsKey(context.getString(R.string.kvp_pep_assesment));
         if (editedPep) {
-            MarpPep.retainPrepAnswer(originalEvent, event);
+            MarpPep.retainPrepAnswer(pepSource, event);
         } else {
-            MarpPep.retainUneditedAnswers(originalEvent, event);
+            MarpPep.retainUneditedAnswers(pepSource, event);
         }
         MarpPep.setEventDetail(event, MarpPep.REVIEWED_TRIGGER, editedPep ? reviewedTrigger
-                : MarpPep.eventDetail(originalEvent, MarpPep.REVIEWED_TRIGGER));
+                : MarpPep.eventDetail(pepSource, MarpPep.REVIEWED_TRIGGER));
         // The shared history save replaces the event and rebuilds its visit details from the observations.
         if (originalEvent != null && originalEvent.getObs() != null
                 && !actionList.containsKey(context.getString(R.string.kvp_cervical_screening))) {
@@ -239,6 +254,10 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
                 && StringUtils.isBlank(HfKvpDao.getClientStatus(event.getBaseEntityId()))) {
             MarpEnrollmentDate.recordFirstVisitDate(event);
         }
+    }
+
+    private Event pepSourceEvent() {
+        return originalEvent == null ? readEvent(getOpenedVisit()) : originalEvent;
     }
 
     private static void retainHistoricalMatAnswers(Event original, Event replacement) {
@@ -465,8 +484,9 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
 
         private void updatePepAction() {
             String title = context.getString(R.string.kvp_pep_assesment);
-            boolean hasSavedAssessment = MarpPep.isServiceAnswer(MarpPep.answer(details, MarpPep.SERVICE))
-                    || StringUtils.isNotBlank(MarpPep.answer(details, MarpPep.NEED));
+            Map<String, List<VisitDetail>> pepDetails = draftPepDetails == null ? details : draftPepDetails;
+            boolean hasSavedAssessment = MarpPep.isServiceAnswer(MarpPep.answer(pepDetails, MarpPep.SERVICE))
+                    || StringUtils.isNotBlank(MarpPep.answer(pepDetails, MarpPep.NEED));
             if ((!hasAssessmentInput() && !sexualViolence && !hasSavedAssessment)
                     || !MarpPep.eligible(knownHivStatus, hiv_status,
                             KvpDao.getPrEPMember(memberObject.getBaseEntityId()) != null, screeningPositive)) {
@@ -474,7 +494,7 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
             } else {
                 try {
                     if (pepAction == null) {
-                        buildPepAction(details);
+                        buildPepAction(pepDetails);
                     }
                     actionList.put(title, pepAction);
                 } catch (BaseKvpVisitAction.ValidationException | JSONException e) {

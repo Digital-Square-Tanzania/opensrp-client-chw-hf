@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Restore the shared PEP answers in ordinary MARP Biomedical Services and submit the same draft at its original service instant (UCSW-181, UCSW-50, UCSW-53).
+
 - Leave the selected MARP Other Services History record unchanged when Save and Submit return the same answers (UCSW-397).
 
 - Select Core `2.2.7-KITUONI-UCSW-401-DIABETES-TIMESTAMPS-SNAPSHOT` to restore Submit for verified carried PrEP drafts with earlier lock timestamps (UCSW-401).
