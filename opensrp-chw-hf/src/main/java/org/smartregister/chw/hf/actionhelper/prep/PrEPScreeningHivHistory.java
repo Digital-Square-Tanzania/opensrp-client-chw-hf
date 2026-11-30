@@ -28,7 +28,7 @@ public final class PrEPScreeningHivHistory {
     private static final String HISTORICAL_EDIT = "prep_hiv_historical_edit";
     private static final String HISTORICAL_SAVED_RESULT = "prep_hiv_historical_saved_result";
     private static final String EXISTING_TEST_DATE = "prep_hiv_existing_test_date";
-    private static final String ACTUAL_TEST_DATE = "prep_hiv_actual_test_date";
+    static final String ACTUAL_TEST_DATE = "prep_hiv_actual_test_date";
     private static final String RECEIVED_RESULTS = "tested_received_results";
 
     private static final String ENCOUNTER = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;

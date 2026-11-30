@@ -43,19 +43,22 @@ actions:
   - "isRelevant = true"
 ---
 name: step1_prep_hiv_new_test
-description: distinguish a carried MARP result from an HIV test performed today
+description: distinguish a suggested MARP result from an HIV test performed today
 priority: 1
-condition: "global_prep_hiv_carried_suggestion && step1_prep_hiv_testing == 'tested_received_results'
+condition: "global_prep_hiv_marp_suggestion && step1_prep_hiv_testing == 'tested_received_results'
             && (step1_prep_hiv_result == 'positive' || step1_prep_hiv_result == 'negative' || step1_prep_hiv_result == 'indeterminate')"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_hiv_actual_test_date
-description: require the actual test date for a historical result without a matching saved date
+description: require an actual date for a historical result or an undated MARP suggestion
 priority: 1
-condition: "global_prep_hiv_historical_edit && step1_prep_hiv_testing == 'tested_received_results'
+condition: "step1_prep_hiv_testing == 'tested_received_results'
             && (step1_prep_hiv_result == 'positive' || step1_prep_hiv_result == 'negative' || step1_prep_hiv_result == 'indeterminate')
-            && (global_prep_hiv_existing_test_date == '' || global_prep_hiv_historical_saved_result != step1_prep_hiv_result)"
+            && ((global_prep_hiv_historical_edit
+                && (global_prep_hiv_existing_test_date == '' || global_prep_hiv_historical_saved_result != step1_prep_hiv_result))
+                || (global_prep_hiv_marp_suggestion && global_prep_hiv_marp_documented_date == ''
+                    && global_prep_hiv_marp_suggested_result == step1_prep_hiv_result && step1_prep_hiv_new_test != 'yes'))"
 actions:
   - "isRelevant = true"
 ---

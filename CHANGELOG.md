@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
-- Preserve a documented MARP HIV test date when accepting its result on a carried PrEP Screening draft, and distinguish a test performed today (UCSW-401).
+- Preserve documented MARP HIV test dates in PrEP Screening. Require the actual test date for an undated MARP suggestion on both same-day and carried drafts, and keep the explicit choice for a new test performed today (UCSW-401).
 
 - Use the original PrEP visit day for unanswered MARP-prefillable fields on an exact carried draft and retain saved clear values (UCSW-401).
 

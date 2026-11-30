@@ -36,10 +36,10 @@ public final class PrEPScreeningHtsPrefill {
     private static final String POSITIVE = "positive";
     private static final String INCONCLUSIVE = "inconclusive";
     private static final String INDETERMINATE = "indeterminate";
-    private static final String CARRIED = "prep_hiv_carried_suggestion";
-    private static final String CARRIED_RESULT = "prep_hiv_carried_result";
-    private static final String CARRIED_DATE = "prep_hiv_carried_date";
-    private static final String PROVENANCE = "prep_hiv_carried_source";
+    private static final String MARP_SUGGESTION = "prep_hiv_marp_suggestion";
+    private static final String SUGGESTED_RESULT = "prep_hiv_marp_suggested_result";
+    private static final String DOCUMENTED_DATE = "prep_hiv_marp_documented_date";
+    private static final String PROVENANCE = "prep_hiv_marp_source";
     private static final String NEW_TEST = "prep_hiv_new_test";
 
     private PrEPScreeningHtsPrefill() {
@@ -82,7 +82,7 @@ public final class PrEPScreeningHtsPrefill {
 
     public static JSONObject withSuggestion(JSONObject prepared, Visit selected, Event saved, String clientId,
                                             Calendar serviceDay, VisitRepository repository, Context context,
-                                            boolean allowOrdinarySuggestions, boolean carried)
+                                            boolean allowOrdinarySuggestions)
             throws JSONException {
         if (!"PrEP Screening".equals(prepared.optString("encounter_type"))
                 || !PrEPOtherServicesActionHelper.hasPreparedStiFields(prepared, SCREENING)
@@ -118,11 +118,17 @@ public final class PrEPScreeningHtsPrefill {
                 return suggest(prepared, copy, fields, context, NOT_TESTED, null);
             default:
                 JSONObject launch = suggestResult(prepared, copy, fields, context, evidence.outcome);
-                if (carried && launch == copy && evidence.source != null
-                        && isResult(resultCode(evidence.outcome))) {
+                if (launch == copy && evidence.source != null && isResult(resultCode(evidence.outcome))) {
+                    if (selected == null) {
+                        return prepared;
+                    }
                     String date = PrEPScreeningHtsSource.documentedDate(evidence.source, serviceDay);
                     JsonFormUtils.getFieldJSONObject(fields, PrEPScreeningHivHistory.TEST_DATE).put("value", date);
-                    global.put(CARRIED, true).put(CARRIED_RESULT, resultCode(evidence.outcome)).put(CARRIED_DATE, date);
+                    if (date.isEmpty()) {
+                        JsonFormUtils.getFieldJSONObject(fields, PrEPScreeningHivHistory.ACTUAL_TEST_DATE)
+                                .put("max_date", PrEPScreeningHivHistory.clinicDay().toString("dd-MM-yyyy"));
+                    }
+                    global.put(MARP_SUGGESTION, true).put(SUGGESTED_RESULT, resultCode(evidence.outcome)).put(DOCUMENTED_DATE, date);
                     launch.put(PROVENANCE, new JSONObject()
                             .put("client", clientId).put("visit", selected.getVisitId())
                             .put("submission", selected.getFormSubmissionId())
@@ -133,16 +139,16 @@ public final class PrEPScreeningHtsPrefill {
         }
     }
 
-    public static boolean hasCarriedSuggestion(JSONObject prepared) {
+    public static boolean hasMarpSuggestion(JSONObject prepared) {
         JSONObject global = prepared.optJSONObject("global");
-        return global != null && global.optBoolean(CARRIED);
+        return global != null && global.optBoolean(MARP_SUGGESTION);
     }
 
     public static void removeNewTestDeclaration(Event screening) {
         screening.getObs().removeIf(obs -> obs != null && NEW_TEST.equals(obs.getFormSubmissionField()));
     }
 
-    public static void verifyCarriedSave(JSONObject prepared, JSONObject returned, Visit selected, Event saved,
+    public static void verifyMarpSuggestionSave(JSONObject prepared, JSONObject returned, Visit selected, Event saved,
                                          Event returnedEvent, VisitRepository repository, Calendar serviceDay,
                                          LocalDate clinicDay) throws JSONException {
         JSONObject global = prepared.getJSONObject("global");
@@ -151,8 +157,8 @@ public final class PrEPScreeningHtsPrefill {
                 || !selected.getBaseEntityId().equals(provenance.optString("client"))
                 || !selected.getVisitId().equals(provenance.optString("visit"))
                 || !selected.getFormSubmissionId().equals(provenance.optString("submission"))
-                || !PrEPScreeningHivHistory.clinicDay(serviceDay.getTimeInMillis()).isBefore(clinicDay)) {
-            throw new JSONException("The carried PrEP Screening selection changed");
+                || PrEPScreeningHivHistory.clinicDay(serviceDay.getTimeInMillis()).isAfter(clinicDay)) {
+            throw new JSONException("The selected PrEP Screening changed");
         }
         String date = PrEPScreeningHtsSource.answer(returnedEvent, PrEPScreeningHivHistory.TEST_DATE);
         String result = PrEPScreeningHtsSource.answer(returnedEvent, PrEPScreeningHivHistory.RESULT);
@@ -160,15 +166,18 @@ public final class PrEPScreeningHtsPrefill {
         if (date == null || result == null || testing == null) {
             throw new JSONException("Ambiguous returned PrEP HIV answers");
         }
-        if (date.isEmpty() || "0".equals(date)) {
+        boolean unsetDate = date.isEmpty() || "0".equals(date);
+        // Only the established test-date field persists. The picker is provider input for this Save.
+        returnedEvent.getObs().removeIf(obs -> obs != null
+                && (PrEPScreeningHivHistory.ACTUAL_TEST_DATE.equals(obs.getFormSubmissionField())
+                || (unsetDate && PrEPScreeningHivHistory.TEST_DATE.equals(obs.getFormSubmissionField()))));
+        if (unsetDate) {
             // The wizard serializes an empty hidden calculation as zero.
-            returnedEvent.getObs().removeIf(obs -> obs != null
-                    && PrEPScreeningHivHistory.TEST_DATE.equals(obs.getFormSubmissionField()));
             date = "";
         }
         if (!TESTED_RECEIVED_RESULTS.equals(testing) || !isResult(result)) {
             if (StringUtils.isNotBlank(date)) {
-                throw new JSONException("Unexpected carried PrEP HIV test date");
+                throw new JSONException("Unexpected PrEP HIV test date");
             }
             return;
         }
@@ -183,24 +192,22 @@ public final class PrEPScreeningHtsPrefill {
                 first, true);
         if (evidence.source == null || !evidence.source.getVisitId().equals(provenance.optString("sourceVisit"))
                 || !evidence.source.getFormSubmissionId().equals(provenance.optString("sourceSubmission"))
-                || !result.equals(global.optString(CARRIED_RESULT)) || !result.equals(resultCode(evidence.outcome))) {
-            throw new JSONException("The carried PrEP HIV result or MARP source changed");
+                || !result.equals(global.optString(SUGGESTED_RESULT)) || !result.equals(resultCode(evidence.outcome))) {
+            throw new JSONException("The PrEP HIV suggestion or MARP source changed");
         }
         String verifiedDate = PrEPScreeningHtsSource.documentedDate(evidence.source, serviceDay);
-        if (!verifiedDate.equals(global.optString(CARRIED_DATE))) {
-            throw new JSONException("The carried PrEP HIV test date evidence changed");
+        if (!verifiedDate.equals(global.optString(DOCUMENTED_DATE))) {
+            throw new JSONException("The MARP HIV test date evidence changed");
         }
         if (verifiedDate.isEmpty()) {
-            verifyUndatedCarriedSave();
-        }
-        if (!verifiedDate.equals(date)) {
+            String actualDate = CoreJsonFormUtils.getValue(returned, PrEPScreeningHivHistory.ACTUAL_TEST_DATE);
+            LocalDate actualDay = PrEPScreeningHivHistory.parseFormDate(actualDate);
+            if (actualDay == null || actualDay.isAfter(clinicDay) || !actualDate.equals(date)) {
+                throw new JSONException("Invalid actual HIV test date for the MARP result");
+            }
+        } else if (!verifiedDate.equals(date)) {
             throw new JSONException("The returned HIV test date does not match the MARP source");
         }
-    }
-
-    private static void verifyUndatedCarriedSave() throws JSONException {
-        // Leave the draft untouched pending the programme decision on an unchanged undated suggestion.
-        throw new JSONException("No approved Save path for an undated carried HIV suggestion");
     }
 
     private static PrEPScreeningHtsSource.Evidence readEvidence(VisitRepository repository, String clientId,

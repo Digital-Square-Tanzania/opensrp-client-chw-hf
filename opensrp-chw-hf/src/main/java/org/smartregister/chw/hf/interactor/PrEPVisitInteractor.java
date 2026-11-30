@@ -796,9 +796,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
                 // The first-Screening HTS rule also applies to a verified New Visit Type on an older draft.
                 launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, serviceDay,
-                        repository, context, allowOrdinarySuggestions,
-                        PrEPScreeningHivHistory.clinicDay(serviceDay.getTimeInMillis())
-                                .isBefore(PrEPScreeningHivHistory.clinicDay(now.getTime())));
+                        repository, context, allowOrdinarySuggestions);
                 if (allowOrdinarySuggestions) {
                     launch = PrEPScreeningStiEducationPrefill.withSuggestion(launch, selected, saved, clientId,
                             serviceDay, repository, context);
@@ -1126,11 +1124,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 JSONObject returned = new JSONObject(card.savedForm);
                 PrEPScreeningHtsPrefill.removeNewTestDeclaration(savedCard);
-                if (!historyEdit && PrEPScreeningHtsPrefill.hasCarriedSuggestion(prepared)) {
+                if (!historyEdit && PrEPScreeningHtsPrefill.hasMarpSuggestion(prepared)) {
                     if (!isExactSavedEvent(previous, event)) {
-                        throw new IllegalStateException("The carried PrEP Screening event changed");
+                        throw new IllegalStateException("The selected PrEP Screening event changed");
                     }
-                    PrEPScreeningHtsPrefill.verifyCarriedSave(prepared, returned, previous, event, savedCard,
+                    PrEPScreeningHtsPrefill.verifyMarpSuggestionSave(prepared, returned, previous, event, savedCard,
                             visitRepository(), marpPrefillDay(previous, now, zone), clinicDay);
                 }
                 PrEPScreeningHepatitis.retainLinks(event == null ? savedCard : event, savedCard,
