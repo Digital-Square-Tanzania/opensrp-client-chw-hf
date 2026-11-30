@@ -168,7 +168,7 @@ public class KvpOtherServiceInteractor extends BaseKvpVisitInteractor {
             if (event == null || initial == null) {
                 throw new IllegalStateException("The Other Services answers could not be read");
             }
-            if (!answers(initial).equals(answers(event))) {
+            if (!serviceAnswers(initial).equals(serviceAnswers(event))) {
                 Event prior = MarpPepVisitInteractor.readEvent(current);
                 MarpPepVisitInteractor.setVisitDate(event, current.getDate());
                 MarpOtherServicesHistory.linkCorrection(event, prior, current);
@@ -186,12 +186,15 @@ public class KvpOtherServiceInteractor extends BaseKvpVisitInteractor {
         }
     }
 
-    private static Map<String, Set<Object>> answers(Event event) {
+    static Map<String, Set<Object>> serviceAnswers(Event event) {
         Map<String, Set<Object>> answers = new HashMap<>();
         if (event.getObs() != null) {
             for (Obs obs : event.getObs()) {
-                if (!"kvp_visit_date".equals(obs.getFormSubmissionField()) && obs.getValues() != null) {
-                    answers.computeIfAbsent(obs.getFormSubmissionField(), key -> new HashSet<>()).addAll(obs.getValues());
+                String field = obs.getFormSubmissionField();
+                // Native Form adds timing metadata on Save, even when the service answers are unchanged.
+                if (!"kvp_visit_date".equals(field) && !"start".equals(field) && !"end".equals(field)
+                        && obs.getValues() != null) {
+                    answers.computeIfAbsent(field, key -> new HashSet<>()).addAll(obs.getValues());
                 }
             }
         }

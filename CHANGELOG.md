@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Leave the selected MARP Other Services History record unchanged when Save and Submit return the same answers (UCSW-397).
+
 - Select Core `2.2.7-KITUONI-UCSW-401-DIABETES-TIMESTAMPS-SNAPSHOT` to restore Submit for verified carried PrEP drafts with earlier lock timestamps (UCSW-401).
 
 - Preserve documented MARP HIV test dates in PrEP Screening. Require the actual test date for an undated MARP suggestion on both same-day and carried drafts, and keep the explicit choice for a new test performed today (UCSW-401).
