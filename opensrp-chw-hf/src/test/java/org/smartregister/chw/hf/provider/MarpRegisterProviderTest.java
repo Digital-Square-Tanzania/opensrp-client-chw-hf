@@ -1,7 +1,6 @@
 package org.smartregister.chw.hf.provider;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -20,12 +19,16 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.VectorDrawable;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
@@ -113,19 +116,37 @@ public class MarpRegisterProviderTest {
     }
 
     @Test
-    public void inflatesTheApprovedTitleBodyBackgroundAndChevronColors() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void inflatesTheApprovedGeometryTypographyAndPalette() {
         Context context = RuntimeEnvironment.application;
         MarpRegisterProvider provider = new MarpRegisterProvider(context, null, null, Collections.emptySet());
         RegisterViewHolder row = provider.createViewHolder(new FrameLayout(context));
         TextView metadata = row.itemView.findViewById(R.id.marp_register_metadata);
         ImageView chevron = (ImageView) ((ViewGroup) row.itemView).getChildAt(1);
+        LinearLayout.LayoutParams metadataParams = (LinearLayout.LayoutParams) metadata.getLayoutParams();
+        LinearLayout.LayoutParams chevronParams = (LinearLayout.LayoutParams) chevron.getLayoutParams();
 
+        assertEquals(dp(context, 84), row.itemView.getMinimumHeight());
+        assertEquals(dp(context, 16), row.itemView.getPaddingStart());
+        assertEquals(dp(context, 14), row.itemView.getPaddingEnd());
+        assertEquals(dp(context, 12), row.itemView.getPaddingTop());
+        assertEquals(dp(context, 12), row.itemView.getPaddingBottom());
+        assertEquals(dp(context, 3), metadataParams.topMargin);
+        assertEquals(dp(context, 12), chevronParams.getMarginStart());
+        assertEquals(dp(context, 20), chevronParams.width);
+        assertEquals(dp(context, 20), chevronParams.height);
+        assertEquals(sp(context, 14.5f), row.patientName.getTextSize(), 0.01f);
+        assertEquals(500, row.patientName.getTypeface().getWeight());
+        assertEquals(sp(context, 12f), metadata.getTextSize(), 0.01f);
+        assertEquals(400, metadata.getTypeface().getWeight());
         assertEquals(0xFFFFFFFF, ((ColorDrawable) row.itemView.getBackground()).getColor());
         assertEquals(0xFF0F1A26, row.patientName.getCurrentTextColor());
         assertEquals(0xFF6A7686, metadata.getCurrentTextColor());
-        assertNotNull(chevron.getDrawable());
-        assertNotNull(chevron.getImageTintList());
-        assertEquals(0xFFC0C0C0, chevron.getImageTintList().getDefaultColor());
+        assertTrue(chevron.getDrawable() instanceof VectorDrawable);
+        assertTrue(chevron.getDrawable().isAutoMirrored());
+        assertEquals(dp(context, 20), chevron.getDrawable().getIntrinsicWidth());
+        assertEquals(dp(context, 20), chevron.getDrawable().getIntrinsicHeight());
+        assertEquals(0xFFC0C0C0, context.getColor(R.color.mama_kinara_chevron));
     }
 
     @Test
@@ -190,6 +211,7 @@ public class MarpRegisterProviderTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void allowsTheEntireLocalizedCaptionToWrapAtLargerFontSizes() {
         Context app = RuntimeEnvironment.application;
         for (String language : Arrays.asList("en", "sw")) {
@@ -200,11 +222,22 @@ public class MarpRegisterProviderTest {
             MarpRegisterProvider provider = new MarpRegisterProvider(context, null, null, Collections.emptySet());
             RegisterViewHolder row = provider.createViewHolder(new FrameLayout(context));
             TextView metadata = row.itemView.findViewById(R.id.marp_register_metadata);
-            provider.getView(null, person("long", "pregnant_breastfeeding_high_risk", "Village", null), row);
+            CommonPersonObjectClient client = person("long", "pregnant_breastfeeding_high_risk", "Village", null);
+            client.getColumnmaps().put("first_name", "Synthetic Long Given Name");
+            provider.getView(null, client, row);
+            row.itemView.measure(View.MeasureSpec.makeMeasureSpec(dp(context, 160), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
 
             String expected = "en".equals(language) ? "Pregnant or breastfeeding women at high risk"
                     : "Wajawazito na wanaonyonyesha walio katika hatari";
             assertEquals(expected + " · Village", metadata.getText().toString());
+            assertTrue(row.patientName.getLineCount() > 1);
+            assertTrue(metadata.getLineCount() > 2);
+            assertTrue(row.itemView.getMeasuredHeight() > row.itemView.getMinimumHeight());
+            assertEquals(row.patientName.length(),
+                    row.patientName.getLayout().getLineEnd(row.patientName.getLineCount() - 1));
+            assertEquals(metadata.length(), metadata.getLayout().getLineEnd(metadata.getLineCount() - 1));
+            assertNull(row.patientName.getEllipsize());
             assertNull(metadata.getEllipsize());
             assertEquals(Integer.MAX_VALUE, metadata.getMaxLines());
             assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, metadata.getLayoutParams().height);
@@ -250,6 +283,17 @@ public class MarpRegisterProviderTest {
         assertEquals(0, text.getSpanStart(spans[0]));
         assertEquals(caption.length(), text.getSpanEnd(spans[0]));
         assertEquals(0xFF218CC5, spans[0].getForegroundColor());
+        assertEquals(0, text.getSpans(0, text.length(), StyleSpan.class).length);
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
+    }
+
+    private static float sp(Context context, float value) {
+        return TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, value, context.getResources().getDisplayMetrics());
     }
 
     private static CommonPersonObjectClient person(String id, String category, String village, String sex) {
