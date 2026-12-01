@@ -35,13 +35,17 @@ import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.util.LangUtils;
 
 import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
 import java.util.regex.Pattern;
 
 import timber.log.Timber;
@@ -95,6 +99,12 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     private static class KvpPrEPMedicalHistoryActivityFlv extends DefaultAncMedicalHistoryActivityFlv {
         private static final String PREFERRED_TYPE = "prep_preferred_type";
         private static final String OTHER_SPECIFICATION = "prep_preferred_type_other_specification";
+        private static final String VISIT_TYPE = "visit_type";
+        private static final String SIDE_EFFECTS = "prep_side_effects";
+        private static final String OTHER_SIDE_EFFECT = "other_prep_side_effects";
+        private static final String OTHER_EFFECT_CODE = "others";
+        private static final List<String> VISIT_TYPE_CHOICES = Arrays.asList(
+                "new_client", "returning_client", "transfer_in", "visited_another_facility");
         private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
 
         private final StyleSpan boldSpan = new StyleSpan(android.graphics.Typeface.BOLD);
@@ -131,7 +141,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                         days = Days.daysBetween(new DateTime(visits.get(visits.size() - 1).getDate()), new DateTime()).getDays();
                     }
 
-                    String[] visitTypeParams = {"place", "visit_type"};
+                    String[] visitTypeParams = {"place", VISIT_TYPE};
                     extractVisitDetails(visits, visitTypeParams, visitDetails, x, context);
 
                     String[] prepScreeningParams = {"diabetes", "blood_pressure", "kidney_disease", ""};
@@ -146,7 +156,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     String[] prepInitiationServicesParams = {"prep_status", PrEPDispensing.PILLS,
                             PrEPDispensing.DATE, PrEPDispensing.DAYS, "prep_adherence", "poor_prep_adherence_reason",
-                            "other_poor_prep_adherence_reason", "prep_side_effects", "other_prep_side_effects",
+                            "other_poor_prep_adherence_reason", SIDE_EFFECTS, OTHER_SIDE_EFFECT,
                             "reasons_stopping_prep", "other_reason_stopping_prep", "next_visit_date"};
                     extractVisitDetails(visits, prepInitiationServicesParams, visitDetails, x, context);
 
@@ -310,9 +320,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 return null;
             }
             VisitDetail detail = details.get(0);
-            // A detail can omit its owner. The exact visit ID links it to the client-scoped row.
-            if (detail == null || !field.equals(detail.getVisitKey()) || !visit.getVisitId().equals(detail.getVisitId())
-                    || (StringUtils.isNotBlank(detail.getBaseEntityId()) && !memberId.equals(detail.getBaseEntityId()))) {
+            if (!isSelectedDetail(visit, field, detail)) {
                 return null;
             }
 
@@ -324,6 +332,12 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             } catch (JSONException e) {
                 return null;
             }
+        }
+
+        private boolean isSelectedDetail(Visit visit, String field, VisitDetail detail) {
+            // A detail can omit its owner. The exact visit ID links it to the client-scoped row.
+            return detail != null && field.equals(detail.getVisitKey()) && visit.getVisitId().equals(detail.getVisitId())
+                    && (StringUtils.isBlank(detail.getBaseEntityId()) || memberId.equals(detail.getBaseEntityId()));
         }
 
         private String singleObservationValue(JSONObject observation, String field) {
@@ -434,7 +448,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                             int resource = PrEPScreeningWeightCriterion.FIELD.equals(entry.getKey())
                                     ? R.string.prep_client_weight
                                     : context.getResources().getIdentifier("prep_" + entry.getKey(), "string", context.getPackageName());
-                            evaluateView(context, vals, visitDetailTv, entry.getKey(), resource, "");
+                            if (!renderLocalizedPrEPAnswer(visits.get(x), context, visitDetailTv, entry.getKey(),
+                                    resource, entry.getValue())) {
+                                evaluateView(context, vals, visitDetailTv, entry.getKey(), resource, "");
+                            }
                         } catch (Exception e) {
                             Timber.e(e);
                         }
@@ -509,10 +526,133 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
         }
 
+        private boolean renderLocalizedPrEPAnswer(Visit visit, Context context, TextView row, String field,
+                                                  int title, String previousText) {
+            if (!VISIT_TYPE.equals(field) && !SIDE_EFFECTS.equals(field) && !OTHER_SIDE_EFFECT.equals(field)) {
+                return false;
+            }
+            if (!Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
+                    || StringUtils.isNotBlank(visit.getParentVisitID()) || StringUtils.isBlank(memberId)
+                    || !memberId.equals(visit.getBaseEntityId())
+                    || StringUtils.isBlank(visit.getVisitId()) || visit.getVisitDetails() == null) {
+                return false;
+            }
+            if (OTHER_SIDE_EFFECT.equals(field)) {
+                if (!getSelectedCodes(visit, SIDE_EFFECTS).contains(OTHER_EFFECT_CODE)) {
+                    return false;
+                }
+                String literal = getOtherSideEffect(visit);
+                if (literal == null || !NON_WHITESPACE.matcher(literal).find()) {
+                    return false;
+                }
+                row.setText(historyRowTitle(context, title).append(literal).append("\n"));
+                return true;
+            }
+
+            List<String> codes = getSelectedCodes(visit, field);
+            if (codes.isEmpty()) {
+                return false;
+            }
+            boolean visitType = VISIT_TYPE.equals(field);
+            Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+            ResourceBundle captions = ResourceBundle.getBundle(visitType ? "prep_visit_type" : "prep_initiation", locale);
+            String[] previousValues = StringUtils.split(previousText, ',');
+            SpannableStringBuilder text = historyRowTitle(context, title);
+            boolean localized = false;
+            for (int index = 0; index < codes.size(); index++) {
+                String code = codes.get(index);
+                String key = visitType ? code : SIDE_EFFECTS + "_" + code;
+                boolean known = visitType ? VISIT_TYPE_CHOICES.contains(code)
+                        : !"prompt".equals(code) && captions.containsKey(key);
+                String value;
+                if (known) {
+                    value = captions.getString(key);
+                    localized = true;
+                } else {
+                    String fallback = previousValues != null && previousValues.length == codes.size()
+                            ? previousValues[index].trim() : code;
+                    value = getStringResource(context, "", fallback);
+                }
+                if (codes.size() > 1) {
+                    text.append(value + "\n", new BulletSpan(10), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    text.append(value).append("\n");
+                }
+            }
+            if (localized) {
+                row.setText(text);
+            }
+            return localized;
+        }
+
+        private List<String> getSelectedCodes(Visit visit, String field) {
+            List<String> codes = new ArrayList<>();
+            List<VisitDetail> details = visit.getVisitDetails().get(field);
+            if (details == null) {
+                return codes;
+            }
+            for (VisitDetail detail : details) {
+                if (!isSelectedDetail(visit, field, detail)) {
+                    continue;
+                }
+                JSONArray values = getSelectedChoiceValues(visit, field, detail, details.size() == 1);
+                if (values != null) {
+                    for (int index = 0; index < values.length(); index++) {
+                        Object value = values.opt(index);
+                        if (value instanceof String && StringUtils.isNotBlank((String) value)) {
+                            codes.add(((String) value).trim());
+                        }
+                    }
+                } else if (StringUtils.isNotBlank(detail.getDetails())) {
+                    // Older rows may retain only the flattened, comma-separated codes.
+                    for (String value : detail.getDetails().split(",")) {
+                        if (StringUtils.isNotBlank(value)) {
+                            codes.add(value.trim());
+                        }
+                    }
+                }
+            }
+            return codes;
+        }
+
+        private JSONArray getSelectedChoiceValues(Visit visit, String field, VisitDetail detail, boolean singleDetail) {
+            try {
+                JSONObject observation = null;
+                if (StringUtils.isNotBlank(detail.getJsonDetails())) {
+                    observation = new JSONObject(detail.getJsonDetails());
+                } else if (singleDetail && isClientPrEPVisit(visit)) {
+                    observation = getProjectedObservation(visit, field);
+                }
+                if (observation != null && field.equals(observation.opt("formSubmissionField"))
+                        && field.equals(observation.opt("fieldCode"))) {
+                    return observation.optJSONArray("values");
+                }
+            } catch (JSONException e) {
+                Timber.w(e);
+            }
+            return null;
+        }
+
+        private String getOtherSideEffect(Visit visit) {
+            String literal = isClientPrEPVisit(visit) ? getSavedAnswer(visit, OTHER_SIDE_EFFECT) : null;
+            List<VisitDetail> details = visit.getVisitDetails().get(OTHER_SIDE_EFFECT);
+            if (literal == null && StringUtils.isBlank(visit.getJson()) && details != null && details.size() == 1) {
+                VisitDetail detail = details.get(0);
+                if (isSelectedDetail(visit, OTHER_SIDE_EFFECT, detail) && StringUtils.isBlank(detail.getJsonDetails())) {
+                    return detail.getDetails();
+                }
+            }
+            return literal;
+        }
+
+        private SpannableStringBuilder historyRowTitle(Context context, int title) {
+            return new SpannableStringBuilder()
+                    .append(context.getString(title), boldSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n");
+        }
+
         private void evaluateView(Context context, Map<String, String> vals, TextView tv, String valueKey, int viewTitleStringResource, String valuePrefixInStringResources) {
             if (StringUtils.isNotBlank(getMapValue(vals, valueKey))) {
-                SpannableStringBuilder spannableStringBuilder = new SpannableStringBuilder();
-                spannableStringBuilder.append(context.getString(viewTitleStringResource), boldSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n");
+                SpannableStringBuilder spannableStringBuilder = historyRowTitle(context, viewTitleStringResource);
 
                 String stringValue = getMapValue(vals, valueKey);
                 String[] stringValueArray;

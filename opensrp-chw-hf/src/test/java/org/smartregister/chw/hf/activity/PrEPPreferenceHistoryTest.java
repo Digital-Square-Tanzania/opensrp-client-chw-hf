@@ -1,6 +1,7 @@
 package org.smartregister.chw.hf.activity;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -67,6 +68,9 @@ import java.util.stream.Collectors;
 public class PrEPPreferenceHistoryTest {
     private static final String CLIENT = "synthetic-client";
     private static final String APPOINTMENT = "next_visit_date";
+    private static final String VISIT_TYPE = "visit_type";
+    private static final String SIDE_EFFECTS = "prep_side_effects";
+    private static final String OTHER_SIDE_EFFECT = "other_prep_side_effects";
     private static final String PREFERENCE = "prep_preferred_type";
     private static final String SPECIFICATION = "prep_preferred_type_other_specification";
     private static final String SPECIFIED = "MiXeD  name,  [Plan B]; Other (A/B).";
@@ -137,6 +141,171 @@ public class PrEPPreferenceHistoryTest {
     @Config(qualifiers = "sw")
     public void rendersDefaultEnglishAppointmentWithoutAppPreference() throws Exception {
         verifyAppointments("sw", null, "Next Appointment Date:", "Visit Type");
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void rendersVisitTypeAndSideEffectFormCaptionsInEnglishOnKiswahiliAndroid() throws Exception {
+        verifyVisitTypeAndSideEffects("en", List.of("New", "Return", "Transfer in",
+                        "Visited a different facility (refill/outreach/transit)"),
+                List.of("Nausea", "Abdominal pain", "Headache", "Diarrhoea", "Loss of appetite", "Dizziness",
+                        "Mild swelling at injection site", "Pain at injection site", "Itching at injection site",
+                        "Other", "None"));
+    }
+
+    @Test
+    public void rendersVisitTypeAndSideEffectFormCaptionsInKiswahiliOnEnglishAndroid() throws Exception {
+        verifyVisitTypeAndSideEffects("sw", List.of("Mteja mpya", "Marudio", "Amehamia",
+                        "Alitembelea kituo kingine (refill/outreach/transit)"),
+                List.of("Kichefuchefu", "Maumivu ya tumbo", "Maumivu ya kichwa", "Kuharisha", "Kukosa hamu ya kula",
+                        "Kizunguzungu", "Uvimbe mdogo sehemu iliyochomwa sindano", "Maumivu sehemu iliyochomwa sindano",
+                        "Muwasho sehemu iliyochomwa sindano", "Nyingine", "Hamna"));
+    }
+
+    @Test
+    public void displaysSavedMultipleEffectsAndLiteralOtherInEnglish() throws Exception {
+        verifyMultipleSideEffects("en", "Dizziness", "Other");
+    }
+
+    @Test
+    public void displaysSavedMultipleEffectsAndLiteralOtherInKiswahili() throws Exception {
+        verifyMultipleSideEffects("sw", "Kizunguzungu", "Nyingine");
+    }
+
+    @Test
+    public void preservesLiteralOtherWhenOnlyLegacyDetailsRemain() throws Exception {
+        String literal = "  Legacy, [literal]\n  text  ";
+        List<VisitDetail> legacy = seed("legacy-other", obs(SIDE_EFFECTS, "others"),
+                obs(OTHER_SIDE_EFFECT, literal));
+        saved.get(saved.size() - 1).setJson(null);
+        for (VisitDetail detail : legacy) {
+            detail.setJsonDetails(null);
+        }
+
+        View rendered = openHistory("sw");
+        assertHistoryField(rendered, "legacy-other", R.string.prep_other_prep_side_effects, literal);
+        assertHistoryField(rendered, "legacy-other", R.string.prep_prep_side_effects, "Nyingine");
+        closeReadOnlyHistory(null);
+    }
+
+    private void verifyVisitTypeAndSideEffects(String language, List<String> types, List<String> effects)
+            throws Exception {
+        List<String> visitCodes = List.of("new_client", "returning_client", "transfer_in", "visited_another_facility");
+        List<String> effectCodes = List.of("nausea", "abdominal_pain", "headache", "diarrhea", "loss_of_appetite",
+                "dizziness", "mild_swelling_at_injection_site", "pain_at_injection_site", "itching_at_injection_site",
+                "others", "no_side_effects");
+        Visit p8 = seedProjected("processed-p8", obs(VISIT_TYPE, "returning_client"),
+                obs(SIDE_EFFECTS, "no_side_effects"));
+        assertTrue(p8.getProcessed());
+        String p8Event = p8.getJson();
+        for (String code : visitCodes) {
+            seed("type-" + code, obs(VISIT_TYPE, code));
+        }
+        for (String code : effectCodes) {
+            seed("effect-" + code, obs(SIDE_EFFECTS, code));
+        }
+
+        List<VisitDetail> legacy = seed("legacy-code-only", obs(VISIT_TYPE, "transfer_in"),
+                obs(SIDE_EFFECTS, "nausea"));
+        saved.get(saved.size() - 1).setJson(null);
+        for (VisitDetail detail : legacy) {
+            detail.setJsonDetails(null);
+            detail.setHumanReadable("caption saved in a different language");
+        }
+        seed("unknown-and-missing", obs(VISIT_TYPE, "historical_type"), obs(SIDE_EFFECTS, " "));
+        seed("unknown-effect", obs(SIDE_EFFECTS, "historical_effect"));
+        seed("unknown-comma-effect", obs(SIDE_EFFECTS, "historical_effect, nausea"));
+        seed("missing", obs(APPOINTMENT, "01-01-2027"));
+
+        View rendered = openHistory(language);
+        assertEquals(List.of(history.getString(R.string.prep_visit_type) + "\n" + types.get(1) + "\n",
+                history.getString(R.string.prep_prep_side_effects) + "\n" + effects.get(10) + "\n"),
+                rowText(rendered, "processed-p8"));
+        for (int i = 0; i < visitCodes.size(); i++) {
+            assertHistoryField(rendered, "type-" + visitCodes.get(i), R.string.prep_visit_type, types.get(i));
+        }
+        for (int i = 0; i < effectCodes.size(); i++) {
+            assertHistoryField(rendered, "effect-" + effectCodes.get(i), R.string.prep_prep_side_effects, effects.get(i));
+        }
+        assertHistoryField(rendered, "legacy-code-only", R.string.prep_visit_type, types.get(2));
+        assertHistoryField(rendered, "legacy-code-only", R.string.prep_prep_side_effects, effects.get(0));
+        assertHistoryField(rendered, "unknown-and-missing", R.string.prep_visit_type, "historical_type");
+        assertNull(historyField(rendered, "unknown-and-missing", R.string.prep_prep_side_effects));
+        assertHistoryField(rendered, "unknown-effect", R.string.prep_prep_side_effects, "historical_effect");
+        assertHistoryField(rendered, "unknown-comma-effect", R.string.prep_prep_side_effects,
+                "historical_effect", "nausea");
+        assertNull(historyField(rendered, "missing", R.string.prep_visit_type));
+        assertNull(historyField(rendered, "missing", R.string.prep_prep_side_effects));
+        closeReadOnlyHistory(null);
+        assertEquals(p8Event, p8.getJson());
+    }
+
+    private void verifyMultipleSideEffects(String language, String dizziness, String other) throws Exception {
+        String literal = "  MiXeD, nausea\n  [A/B] & $5  ";
+        DateTime selectedTime = new DateTime(Instant.parse("2026-11-29T08:00:00.550Z").toEpochMilli());
+        Visit selected = seedProjected("processed-selected", selectedTime,
+                obs(SIDE_EFFECTS, "dizziness", "others", "legacy_effect"), obs(OTHER_SIDE_EFFECT, literal));
+        String adjacentText = "Different, literal\ntext ";
+        Visit adjacent = seedAppointmentVisit("adjacent", "2026-11-29T08:00:00.551Z",
+                obs(SIDE_EFFECTS, "others"), obs(OTHER_SIDE_EFFECT, adjacentText));
+        Visit draft = seedAppointmentVisit("draft", "2026-11-29T08:00:00.552Z",
+                obs(SIDE_EFFECTS, "others"), obs(OTHER_SIDE_EFFECT, "draft text"));
+        when(drafts.isPrEPVisitDraft("draft")).thenReturn(true);
+        String selectedEvent = selected.getJson();
+        String adjacentEvent = adjacent.getJson();
+
+        View rendered = openHistory(language);
+        assertHistoryField(rendered, "processed-selected", R.string.prep_prep_side_effects,
+                dizziness, other, "legacy_effect");
+        assertHistoryField(rendered, "processed-selected", R.string.prep_other_prep_side_effects, literal);
+        assertHistoryField(rendered, "adjacent", R.string.prep_prep_side_effects, other);
+        assertHistoryField(rendered, "adjacent", R.string.prep_other_prep_side_effects, adjacentText);
+        Visit displayed = history.loaded.get(0);
+        assertEquals(selected.getVisitId(), displayed.getVisitId());
+        assertEquals(selected.getFormSubmissionId(), displayed.getFormSubmissionId());
+        assertEquals(selected.getDate().getTime(), displayed.getDate().getTime());
+        assertEquals(adjacent.getFormSubmissionId(), history.loaded.get(1).getFormSubmissionId());
+        assertEquals(adjacent.getDate().getTime(), history.loaded.get(1).getDate().getTime());
+        assertFalse(history.loaded.stream().anyMatch(visit -> draft.getVisitId().equals(visit.getVisitId())));
+        assertSavedDetail(displayed, SIDE_EFFECTS, "dizziness, others, legacy_effect");
+        closeReadOnlyHistory(draft);
+        assertEquals(selectedEvent, selected.getJson());
+        assertEquals(adjacentEvent, adjacent.getJson());
+    }
+
+    private void closeReadOnlyHistory(Visit draft) {
+        history.onBackPressed();
+        assertTrue(history.isFinishing());
+        verify(visits).getVisits(CLIENT, PrEP_FOLLOWUP_VISIT);
+        for (Visit stored : saved) {
+            verify(drafts).isPrEPVisitDraft(stored.getVisitId());
+            if (stored != draft) {
+                verify(visits).getChildEvents(stored.getVisitId());
+                verify(details).getVisits(stored.getVisitId());
+            }
+        }
+        verifyNoMoreInteractions(visits, details, drafts);
+    }
+
+    private void assertHistoryField(View summary, String id, int title, String... values) {
+        TextView field = historyField(summary, id, title);
+        assertNotNull(id + " " + history.getString(title), field);
+        Spanned text = (Spanned) field.getText();
+        assertEquals(id, history.getString(title) + "\n" + String.join("\n", values) + "\n", text.toString());
+        assertEquals(id, values.length > 1 ? values.length : 0,
+                text.getSpans(0, text.length(), BulletSpan.class).length);
+    }
+
+    private TextView historyField(View summary, String id, int title) {
+        LinearLayout fields = row(summary, id).findViewById(R.id.visit_details_layout);
+        String heading = history.getString(title) + "\n";
+        for (int index = 0; index < fields.getChildCount(); index++) {
+            TextView field = (TextView) fields.getChildAt(index);
+            if (field.getVisibility() == View.VISIBLE && field.getText().toString().startsWith(heading)) {
+                return field;
+            }
+        }
+        return null;
     }
 
     private void verifyAppointments(String device, String language, String caption, String visitTypeCaption)
@@ -368,10 +537,14 @@ public class PrEPPreferenceHistoryTest {
     }
 
     private Visit seedProjected(String id, Obs... observations) throws Exception {
+        return seedProjected(id, new DateTime(FIXTURE_START + saved.size() * 1000L), observations);
+    }
+
+    private Visit seedProjected(String id, DateTime date, Obs... observations) throws Exception {
         org.smartregister.domain.Event event = new org.smartregister.domain.Event()
                 .withBaseEntityId(CLIENT).withFormSubmissionId("submission-" + id)
                 .withEventType(PrEP_FOLLOWUP_VISIT)
-                .withEventDate(new DateTime(FIXTURE_START + saved.size() * 1000L));
+                .withEventDate(date);
         Gson gson = new Gson();
         for (Obs observation : observations) {
             event.addObs(gson.fromJson(gson.toJson(observation), org.smartregister.domain.Obs.class));
