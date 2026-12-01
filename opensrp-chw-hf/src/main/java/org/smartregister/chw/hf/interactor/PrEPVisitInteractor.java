@@ -274,7 +274,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                                         || PrEPScreeningHivHistory.clinicDay(now.getTime()).equals(
                                                 PrEPScreeningHivHistory.clinicDay(DateTimeUtils.currentTimeMillis())))
                                     && (previous != null || canStartOrdinaryVisit(now, zone)),
-                            screeningCardSave);
+                            screeningCardSave, action == PrEPVisitWrite.SUBMIT
+                                    ? DateTimeUtils::currentTimeMillis : null);
                 }
                 if (replacement != null) {
                     visitId = replacement.getVisitId();

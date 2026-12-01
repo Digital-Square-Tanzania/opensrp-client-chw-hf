@@ -10,6 +10,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.smartregister.chw.kvp.repository.PrEPSubmitProof;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 
@@ -118,8 +119,13 @@ public final class PrEPScreeningTreatmentHistory {
             return withoutChoices(EvidenceState.UNVERIFIED);
         }
         try {
-            return read(repository.getReadableDatabase(), client, selectedVisit, selectedSubmission, asOf,
-                    context, treatmentField);
+            SQLiteDatabase db = repository.getReadableDatabase();
+            boolean kidney = treatmentField.condition == Condition.KIDNEY_DISEASE;
+            long schemaBefore = kidney ? schemaVersion(db) : 0;
+            Result result = read(db, client, selectedVisit, selectedSubmission, asOf, context, treatmentField);
+            // The first opted-in Submit may install the receipt schema between our read statements.
+            return !kidney || schemaBefore >= 0 && schemaBefore == schemaVersion(db)
+                    ? result : withoutChoices(EvidenceState.UNVERIFIED);
         } catch (JSONException | RuntimeException e) {
             Timber.d("PrEP Screening treatment history unavailable (%s)", e.getClass().getSimpleName());
             return withoutChoices(EvidenceState.UNVERIFIED);
@@ -128,13 +134,20 @@ public final class PrEPScreeningTreatmentHistory {
 
     private static Result read(SQLiteDatabase db, String client, String visit, String submission, long asOf,
                                ConditionContext context, TreatmentField field) throws JSONException {
-        boolean hasState;
-        try (Cursor table = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                new String[]{STATE})) {
-            hasState = table.moveToFirst();
-        }
+        boolean hasState = hasTable(db, STATE);
+        boolean kidney = field.condition == Condition.KIDNEY_DISEASE;
+        boolean hasMarker = kidney && hasState && PrEPSubmitProof.hasStateMarker(db);
+        boolean hasProof = kidney && hasTable(db, PrEPSubmitProof.TABLE);
         // Keep rows with missing state or malformed chronology visible so they cannot become false absence.
         String states = hasState ? STATE : "(SELECT NULL AS visit_id, NULL AS saved_at, NULL AS submitted WHERE 0)";
+        String proof = (hasMarker ? "s." + PrEPSubmitProof.STATE_MARKER : "NULL") + " AS proof_marker, "
+                + (hasProof ? "p.submission_id AS proof_submission, p.client_id AS proof_client, "
+                        + "p.encounter AS proof_encounter, p.version AS proof_version, p.valid AS proof_valid, "
+                        + "p.clinic_lock AS proof_lock, p.captured_at AS proof_at, p.event_sha AS proof_event, "
+                        + "p.visit_created AS proof_created, p.visit_updated AS proof_updated, "
+                        + "p.legacy_sha AS proof_legacy, p.treatment_sha AS proof_treatment, "
+                        + "(SELECT COUNT(*) FROM " + PrEPSubmitProof.TABLE + " q WHERE q.visit_id = p.visit_id "
+                        + "AND q.submission_id = p.submission_id) AS proof_count, " : "NULL AS proof_submission, ");
         String sql = "WITH input(client, encounter, selected_visit, selected_submission, as_of, treatment, legacy) AS "
                 + "(VALUES (?, ?, ?, ?, CAST(? AS INTEGER), ?, ?)), "
                 + "bounds AS (SELECT i.*, c.visit_json AS current_event, "
@@ -146,22 +159,26 @@ public final class PrEPScreeningTreatmentHistory {
                 + "AND " + uniqueIds("c") + ") "
                 + "SELECT cutoff, current_event, v.rowid AS candidate, v.form_submission_id AS submission, "
                 + "v.visit_id AS visit, v.visit_json AS event, v.pre_processed AS pending, v.processed, "
-                + "v.created_at, v.updated_at, s.saved_at, s.submitted, " + uniqueIds("v") + " AS unique_ids, "
+                + "v.created_at, v.updated_at, s.saved_at, s.submitted, " + uniqueIds("v") + " AS unique_ids, " + proof
                 + "t.visit_key AS treatment_key, t.json_details AS treatment_json, t.details AS treatment_value, "
                 + "t.created_at AS treatment_created, t.updated_at AS treatment_updated, "
+                + "t.visit_details_id AS treatment_id, t.parent_code AS treatment_parent, "
                 + "l.visit_key AS legacy_key, l.json_details AS legacy_json, l.details AS legacy_value, "
                 + "l.created_at AS legacy_created, l.updated_at AS legacy_updated, "
-                // Ordinary Submit can timestamp unrelated admission details after the saved-state instant.
+                + "l.visit_details_id AS legacy_id, l.parent_code AS legacy_parent, "
                 + "EXISTS (SELECT 1 FROM " + DETAILS + " d WHERE d.visit_id = v.visit_id "
-                + "AND ((d.visit_key = treatment AND (d.updated_at > s.saved_at OR d.rowid <> t.rowid)) "
-                + "OR (d.visit_key = legacy AND (d.updated_at > s.saved_at OR d.rowid <> l.rowid)))) "
-                + "AS conflicting_details "
-                + "FROM bounds LEFT JOIN " + VISITS + " v ON v.base_entity_id = client AND v.visit_type = encounter "
+                + "AND ((d.visit_key = treatment AND d.rowid <> t.rowid) OR (d.visit_key = legacy AND d.rowid <> l.rowid))) "
+                + "AS duplicate_details, "
+                + "EXISTS (SELECT 1 FROM " + DETAILS + " d WHERE d.visit_id = v.visit_id "
+                + "AND d.visit_key IN (treatment, legacy) AND d.updated_at > s.saved_at) AS legacy_late_details "
+                + "FROM bounds LEFT JOIN " + VISITS + " v ON v.base_entity_id = bounds.client AND v.visit_type = bounds.encounter "
                 + "AND (selected_visit = '' OR (v.visit_id IS NOT selected_visit "
                 + "AND v.form_submission_id IS NOT selected_submission)) "
                 + "LEFT JOIN " + states + " s ON s.visit_id = v.visit_id "
                 + "LEFT JOIN " + DETAILS + " t ON t.visit_id = v.visit_id AND t.visit_key = treatment "
-                + "LEFT JOIN " + DETAILS + " l ON l.visit_id = v.visit_id AND l.visit_key = legacy";
+                + "LEFT JOIN " + DETAILS + " l ON l.visit_id = v.visit_id AND l.visit_key = legacy"
+                + (hasProof ? " LEFT JOIN " + PrEPSubmitProof.TABLE + " p ON p.visit_id = v.visit_id "
+                        + "AND p.submission_id = v.form_submission_id" : "");
         String[] args = {client, PrEP_FOLLOWUP_VISIT, visit == null ? "" : visit, submission == null ? "" : submission,
                 Long.toString(asOf), field.field, field.condition.legacyField};
         try (Cursor rows = db.rawQuery(sql, args)) {
@@ -179,33 +196,93 @@ public final class PrEPScreeningTreatmentHistory {
                 if (rows.isNull(rows.getColumnIndexOrThrow("candidate"))) {
                     break;
                 }
+                boolean prospective = text(rows, "proof_marker") != null || text(rows, "proof_submission") != null;
                 long submitted = integer(rows, "submitted");
-                if (submitted == 0 && integer(rows, "processed") == 0) {
+                if (!prospective && submitted == 0 && integer(rows, "processed") == 0) {
                     continue; // An explicit ordinary draft has no submission to consider.
                 }
                 long created = integer(rows, "created_at");
                 long saved = integer(rows, "saved_at");
                 long updated = integer(rows, "updated_at");
-                boolean ordered = created > 0 && created <= saved && saved <= updated;
-                if (ordered && saved >= cutoff) {
+                long submissionTime = saved;
+                if (prospective) {
+                    submissionTime = verifiedCapture(rows, client, created, saved, updated, submitted);
+                    if (submissionTime <= 0) {
+                        return withoutChoices(EvidenceState.UNVERIFIED);
+                    }
+                }
+                boolean ordered = prospective || created > 0 && created <= saved && saved <= updated;
+                if (ordered && submissionTime >= cutoff) {
                     continue;
                 }
-                Result result = evidence(rows, client, field, ordered && updated < cutoff && submitted == 1);
+                Result result = evidence(rows, client, field, ordered && updated < cutoff && submitted == 1,
+                        submissionTime, prospective);
                 if (result == null) {
                     continue; // This event has no earlier answer for this condition.
                 }
                 if (!ordered) {
                     return withoutChoices(EvidenceState.UNVERIFIED); // Cannot establish its place in history.
                 }
-                if (saved == latestSubmit) {
+                if (submissionTime == latestSubmit) {
                     latest = withoutChoices(EvidenceState.UNVERIFIED); // No proven order between tied rows.
-                } else if (saved > latestSubmit) {
+                } else if (submissionTime > latestSubmit) {
                     latest = result;
-                    latestSubmit = saved;
+                    latestSubmit = submissionTime;
                 }
             } while (rows.moveToNext());
             return latest;
         }
+    }
+
+    private static long schemaVersion(SQLiteDatabase db) {
+        try (Cursor schema = db.rawQuery("PRAGMA schema_version", null)) {
+            return schema.moveToFirst() ? integer(schema, "schema_version") : -1;
+        }
+    }
+
+    private static boolean hasTable(SQLiteDatabase db, String name) {
+        try (Cursor table = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                new String[]{name})) {
+            return table.moveToFirst();
+        }
+    }
+
+    private static long verifiedCapture(Cursor row, String client, long created, long saved, long updated,
+                                        long submitted) {
+        String submission = text(row, "submission");
+        if (StringUtils.isBlank(submission) || !submission.equals(text(row, "proof_marker"))
+                || !submission.equals(text(row, "proof_submission"))) {
+            return -1;
+        }
+        long captured = integer(row, "proof_at");
+        if (integer(row, "proof_count") != 1 || integer(row, "proof_version") != PrEPSubmitProof.VERSION
+                || integer(row, "proof_valid") != 1
+                || submitted != 1 || integer(row, "unique_ids") != 1 || integer(row, "duplicate_details") != 0
+                || created <= 0 || updated < created || saved <= 0 || captured < Math.max(saved, updated)
+                || integer(row, "proof_lock") != saved || integer(row, "proof_created") != created
+                || integer(row, "proof_updated") != updated || !client.equals(text(row, "proof_client"))
+                || !PrEP_FOLLOWUP_VISIT.equals(text(row, "proof_encounter"))
+                || !PrEPSubmitProof.eventDigest(text(row, "event")).equals(text(row, "proof_event"))
+                || !matchesProofDetail(row, "legacy", created, captured)
+                || !matchesProofDetail(row, "treatment", created, captured)) {
+            return -1;
+        }
+        String legacyId = text(row, "legacy_id");
+        return legacyId != null && legacyId.equals(text(row, "treatment_id")) ? -1 : captured;
+    }
+
+    private static boolean matchesProofDetail(Cursor row, String column, long visitCreated, long captured) {
+        String expected = text(row, "proof_" + column);
+        String key = text(row, column + "_key");
+        if (key == null) {
+            return expected == null;
+        }
+        String id = text(row, column + "_id");
+        long created = integer(row, column + "_created");
+        long updated = integer(row, column + "_updated");
+        return StringUtils.isNotBlank(id) && created >= visitCreated && updated >= created && updated <= captured
+                && PrEPSubmitProof.detailDigest(id, key, text(row, column + "_parent"),
+                        text(row, column + "_value"), text(row, column + "_json"), created, updated).equals(expected);
     }
 
     private static String uniqueIds(String row) {
@@ -214,7 +291,8 @@ public final class PrEPScreeningTreatmentHistory {
                 + row + ".form_submission_id) = 1)";
     }
 
-    private static Result evidence(Cursor row, String client, TreatmentField field, boolean submittedInTime) {
+    private static Result evidence(Cursor row, String client, TreatmentField field, boolean submittedInTime,
+                                   long detailCutoff, boolean prospective) {
         String submission = text(row, "submission");
         String legacy = field.condition.legacyField;
         try {
@@ -240,7 +318,8 @@ public final class PrEPScreeningTreatmentHistory {
             }
             boolean hasTreatment = answer != null || text(row, "treatment_key") != null;
             boolean hasLegacy = oldAnswer != null || text(row, "legacy_key") != null;
-            if (!ordinarySubmission || integer(row, "conflicting_details") != 0) {
+            if (!ordinarySubmission || integer(row, "duplicate_details") != 0
+                    || !prospective && integer(row, "legacy_late_details") != 0) {
                 // An edit can also remove the originally submitted observation.
                 return withoutChoices(EvidenceState.UNVERIFIED);
             }
@@ -249,10 +328,10 @@ public final class PrEPScreeningTreatmentHistory {
             }
             if (!submittedInTime || StringUtils.isBlank(text(row, "visit")) || integer(row, "unique_ids") != 1
                     || hasTreatment && hasLegacy && (kidneyContext == null
-                            || !matchesDetail(row, "legacy", legacy, legacy, oldAnswer))) {
+                            || !matchesDetail(row, "legacy", legacy, legacy, oldAnswer, detailCutoff))) {
                 return withoutChoices(EvidenceState.UNVERIFIED);
             }
-            if (hasTreatment && matchesDetail(row, "treatment", field.field, field.concept, answer)) {
+            if (hasTreatment && matchesDetail(row, "treatment", field.field, field.concept, answer, detailCutoff)) {
                 Treatment previous = field.codes.get(answer);
                 if (previous != null) {
                     List<Treatment> choices;
@@ -270,7 +349,7 @@ public final class PrEPScreeningTreatmentHistory {
                     return new Result(EvidenceState.VERIFIED_ANSWER, choices, previous, null, submission);
                 }
             }
-            if (hasLegacy && matchesDetail(row, "legacy", legacy, legacy, oldAnswer)) {
+            if (hasLegacy && matchesDetail(row, "legacy", legacy, legacy, oldAnswer, detailCutoff)) {
                 if ("treated".equals(oldAnswer) || "not_treated".equals(oldAnswer)) {
                     // The earlier code constrains available choices but is never today's selected answer.
                     List<Treatment> choices = "treated".equals(oldAnswer) ? ON_TREATMENT : ALL;
@@ -292,13 +371,13 @@ public final class PrEPScreeningTreatmentHistory {
                 && !((JSONObject) details).has(REPLACED_SUBMISSIONS));
     }
 
-    private static boolean matchesDetail(Cursor row, String column, String field, String concept, String answer)
-            throws JSONException {
+    private static boolean matchesDetail(Cursor row, String column, String field, String concept, String answer,
+                                         long cutoff) throws JSONException {
         long created = integer(row, column + "_created");
         long updated = integer(row, column + "_updated");
         String json = text(row, column + "_json");
         return answer != null && answer.equals(text(row, column + "_value"))
-                && created >= integer(row, "created_at") && created <= updated && updated <= integer(row, "saved_at")
+                && created >= integer(row, "created_at") && created <= updated && updated <= cutoff
                 && StringUtils.isNotBlank(json) && answer.equals(codedValue(new JSONObject(json), field, concept));
     }
 

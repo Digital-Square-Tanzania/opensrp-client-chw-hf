@@ -51,6 +51,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.Result;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.Treatment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.TreatmentField;
+import org.smartregister.chw.kvp.repository.PrEPSubmitProof;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 
@@ -396,6 +397,88 @@ public class PrEPScreeningTreatmentHistoryTest {
         sqlite.execSQL("UPDATE visit_details SET updated_at = 201 WHERE visit_id = 'latest'");
         assertEquals("old-submission", PrEPScreeningHistory.priorSubmission(repository, CLIENT, null, null, NOW));
         assertUnresolved(UNVERIFIED, select(DIABETES));
+    }
+
+    @Test
+    public void acceptsExactProspectiveNegativeAcrossCarriedLockAndCutoff() throws Exception {
+        prospectiveNegative(400);
+        assertNoHistory(KIDNEY_DISEASE);
+    }
+
+    @Test
+    public void excludesAnExactProspectiveSubmissionAtTheSelectedDraftCutoff() throws Exception {
+        prospectiveKidney(400, "treated");
+        putVisit("selected", "draft", CLIENT, PrEP_FOLLOWUP_VISIT, 400, 400, 401, 0, false);
+        assertEquals(NO_EARLIER_ANSWER, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft").evidence);
+        sqlite.execSQL("UPDATE visits SET created_at = 401 WHERE visit_id = 'selected'");
+        Result after = select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft");
+        assertEquals(VERIFIED_LEGACY, after.evidence);
+        assertEquals("prospective-submission", after.sourceSubmissionId);
+    }
+
+    @Test
+    public void neverFallsBackIfProspectiveProofIsMissingOrInvalid() throws Exception {
+        prospectiveNegative(400);
+        sqlite.execSQL("UPDATE prep_submit_kidney_proof SET valid = 0");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        sqlite.execSQL("DELETE FROM prep_submit_kidney_proof");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        sqlite.execSQL("DROP TABLE prep_submit_kidney_proof");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        assertNoHistory(DIABETES);
+        assertNoHistory(HYPERTENSION);
+    }
+
+    @Test
+    public void rejectsProspectiveWrongIdentityContentAndDuplicates() throws Exception {
+        prospectiveNegative(400);
+        sqlite.execSQL("UPDATE prep_submit_kidney_proof SET client_id = 'wrong-client'");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        sqlite.execSQL("UPDATE prep_submit_kidney_proof SET client_id = ?", new Object[]{CLIENT});
+        sqlite.execSQL("UPDATE prep_visit_state SET kidney_proof_submission = 'wrong-revision'");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        sqlite.execSQL("UPDATE prep_visit_state SET kidney_proof_submission = 'prospective-submission'");
+        sqlite.execSQL("UPDATE visit_details SET visit_details_id = 'wrong-detail'");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        sqlite.execSQL("UPDATE visit_details SET visit_details_id = 'prospective-detail'");
+        assertNoHistory(KIDNEY_DISEASE);
+        sqlite.execSQL("INSERT INTO visit_details SELECT * FROM visit_details");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+    }
+
+    @Test
+    public void rejectsAmbiguousProspectiveReceiptsEvenWhenTheirContentsAgree() throws Exception {
+        prospectiveNegative(400);
+        sqlite.execSQL("INSERT INTO prep_submit_kidney_proof SELECT * FROM prep_submit_kidney_proof");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+    }
+
+    private void prospectiveNegative(long capture) throws Exception {
+        prospectiveKidney(capture, "no_disease");
+    }
+
+    private void prospectiveKidney(long capture, String answer) throws Exception {
+        String visit = "prospective";
+        String submission = "prospective-submission";
+        String detail = "prospective-detail";
+        String key = "kidney_disease";
+        JSONObject observation = observation(key, key, answer);
+        long created = 300;
+        long lock = 290;
+        long updated = 395;
+        putVisit(visit, submission, CLIENT, PrEP_FOLLOWUP_VISIT, created, lock, updated, 1, true, observation);
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE)); // Unmarked evidence stays on the legacy path.
+        sqlite.execSQL("UPDATE visit_details SET visit_details_id = ?", new Object[]{detail});
+        sqlite.execSQL("ALTER TABLE prep_visit_state ADD COLUMN kidney_proof_submission TEXT");
+        sqlite.execSQL("UPDATE prep_visit_state SET kidney_proof_submission = ?", new Object[]{submission});
+        sqlite.execSQL("CREATE TABLE prep_submit_kidney_proof (visit_id TEXT, submission_id TEXT, client_id TEXT, "
+                + "encounter TEXT, version INTEGER, valid INTEGER, clinic_lock INTEGER, captured_at INTEGER, "
+                + "visit_created INTEGER, visit_updated INTEGER, event_sha TEXT, legacy_sha TEXT, treatment_sha TEXT)");
+        sqlite.execSQL("INSERT INTO prep_submit_kidney_proof VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, NULL)",
+                new Object[]{visit, submission, CLIENT, PrEP_FOLLOWUP_VISIT, lock, capture, created, updated,
+                        PrEPSubmitProof.eventDigest(event(CLIENT, PrEP_FOLLOWUP_VISIT, submission, observation).toString()),
+                        PrEPSubmitProof.detailDigest(detail, key, null, answer, observation.toString(),
+                                created + 1, created + 1)});
     }
 
     private void assertNoHistory(Condition condition) {
