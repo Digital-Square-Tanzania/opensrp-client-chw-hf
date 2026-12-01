@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Set the NACP build label to `1.5.0-Beta1` (versionCode 67). Compile host JVM tests with Java 11 and run them with Robolectric 4.13 (UCSW-366).
+
 - Process valid submitted MARP Biomedical cards when optional services were left untouched. Use Core `2.2.8-KITUONI-UCSW-407-BIOMEDICAL-SNAPSHOT` (UCSW-407).
 
 - Keep eligible Screening and Initiation available when an ordinary PrEP draft retains Visit Type from an earlier clinic day. Keep the original visit date and evaluate current renal restrictions on the live clinic day (UCSW-401).
