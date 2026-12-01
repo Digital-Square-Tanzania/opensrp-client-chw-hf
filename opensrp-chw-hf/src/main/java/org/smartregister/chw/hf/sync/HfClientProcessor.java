@@ -45,6 +45,7 @@ import org.smartregister.chw.hf.dao.HfPmtctDao;
 import org.smartregister.chw.hf.domain.hps_reports.HpsAnnualCensusRegister;
 import org.smartregister.chw.hf.repository.HpsAnnualCensorReportsRepository;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
+import org.smartregister.chw.hf.BuildConfig;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
@@ -106,6 +107,12 @@ public class HfClientProcessor extends CoreClientProcessor {
                         return storedDate;
                     }
                 }
+            }
+        }
+        if ("nacp".equals(BuildConfig.FLAVOR) && event.getDetails() != null) {
+            String clinicDay = event.getDetails().get(MarpEnrollmentDate.REGISTRATION_CLINIC_DAY);
+            if (MarpEnrollmentDate.isCalendarDate(clinicDay)) {
+                return clinicDay;
             }
         }
         return MarpEnrollmentDate.fromTimestamp(event.getEventDate().getMillis());
