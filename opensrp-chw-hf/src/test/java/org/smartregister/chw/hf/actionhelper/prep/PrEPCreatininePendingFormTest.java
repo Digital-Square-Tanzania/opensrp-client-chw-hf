@@ -33,6 +33,7 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.DateTimeUtils;
 import org.joda.time.LocalDate;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -51,7 +52,10 @@ import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
+import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
+import org.smartregister.chw.hf.sync.PrEPCreatinineProfileStore;
 import org.smartregister.chw.hf.sync.PrEPCreatinineRegistration;
 import org.smartregister.chw.hf.sync.PrEPCreatinineSpecimens;
 import org.smartregister.chw.kvp.KvpLibrary;
@@ -74,12 +78,15 @@ import org.smartregister.repository.Repository;
 import org.smartregister.util.FormUtils;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.function.LongSupplier;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28)
@@ -317,6 +324,153 @@ public class PrEPCreatininePendingFormTest {
         }
     }
 
+    @Test
+    public void englishReturningPriorLowUsesTheCollectionBasedBoundary() throws Exception {
+        returningPriorLow("en", "The last creatinine clearance was below 60 ml/min (03-12-2026).",
+                "Take a sample today.", "Record a creatinine test already performed?");
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void kiswahiliReturningPriorLowUsesTheCollectionBasedBoundary() throws Exception {
+        returningPriorLow("sw", "Creatinine clearance ya mwisho ilikuwa chini ya 60 mL/min (03-12-2026).",
+                "Chukua sampuli leo.", "Je, ungependa kurekodi kipimo cha kreatinini kilichofanyika tayari?");
+    }
+
+    private void returningPriorLow(String language, String datedAlert, String takeToday, String optionalCapture)
+            throws Exception {
+        PrepCreatinineResults.Selection completed = completedPriorLow();
+        clock("2026-12-07T10:15:00.550Z");
+        Visit draft = draft("prior-low-return", "returning_client");
+        long unchanged = totalChanges();
+        List<Integer> repeatAlerts = new ArrayList<>();
+        List<Boolean> routineQuestions = new ArrayList<>();
+        List<Boolean> dueInstructions = new ArrayList<>();
+        List<Boolean> optionalQuestions = new ArrayList<>();
+        for (int day : List.of(16, 17, 18)) {
+            boolean due = day >= 17;
+            clock("2026-12-" + day + "T10:15:00.550Z");
+            try (Screening screening = launch(draft, "returning_client", language)) {
+                var form = screening.form();
+                var global = form.getmJSONObject().getJSONObject("global");
+                assertTrue(global.getBoolean("prep_crcl_repeat_alert_applicable"));
+                assertEquals(due, global.getBoolean("prep_crcl_repeat_due"));
+                assertTrue("Reproduce the held legacy fallback with absent register result/date",
+                        global.getBoolean("should_record_crcl_tests"));
+                assertFalse(global.getBoolean("prep_crcl_linked_normal"));
+                assertFalse(global.getBoolean("prep_crcl_diabetes_due"));
+                assertFalse(global.getBoolean("prep_crcl_yearly_due"));
+                assertEquals("", global.getString("prep_crcl_no_result_stage"));
+                // Diabetes keeps the low-result repeat path ahead of routine scheduling.
+                select(form, "diabetes_screening", "screened");
+                widget(form, EditText.class, "diabetes_glucose_screened", null).setText("12");
+                idle();
+                select(form, "hypertension_screening", "not_screened");
+                select(form, "kidney_disease", "no_disease");
+                select(form, "nephrotoxic_drugs", "no");
+                select(form, "tested_crcl", "no");
+                assertTrue(widget(form, RadioButton.class, "tested_crcl", "no").isChecked());
+                boolean routineQuestion = visibleText(form, "Tested for Serum Creatinine (CrCL)");
+                int reminders = visibleTextCount(form.findViewById(com.vijay.jsonwizard.R.id.container), datedAlert);
+                System.out.printf("Prior low %s clinic day %d repeatDue=%s routine=%s repeatAlerts=%d takeToday=%s%n",
+                        language, day, due, routineQuestion, reminders, visibleText(form, takeToday));
+                repeatAlerts.add(reminders);
+                routineQuestions.add(routineQuestion);
+                dueInstructions.add(visibleText(form, takeToday));
+                optionalQuestions.add(visibleText(form, optionalCapture));
+                assertFalse(visibleText(form, "6-monthly creatinine"));
+                assertFalse(visibleText(form, "kila miezi 6"));
+                assertFalse(visibleText(form, "Yearly creatinine"));
+                assertFalse(visibleText(form, "kipimo cha creatinine cha kila mwaka"));
+                assertFalse(visibleText(form, "No creatinine test yet"));
+                assertFalse(visibleText(form, "Bado hana kipimo"));
+                assertFalse(widget(form, RadioButton.class, "prep_crcl_clinician_requested", "yes").isShown());
+                screening.cancel();
+            }
+            assertEquals(unchanged, totalChanges());
+            assertNotNull(visits.getPrEPVisit(CLIENT, draft.getVisitId(), draft.getFormSubmissionId()));
+            var persisted = PrEPCreatinineSpecimens.find(db, CLIENT, completed.visit, completed.source, completed.row);
+            assertEquals(completed.revision, persisted.selection.revision);
+            assertEquals("2026-12-03", persisted.collectionDay);
+            assertEquals("55", persisted.clearance);
+        }
+        assertEquals("Repeat alerts on local days 13, 14 and 15 in " + language,
+                List.of(0, 1, 1), repeatAlerts);
+        assertEquals(List.of(false, true, true), routineQuestions);
+        assertEquals(List.of(false, true, true), dueInstructions);
+        assertEquals(List.of(true, false, false), optionalQuestions);
+    }
+
+    @Test
+    public void earlyDocumentedResultRemainsOptionalAndCanBeSaved() throws Exception {
+        PrepCreatinineResults.Selection previous = completedPriorLow();
+        clock("2026-12-16T10:15:00.550Z");
+        Visit draft = draft("prior-low-early", "returning_client");
+        Visit continued;
+        try (Screening screening = launch(draft, "returning_client", "en")) {
+            answerRenalPrerequisites(screening.form());
+            assertTrue(visibleText(screening.form(), "Record a creatinine test already performed?"));
+            finishEligibleAnswers(screening.form());
+            continued = screening.save();
+        }
+        assertNull(answer(continued, "tested_crcl"));
+        assertEquals("yes", answer(continued, "should_initiate"));
+        try (Screening screening = launch(continued, "returning_client", "en")) {
+            var form = screening.form();
+            select(form, "tested_crcl", "yes");
+            select(form, GIVEN, "yes");
+            select(form, "prep_crcl_collection_documented", "yes");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day", java.time.LocalDate.parse("2026-12-15"));
+            select(form, "prep_crcl_method", "lab");
+            widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("62.125");
+            idle();
+            select(form, "weight_35_or_above", "yes");
+            select(form, "acute_hiv", "no");
+            Visit early = screening.save();
+            assertEquals("15-12-2026", answer(early, "prep_crcl_collection_day"));
+            assertEquals("62.125", answer(early, "prep_crcl_canonical_ml_min"));
+            assertNull(answer(early, TARGET));
+            assertEquals("yes", answer(early, "should_initiate"));
+        }
+        var previousResult = PrEPCreatinineSpecimens.find(db, CLIENT, previous.visit, previous.source, previous.row);
+        assertEquals(previous.revision, previousResult.selection.revision);
+        assertEquals("55", previousResult.clearance);
+    }
+
+    private PrepCreatinineResults.Selection completedPriorLow() throws Exception {
+        var original = pending("prior-low", "2026-12-03", "2026-12-04T10:15:00.550Z");
+        String rowId = original.selection.specimenId;
+        Class<?> queueType = Class.forName(PrEPCreatinineProfileStore.class.getName() + "$Queue");
+        Object queue = Proxy.newProxyInstance(queueType.getClassLoader(), new Class<?>[]{queueType},
+                (proxy, method, args) -> {
+                    Event event = (Event) args[0];
+                    String snapshot = new JSONObject(GSON.toJson(event))
+                            .put("eventDate", event.getEventDate().toInstant().toString()).toString();
+                    db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                            new Object[]{event.getFormSubmissionId(), CLIENT, event.getEventType(), snapshot});
+                    return null;
+                });
+        var constructor = PrEPCreatinineProfileStore.class.getDeclaredConstructor(
+                SQLiteDatabase.class, queueType, LongSupplier.class);
+        constructor.setAccessible(true);
+        var store = constructor.newInstance(db, queue,
+                (LongSupplier) () -> Instant.parse("2026-12-06T10:15:00.550Z").toEpochMilli());
+        var row = PrepTestResults.find(db, CLIENT, rowId, PrepTestResults.CRCL);
+        JSONArray fields = new JSONArray().put(new JSONObject().put("key", "prep_crcl_method").put("value", "lab"))
+                .put(new JSONObject().put("key", "prep_crcl_lab_ml_min").put("value", "55"));
+        JSONObject form = new JSONObject().put("encounter_type", PrepTestResults.EVENT_TYPE)
+                .put("step1", new JSONObject().put("fields", fields));
+        return PrepCreatinineResults.save(store, (client, id) -> PrepTestResults.find(db, client, id, PrepTestResults.CRCL),
+                store.read(row), form, LocalDate.parse("2026-12-06"), null);
+    }
+
+    private long totalChanges() {
+        try (var rows = db.rawQuery("SELECT total_changes()", null)) {
+            assertTrue(rows.moveToFirst());
+            return rows.getLong(0);
+        }
+    }
+
     private void assertWaitingSave(Visit saved, PrEPCreatinineSpecimens.State original) {
         assertEquals("yes", answer(saved, "tested_crcl"));
         assertEquals("no", answer(saved, GIVEN));
@@ -376,13 +530,19 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private PrEPCreatinineSpecimens.State pending(String id, String collectionDay) throws Exception {
+        return pending(id, collectionDay, "2026-12-02T10:15:00.550Z");
+    }
+
+    private PrEPCreatinineSpecimens.State pending(String id, String collectionDay, String serviceInstant) throws Exception {
         var register = PrEPCreatinineSpecimens.class.getDeclaredMethod("register", SQLiteDatabase.class,
                 String.class, String.class, String.class, String.class, String.class);
         register.setAccessible(true);
         String submission = id + "-submission";
         var state = (PrEPCreatinineSpecimens.State) register.invoke(null, db, CLIENT, id, submission,
                 id + "-crcl", collectionDay);
-        Date service = Date.from(Instant.parse("2026-12-02T10:15:00.550Z"));
+        Date service = Date.from(Instant.parse(serviceInstant));
+        String serviceDay = org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy")
+                .withZone(org.joda.time.DateTimeZone.forID("Africa/Dar_es_Salaam")).print(service.getTime());
         Event primary = new Event();
         primary.setBaseEntityId(CLIENT);
         primary.setEventType(PrEP_FOLLOWUP_VISIT);
@@ -421,8 +581,8 @@ public class PrEPCreatininePendingFormTest {
         companion.addObs(obs("test_type", "crcl"));
         db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)", new Object[]{
                 linkedCompanion, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
-        db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results VALUES (?, ?, ?, NULL, '02-12-2026', 'crcl')",
-                new Object[]{CLIENT, state.selection.specimenId, linkedCompanion});
+        db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results VALUES (?, ?, ?, NULL, ?, 'crcl')",
+                new Object[]{CLIENT, state.selection.specimenId, linkedCompanion, serviceDay});
         return state;
     }
 
@@ -515,6 +675,15 @@ public class PrEPCreatininePendingFormTest {
             idle();
         }
 
+        void cancel() {
+            form().onBackPressed();
+            idle();
+            ShadowActivity result = Shadow.extract(form());
+            assertEquals(Activity.RESULT_CANCELED, result.getResultCode());
+            host.onCancelled();
+            idle();
+        }
+
         String submission() {
             return host.getIntent().getStringExtra("prep_expected_submission_id");
         }
@@ -547,6 +716,10 @@ public class PrEPCreatininePendingFormTest {
 
         void deliver(Intent result) {
             onActivityResult(Constants.REQUEST_CODE_GET_JSON, Activity.RESULT_OK, result);
+        }
+
+        void onCancelled() {
+            onActivityResult(Constants.REQUEST_CODE_GET_JSON, Activity.RESULT_CANCELED, null);
         }
 
         @Override public void redrawVisitUI() { }
@@ -595,5 +768,19 @@ public class PrEPCreatininePendingFormTest {
             }
         }
         return false;
+    }
+
+    private static int visibleTextCount(View view, String text) {
+        if (view instanceof TextView) {
+            return view.isShown() && ((TextView) view).getText().toString().contains(text) ? 1 : 0;
+        }
+        int count = 0;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                count += visibleTextCount(group.getChildAt(i), text);
+            }
+        }
+        return count;
     }
 }

@@ -27,9 +27,16 @@ public final class PrEPCreatinineScreeningAlerts {
         PrEPCreatinineRestrictionEvidence.Measurement latest =
                 PrEPCreatinineRestrictionEvidence.earlierMeasurements(db, client, visit, now, clinicDay).latest;
         if (latest != null && latest.low()) {
+            boolean due = !clinicDay.isBefore(latest.collectionDay.plusWeeks(2));
             global.put("prep_crcl_repeat_alert_applicable", true);
-            global.put("prep_crcl_repeat_due", !clinicDay.isBefore(latest.collectionDay.plusWeeks(2)));
-            setNote(form, "prep_crcl_repeat_alert", "repeat", format(latest.collectionDay), context);
+            global.put("prep_crcl_repeat_due", due);
+            if (due) {
+                setNote(form, "prep_crcl_repeat_alert", "repeat", format(latest.collectionDay), context);
+            } else {
+                JSONObject tested = getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), "tested_crcl");
+                tested.put("label", translated(context, "prep_crcl_record_early_result"));
+                tested.remove("v_required");
+            }
             return;
         }
 
@@ -81,10 +88,13 @@ public final class PrEPCreatinineScreeningAlerts {
 
     private static void setNote(JSONObject form, String field, String stage, String date, Context context)
             throws JSONException {
-        JSONObject template = new JSONObject().put("properties_file_name", "prep_screening")
-                .put("text", "{{prep_crcl_alert_" + stage + "}}");
-        String text = new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context))
-                .getString("text").replace("{d}", date);
+        String text = translated(context, "prep_crcl_alert_" + stage).replace("{d}", date);
         getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), field).put("text", text);
+    }
+
+    private static String translated(Context context, String key) throws JSONException {
+        JSONObject template = new JSONObject().put("properties_file_name", "prep_screening")
+                .put("text", "{{" + key + "}}");
+        return new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context)).getString("text");
     }
 }
