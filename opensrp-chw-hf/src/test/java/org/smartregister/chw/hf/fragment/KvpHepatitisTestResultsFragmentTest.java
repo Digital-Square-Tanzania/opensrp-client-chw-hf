@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.robolectric.Shadows.shadowOf;
@@ -24,6 +25,9 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ApplicationProvider;
 
+import org.joda.time.DateTime;
+import org.joda.time.DateTimeZone;
+import org.joda.time.LocalDate;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -34,8 +38,12 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.Context;
 import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
+import org.smartregister.chw.hf.dao.PrepTestResults;
+import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
 import org.smartregister.chw.kvp.R;
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;
@@ -46,11 +54,13 @@ import org.smartregister.commonregistry.CommonRepository;
 
 import java.text.SimpleDateFormat;
 import java.time.Duration;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
@@ -58,6 +68,8 @@ import java.util.concurrent.TimeUnit;
 public class KvpHepatitisTestResultsFragmentTest {
     private static final String CLIENT_ID = "synthetic-client";
     private static final String TABLE = "synthetic-hepatitis-results";
+    private static final String LATE_EAT_WALL_TIME = "2026-12-01T21:21:29.626Z";
+    private static final String LOCAL_HEPATITIS_REVISION = "prep-local-specimen:synthetic-revision";
 
     @Test
     public void reopensInSelectedAppLanguageOnEnglishDevice() {
@@ -150,6 +162,136 @@ public class KvpHepatitisTestResultsFragmentTest {
         }
     }
 
+    @Test
+    public void prepProfileShowsTheScreeningDayForTheExactPendingHbv() {
+        inEastAfricaTime(() -> {
+            try (Fixture fixture = new Fixture(true)) {
+                Map<String, String> selected = fixture.bind("screening-hep_b", PrepTestResults.HBV, null,
+                        LATE_EAT_WALL_TIME, "1", LOCAL_HEPATITIS_REVISION);
+                assertEquals("01-12-2026", fixture.row.testDate.getText().toString());
+                assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+                assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+                assertEquals(fixture.row.itemView.getContext().getString(org.smartregister.chw.hf.R.string.prep_record_test_results),
+                        fixture.row.recordTestResults.getText().toString());
+                assertSame(selected, fixture.clickPrepRow().getColumnmaps());
+            }
+        });
+    }
+
+    @Test
+    public void marpCombinedListShowsTheLocalHcvDayAndKeepsTheEditCutoff() {
+        inEastAfricaTime(() -> {
+            try (Fixture fixture = new Fixture(true, true)) {
+                Map<String, String> selected = fixture.bind("screening-hep_c", PrepTestResults.HCV, null,
+                        LATE_EAT_WALL_TIME, "1", LOCAL_HEPATITIS_REVISION);
+                assertEquals("01-12-2026", fixture.row.testDate.getText().toString());
+                assertSame(selected, fixture.clickPrepRow().getColumnmaps());
+
+                // KVP's edit predicate reads the JVM's Calendar clock. The stored wire time
+                // advances one calendar day when parsed as an instant for this predicate.
+                LocalDate today = new DateTime(Calendar.getInstance().getTimeInMillis()).toLocalDate();
+                LocalDate collected = today.minusDays(30);
+                String lateClock = "T21:21:29.626Z";
+                fixture.bind("recent-hep_c", PrepTestResults.HCV, "negative",
+                        collected + lateClock, "1", LOCAL_HEPATITIS_REVISION);
+                assertEquals(collected.toString("dd-MM-yyyy"), fixture.row.testDate.getText().toString());
+                assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
+                assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+                assertEquals(fixture.row.itemView.getContext().getString(R.string.edit),
+                        fixture.row.recordTestResults.getText().toString());
+
+                fixture.bind("old-hep_c", PrepTestResults.HCV, "negative",
+                        collected.minusDays(1) + lateClock, "1", LOCAL_HEPATITIS_REVISION);
+                assertEquals(View.GONE, fixture.row.dueWrapper.getVisibility());
+            }
+        });
+    }
+
+    @Test
+    public void prepAndLegacyRoutesKeepInstantAndPreviouslyAcceptedDateHandling() {
+        inEastAfricaTime(() -> {
+            try (Fixture prep = new Fixture(true); Fixture legacy = new Fixture(false)) {
+                prep.bind("projected-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
+                assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                Map<String, String> linked = prep.bind("linked-hep_b", PrepTestResults.HBV, null,
+                        LATE_EAT_WALL_TIME, KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
+                assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                assertSame(linked, prep.clickPrepRow().getColumnmaps());
+                prep.bind("linked-hep_c", PrepTestResults.HCV, null, "2026-12-02T01:00:00.000+05:00",
+                        KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
+                assertEquals("01-12-2026", prep.row.testDate.getText().toString());
+                prep.bind("offset-hep_c", PrepTestResults.HCV, null, "2026-12-01T21:21:29.626+0000",
+                        "1", "offset-registration");
+                assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                prep.bind("date-only-hep_c", PrepTestResults.HCV, null, "2026-12-01", "1", "older-registration");
+                assertEquals("01-12-2026", prep.row.testDate.getText().toString());
+
+                legacy.bind("marp-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME);
+                assertEquals("02-12-2026", legacy.row.testDate.getText().toString());
+                legacy.bind("marp-hep_c", PrepTestResults.HCV, null, "2026-12-01T21:21:29.626+0000");
+                assertEquals("02-12-2026", legacy.row.testDate.getText().toString());
+                assertEquals(View.VISIBLE, legacy.row.dueWrapper.getVisibility());
+            }
+        });
+    }
+
+    @Test
+    @Config(application = SpecimenApplication.class)
+    public void prepCreatinineRecycledRowUsesTheExactSpecimenCollectionDayAndTag() {
+        inEastAfricaTime(() -> {
+            SpecimenApplication application = ApplicationProvider.getApplicationContext();
+            PrepCreatinineResults.Selection first = creatinineSelection(
+                    "screening-one-crcl", new LocalDate(2026, 11, 24), "lab-one");
+            PrepCreatinineResults.Selection second = creatinineSelection(
+                    "screening-two-crcl", new LocalDate(2026, 12, 1), "lab-two");
+            Map<String, PrepCreatinineResults.Selection> selections = Map.of(first.row, first, second.row, second);
+            when(application.store.read(any())).thenAnswer(call ->
+                    selections.get(call.<PrepTestResults.Row>getArgument(0).rowId));
+            try (Fixture fixture = new Fixture(true)) {
+                fixture.bind(first.row, PrepTestResults.CRCL, null, first.projectedDate, "1", first.projectionSubmission);
+                assertCreatinineRow(fixture, first, "24-11-2026");
+                fixture.bind(second.row, PrepTestResults.CRCL, null, second.projectedDate, "1", second.projectionSubmission);
+                assertCreatinineRow(fixture, second, "01-12-2026");
+                fixture.bind("screening-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
+                assertEquals("02-12-2026", fixture.row.testDate.getText().toString());
+                assertEquals(View.VISIBLE, fixture.row.itemView.findViewById(R.id.test_date_title).getVisibility());
+                assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
+            }
+        });
+    }
+
+    private static PrepCreatinineResults.Selection creatinineSelection(String row, LocalDate collection, String specimen) {
+        PrepTestResults.Row projection = PrepTestResults.renderedCreatinine(
+                CLIENT_ID, row, "revision-" + row, LATE_EAT_WALL_TIME, null);
+        return new PrepCreatinineResults.Selection(projection, "visit-" + row, "source-" + row,
+                specimen, collection, PrepCreatinineResults.CollectionProvenance.PROVIDER_DOCUMENTED,
+                PrepCreatinineResults.SpecimenStatus.PENDING, null, null, false);
+    }
+
+    private static void assertCreatinineRow(Fixture fixture, PrepCreatinineResults.Selection selection, String day) {
+        assertEquals(fixture.row.itemView.getContext().getString(org.smartregister.chw.hf.R.string.prep_creatinine_specimen_label,
+                day, selection.specimenIdentifier), fixture.row.testDate.getText().toString());
+        assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+        assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+        Object tag = fixture.row.recordTestResults.getTag();
+        assertSame(selection, ReflectionHelpers.getField(tag, "selection"));
+        CommonPersonObjectClient client = ReflectionHelpers.getField(tag, "client");
+        assertEquals(selection.row, client.getColumnmaps().get(DBConstants.KEY.ENTITY_ID));
+    }
+
+    private static void inEastAfricaTime(Runnable check) {
+        TimeZone original = TimeZone.getDefault();
+        DateTimeZone originalJoda = DateTimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        DateTimeZone.setDefault(DateTimeZone.forID("Africa/Dar_es_Salaam"));
+        try {
+            check.run();
+        } finally {
+            DateTimeZone.setDefault(originalJoda);
+            TimeZone.setDefault(original);
+        }
+    }
+
     private void selectLanguage(String language) {
         PreferenceManager.getDefaultSharedPreferences(ApplicationProvider.getApplicationContext())
                 .edit().putString("locale", language).commit();
@@ -163,6 +305,10 @@ public class KvpHepatitisTestResultsFragmentTest {
         private final TestResultsViewProvider.RegisterViewHolder row;
 
         Fixture(boolean prep) {
+            this(prep, false);
+        }
+
+        Fixture(boolean prep, boolean includeMarp) {
             Context context = mock(Context.class);
             when(context.IsUserLoggedOut()).thenReturn(false);
             when(context.commonrepository(TABLE)).thenReturn(repository);
@@ -172,6 +318,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             fragment = prep ? new PrepFragment(context) : new LegacyFragment(context);
             Bundle arguments = new Bundle();
             arguments.putString(KvpHepatitisTestResultsFragment.BASE_ENTITY_ID, CLIENT_ID);
+            arguments.putBoolean("INCLUDE_MARP", includeMarp);
             fragment.setArguments(arguments);
             activity.getSupportFragmentManager().beginTransaction().add(fragment, null).commitNow();
             fragment.tablename = TABLE;
@@ -202,10 +349,15 @@ public class KvpHepatitisTestResultsFragmentTest {
         }
 
         Map<String, String> bind(String id, String type, String result, String date) {
+            return bind(id, type, result, date, null, "submission-" + id);
+        }
+
+        Map<String, String> bind(String id, String type, String result, String date, String origin, String revision) {
             Map<String, String> columns = new HashMap<>();
             columns.put(DBConstants.KEY.BASE_ENTITY_ID, CLIENT_ID);
             columns.put(DBConstants.KEY.ENTITY_ID, id);
-            columns.put(FORM_SUBMISSION_ID, "submission-" + id);
+            columns.put(FORM_SUBMISSION_ID, revision);
+            columns.put(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT, origin);
             columns.put(DBConstants.KEY.HEPATITIS_TEST_TYPE, type);
             columns.put(DBConstants.KEY.HEP_TEST_RESULTS, result);
             columns.put(DBConstants.KEY.TEST_DATE, date);
@@ -217,6 +369,16 @@ public class KvpHepatitisTestResultsFragmentTest {
             fragment.clientAdapter.onBindViewHolder(row, cursor);
             assertEquals(original, columns);
             return columns;
+        }
+
+        CommonPersonObjectClient clickPrepRow() {
+            Object clientTag = row.recordTestResults.getTag();
+            assertSame(KvpHepatitisTestResultsFragment.CLICK_VIEW_NORMAL, row.recordTestResults.getTag(R.id.VIEW_ID));
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(6));
+            assertTrue(row.recordTestResults.performClick());
+            PrepFragment prep = (PrepFragment) fragment;
+            assertSame(clientTag, prep.clicked);
+            return prep.clicked;
         }
 
         CommonPersonObjectClient click(boolean edit, String formTitle) throws JSONException {
@@ -293,6 +455,7 @@ public class KvpHepatitisTestResultsFragmentTest {
 
     public static final class PrepFragment extends PrepHepatitisTestResultsFragment {
         private final Context context;
+        private CommonPersonObjectClient clicked;
 
         PrepFragment(Context context) {
             this.context = context;
@@ -306,6 +469,20 @@ public class KvpHepatitisTestResultsFragmentTest {
         @Override
         protected void initializePresenter() {
             // The adapter gets its rows from the synthetic repository.
+        }
+
+        @Override
+        public void openResultsForm(CommonPersonObjectClient client) {
+            clicked = client;
+        }
+    }
+
+    public static final class SpecimenApplication extends Application implements PrepCreatinineResults.StoreProvider {
+        private final PrepCreatinineResults.Store store = mock(PrepCreatinineResults.Store.class);
+
+        @Override
+        public PrepCreatinineResults.Store creatinineResults() {
+            return store;
         }
     }
 }

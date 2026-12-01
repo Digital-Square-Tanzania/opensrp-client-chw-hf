@@ -29,6 +29,7 @@ import org.smartregister.chw.hf.presenter.PrepHepatitisAndCrclTestResultsFragmen
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
+import org.smartregister.chw.kvp.util.PrEPHepatitisSpecimens;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
 import org.smartregister.cursoradapter.RecyclerViewPaginatedAdapter;
 import org.smartregister.util.JsonFormUtils;
@@ -122,7 +123,16 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } else {
             holder.testType.setText(type);
         }
-        holder.testDate.setText(testDate == null ? "" : testDate.toString("dd-MM-yyyy"));
+        DateTime displayDate = testDate;
+        if (testDate != null && date.endsWith("Z")
+                && (PrepTestResults.HBV.equals(type) || PrepTestResults.HCV.equals(type))
+                && "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT))
+                && PrEPHepatitisSpecimens.isLocalSubmission(row.get(FORM_SUBMISSION_ID))) {
+            // Screening Card Save writes local clock fields with a literal Z. Keep those fields
+            // for the label and continue using testDate for the existing edit window.
+            displayDate = testDate.withZone(DateTimeZone.UTC);
+        }
+        holder.testDate.setText(displayDate == null ? "" : displayDate.toString("dd-MM-yyyy"));
         if ("negative".equalsIgnoreCase(result)) {
             holder.testResult.setText(R.string.prep_hepatitis_negative);
         } else if ("positive".equalsIgnoreCase(result)) {
