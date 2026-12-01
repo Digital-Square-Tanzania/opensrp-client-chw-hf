@@ -372,28 +372,20 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         });
     }
 
-    private Set<PrEPScreeningInjectableRestriction.Reason> savedRestrictions(
-            Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone) {
-        return isActiveOrdinaryDraft(draft, now, zone)
-                ? PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), draft, savedDetails,
-                        memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
-                        PrEPScreeningHivHistory.clinicDay(now.getTime()))
-                : Collections.emptySet();
-    }
-
     private Set<PrEPScreeningInjectableRestriction.Reason> initiationRestrictions(
             Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone) {
-        Set<PrEPScreeningInjectableRestriction.Reason> currentReasons = savedRestrictions(draft, savedDetails, now, zone);
-        if (!currentReasons.isEmpty()) {
-            return currentReasons;
+        if (!isActiveOrdinaryDraft(draft, now, zone)) {
+            return Collections.emptySet();
         }
         LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
-        LocalDate screeningDay = earlierSelectedClinicDay(draft, now, zone, clinicDay);
-        if (screeningDay == null) {
-            return currentReasons;
-        }
         return PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), draft, savedDetails,
-                memberObject.getBaseEntityId(), visitId, expectedSubmissionId, screeningDay, clinicDay);
+                memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
+                verifiedDraftServiceDay(draft, now, zone, clinicDay), clinicDay);
+    }
+
+    private LocalDate verifiedDraftServiceDay(Visit draft, Date now, TimeZone zone, LocalDate clinicDay) {
+        LocalDate earlier = earlierSelectedClinicDay(draft, now, zone, clinicDay);
+        return earlier == null ? clinicDay : earlier;
     }
 
     private LocalDate earlierSelectedClinicDay(Visit draft, Date now, TimeZone zone, LocalDate clinicDay) {
@@ -440,12 +432,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             return false;
         }
         LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
-        if (PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, clinicDay)) {
-            return true;
-        }
-        LocalDate screeningDay = earlierSelectedClinicDay(draft, now, zone, clinicDay);
-        return screeningDay != null
-                && PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, screeningDay);
+        return PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details,
+                verifiedDraftServiceDay(draft, now, zone, clinicDay), clinicDay);
     }
 
     private void validateOralInitiation(Event event, Visit draft, Map<String, List<VisitDetail>> savedDetails,
@@ -1361,7 +1349,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPInitialScreeningReasons.recordDisposition(previous, retained, replacement,
                         preparedScreening, returnedScreening, savedScreening);
                 PrEPScreeningInjectableRestriction.recordFollowUpHivEvidence(
-                        replacement, savedScreening, preparedScreening, clinicDay);
+                        replacement, savedScreening, preparedScreening,
+                        verifiedDraftServiceDay(previous, now, zone, clinicDay), clinicDay);
             }
         }
         // Keep the explicit UTC offset understood by the prior-supply reader.

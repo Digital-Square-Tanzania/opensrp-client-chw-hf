@@ -60,28 +60,38 @@ public final class PrEPScreeningInjectableRestriction {
         return verifiedReasons(repository, draft, details, clientId, visitId, submissionId, clinicDay, clinicDay);
     }
 
-    /** Binds the accepted Screening to its saved day while evaluating renal cadence on the current clinic day. */
+    /** Uses the verified service day to bound saved evidence, keeping renal cadence on the live clinic day. */
     public static Set<Reason> verifiedReasons(VisitRepository repository, Visit draft,
                                               Map<String, List<VisitDetail>> details, String clientId,
-                                              String visitId, String submissionId, LocalDate screeningDay,
+                                              String visitId, String submissionId, LocalDate serviceDay,
                                               LocalDate clinicDay) {
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         if (draft == null || !Boolean.FALSE.equals(draft.getProcessed()) || clinicDay == null
-                || screeningDay == null || screeningDay.isAfter(clinicDay)
+                || serviceDay == null || serviceDay.isAfter(clinicDay)
                 || StringUtils.isAnyBlank(clientId, visitId, submissionId)
                 || !clientId.equals(draft.getBaseEntityId()) || !visitId.equals(draft.getVisitId())
-                || !submissionId.equals(draft.getFormSubmissionId()) || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())
-                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, screeningDay)) {
+                || !submissionId.equals(draft.getFormSubmissionId()) || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())) {
             return reasons;
         }
 
         Event event;
+        LocalDate screeningDay;
+        LocalDate renalServiceDay;
         try {
             event = PrEPInitialScreeningReasons.selectedEvent(draft);
-            if (event == null || event.getObs() == null
-                    || !PrEPInitialScreeningReasons.matchesStagedEvent(draft)
-                    || !(PrEPInitialScreeningReasons.draftHasEligibleScreening(draft, details)
-                            || eligibleFollowUp(draft, details, event, screeningDay))) {
+            if (event == null || event.getObs() == null || !PrEPInitialScreeningReasons.matchesStagedEvent(draft)) {
+                return reasons;
+            }
+            if (PrEPInitialScreeningReasons.draftHasEligibleScreening(draft, details)) {
+                // Keep the established first-Screening lookup on the live or original day.
+                screeningDay = sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, clinicDay)
+                        ? clinicDay : serviceDay;
+                renalServiceDay = screeningDay;
+            } else {
+                screeningDay = acceptedFollowUpDay(draft, details, event, serviceDay, clinicDay);
+                renalServiceDay = serviceDay;
+            }
+            if (screeningDay == null || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, screeningDay)) {
                 return reasons;
             }
         } catch (RuntimeException invalidSnapshot) {
@@ -99,7 +109,8 @@ public final class PrEPScreeningInjectableRestriction {
         }
         if (repository != null) {
             PrEPCreatinineRestrictionEvidence.Evidence renal =
-                    PrEPCreatinineRestrictionEvidence.evaluate(repository, draft, event, details, screeningDay, clinicDay);
+                    PrEPCreatinineRestrictionEvidence.evaluate(
+                            repository, draft, event, details, renalServiceDay, screeningDay, clinicDay);
             if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
                 reasons.add(Reason.KIDNEY_DISEASE);
             }
@@ -116,6 +127,11 @@ public final class PrEPScreeningInjectableRestriction {
      */
     public static void recordFollowUpHivEvidence(Visit replacement, Event screening, JSONObject prepared,
                                                   LocalDate clinicDay) {
+        recordFollowUpHivEvidence(replacement, screening, prepared, clinicDay, clinicDay);
+    }
+
+    public static void recordFollowUpHivEvidence(Visit replacement, Event screening, JSONObject prepared,
+                                                  LocalDate serviceDay, LocalDate clinicDay) {
         JSONObject global = prepared.optJSONObject("global");
         if (global == null || !Boolean.FALSE.equals(global.opt("prep_hiv_first_test_required"))
                 || "required".equals(global.optString("prep_hiv_follow_up_timing"))) {
@@ -128,7 +144,7 @@ public final class PrEPScreeningInjectableRestriction {
             return;
         }
 
-        VisitDetail type = linkedDetail(replacement, details, event, VISIT_TYPE, visitType, clinicDay);
+        VisitDetail type = linkedVisitType(replacement, details, event, visitType, serviceDay, clinicDay);
         VisitDetail eligibility = linkedDetail(replacement, details, event, ELIGIBILITY, "yes", clinicDay);
         if (type == null || eligibility == null || !"yes".equals(singleCodedAnswer(screening, ELIGIBILITY))
                 || eligibility.getCreatedAt().before(type.getUpdatedAt())) {
@@ -177,27 +193,44 @@ public final class PrEPScreeningInjectableRestriction {
 
     public static boolean hasAcceptedFollowUpScreening(Visit draft, Map<String, List<VisitDetail>> details,
                                                        LocalDate clinicDay) {
-        if (draft == null || !Boolean.FALSE.equals(draft.getProcessed()) || clinicDay == null
-                || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())
-                || !sameDayDetail(details, PrEPScreeningWeightCriterion.FIELD, draft, clinicDay)) {
+        return hasAcceptedFollowUpScreening(draft, details, clinicDay, clinicDay);
+    }
+
+    public static boolean hasAcceptedFollowUpScreening(Visit draft, Map<String, List<VisitDetail>> details,
+                                                       LocalDate serviceDay, LocalDate clinicDay) {
+        if (draft == null || !Boolean.FALSE.equals(draft.getProcessed())
+                || serviceDay == null || clinicDay == null || serviceDay.isAfter(clinicDay)
+                || !PrEP_FOLLOWUP_VISIT.equals(draft.getVisitType())) {
             return false;
         }
         try {
             return PrEPInitialScreeningReasons.matchesStagedEvent(draft)
-                    && eligibleFollowUp(draft, details, PrEPInitialScreeningReasons.selectedEvent(draft), clinicDay);
+                    && acceptedFollowUpDay(draft, details, PrEPInitialScreeningReasons.selectedEvent(draft),
+                            serviceDay, clinicDay) != null;
         } catch (RuntimeException invalidSnapshot) {
             return false;
         }
     }
 
-    private static boolean eligibleFollowUp(Visit draft, Map<String, List<VisitDetail>> details,
-                                            Event event, LocalDate clinicDay) {
+    private static LocalDate acceptedFollowUpDay(Visit draft, Map<String, List<VisitDetail>> details, Event event,
+                                                  LocalDate serviceDay, LocalDate latestDay) {
+        LocalDate screeningDay = detailDay(details, ELIGIBILITY);
+        if (screeningDay == null || screeningDay.isBefore(serviceDay) || screeningDay.isAfter(latestDay)
+                || linkedDetail(draft, details, event, PrEPScreeningWeightCriterion.FIELD,
+                        singleCodedAnswer(event, PrEPScreeningWeightCriterion.FIELD), screeningDay) == null) {
+            return null;
+        }
+        return eligibleFollowUp(draft, details, event, serviceDay, screeningDay) ? screeningDay : null;
+    }
+
+    private static boolean eligibleFollowUp(Visit draft, Map<String, List<VisitDetail>> details, Event event,
+                                            LocalDate serviceDay, LocalDate clinicDay) {
         String visitType = singleCodedAnswer(event, VISIT_TYPE);
         if (!isFollowUpType(visitType) || unsuitableAnswer(draft, details, event, "acute_hiv", "no", clinicDay)
                 || unsuitableAnswer(draft, details, event, "weight_35_or_above", "yes", clinicDay)) {
             return false;
         }
-        VisitDetail type = linkedDetail(draft, details, event, VISIT_TYPE, visitType, clinicDay);
+        VisitDetail type = linkedVisitType(draft, details, event, visitType, serviceDay, clinicDay);
         VisitDetail eligibility = linkedDetail(draft, details, event, ELIGIBILITY, "yes", clinicDay);
         if (type == null || eligibility == null || eligibility.getCreatedAt().before(type.getUpdatedAt())) {
             return false;
@@ -248,6 +281,20 @@ public final class PrEPScreeningInjectableRestriction {
         return StringUtils.isNotBlank(testing) && !"tested_received_results".equals(testing)
                 && PrEPScreeningActionHelper.hivAllowsInitiation(testing, null, false)
                 && !hasObservation(event, RESULT);
+    }
+
+    private static VisitDetail linkedVisitType(Visit draft, Map<String, List<VisitDetail>> details, Event event,
+                                               String answer, LocalDate serviceDay, LocalDate screeningDay) {
+        LocalDate typeDay = detailDay(details, VISIT_TYPE);
+        return typeDay == null || typeDay.isBefore(serviceDay) || typeDay.isAfter(screeningDay)
+                ? null : linkedDetail(draft, details, event, VISIT_TYPE, answer, typeDay);
+    }
+
+    private static LocalDate detailDay(Map<String, List<VisitDetail>> details, String field) {
+        List<VisitDetail> rows = details == null ? null : details.get(field);
+        VisitDetail detail = rows == null || rows.size() != 1 ? null : rows.get(0);
+        return detail == null || detail.getCreatedAt() == null ? null
+                : PrEPScreeningHivHistory.clinicDay(detail.getCreatedAt().getTime());
     }
 
     private static VisitDetail linkedDetail(Visit draft, Map<String, List<VisitDetail>> details, Event event,

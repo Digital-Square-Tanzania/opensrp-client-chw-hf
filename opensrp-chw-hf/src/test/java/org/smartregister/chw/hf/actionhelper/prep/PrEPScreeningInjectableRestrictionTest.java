@@ -275,6 +275,99 @@ public class PrEPScreeningInjectableRestrictionTest {
                 && List.of("no").equals(obs.getValues())));
     }
 
+    @Test
+    public void acceptsLinkedScreeningOnItsOwnDayUntilExactLaterReentry() {
+        returningAfterFirstSave();
+        addOnNextDay("nephrotoxic_drugs", "yes");
+        stage();
+
+        assertFalse(acceptedFollowUp());
+        assertFalse(acceptedFollowUp(CLINIC_DAY, CLINIC_DAY));
+        assertTrue(acceptedFollowUp(CLINIC_DAY, CLINIC_DAY.plusDays(1)));
+        assertTrue(acceptedFollowUp(CLINIC_DAY, CLINIC_DAY.plusDays(2)));
+        assertEquals(Set.of(NEPHROTOXIC_MEDICINE), PrEPScreeningInjectableRestriction.verifiedReasons(
+                null, draft, details, CLIENT, VISIT, SUBMISSION, CLINIC_DAY, CLINIC_DAY.plusDays(2)));
+        details.get("nephrotoxic_drugs").get(0).setUpdatedAt(SAVED);
+        assertEquals(Set.of(), PrEPScreeningInjectableRestriction.verifiedReasons(
+                null, draft, details, CLIENT, VISIT, SUBMISSION, CLINIC_DAY, CLINIC_DAY.plusDays(2)));
+    }
+
+    @Test
+    public void rejectsStaleMissingForeignOrIneligibleMixedDayDetails() {
+        returningAfterFirstSave();
+        stage();
+        LocalDate later = CLINIC_DAY.plusDays(2);
+        VisitDetail type = details.get("visit_type").get(0);
+        type.setUpdatedAt(new Date(SAVED.getTime() + 90_000_000L));
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+        type.setUpdatedAt(SAVED);
+        type.setBaseEntityId("foreign");
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+        type.setBaseEntityId(null);
+        details.remove("visit_type");
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+        details.put("visit_type", List.of(type));
+
+        details.get("prep_hiv_result").get(0).setCreatedAt(SAVED);
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+        addOnNextDay("prep_hiv_result", "positive");
+        stage();
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+        addOnNextDay("prep_hiv_result", "negative");
+        stage();
+        assertFalse(acceptedFollowUp(CLINIC_DAY.plusDays(1), later));
+        // Changes to the selected revision and a type answer unrelated to its detail are both rejected.
+        draft.setFormSubmissionId("stale");
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+        draft.setFormSubmissionId(SUBMISSION);
+        event.getObs().stream().filter(obs -> "visit_type".equals(obs.getFormSubmissionField()))
+                .findFirst().get().setValues(List.of("transfer_in"));
+        stage();
+        assertFalse(acceptedFollowUp(CLINIC_DAY, later));
+    }
+
+    @Test
+    public void optionalReturningDecisionBindsToRetainedTypeAndCannotSurviveItsReplacement() throws Exception {
+        returningAfterFirstSave();
+        event.getObs().removeIf(obs -> List.of("prep_hiv_testing", "prep_hiv_result").contains(obs.getFormSubmissionField()));
+        details.remove("prep_hiv_testing");
+        details.remove("prep_hiv_result");
+        draft.setVisitDetails(details);
+        stage();
+        LocalDate next = CLINIC_DAY.plusDays(1);
+        JSONObject prepared = new JSONObject().put("global", new JSONObject()
+                .put("prep_hiv_first_test_required", false).put("prep_hiv_follow_up_timing", "optional"));
+        assertFalse(acceptedFollowUp(CLINIC_DAY, next));
+        PrEPScreeningInjectableRestriction.recordFollowUpHivEvidence(draft, event, prepared, CLINIC_DAY, next);
+        assertTrue(acceptedFollowUp(CLINIC_DAY, next));
+        assertTrue(acceptedFollowUp(CLINIC_DAY, next.plusDays(1)));
+        details.get("visit_type").get(0).setVisitDetailsId("new-type-detail");
+        assertFalse(acceptedFollowUp(CLINIC_DAY, next));
+    }
+
+    private void returningAfterFirstSave() {
+        transferIn();
+        replace("visit_type", "returning_client");
+        for (String key : List.of("should_initiate", "client_weight", "acute_hiv", "prep_hiv_testing", "prep_hiv_result")) {
+            setNextDay(details.get(key).get(0));
+        }
+    }
+
+    private void addOnNextDay(String field, String value) {
+        replace(field, value);
+        setNextDay(details.get(field).get(0));
+    }
+
+    private static void setNextDay(VisitDetail detail) {
+        Date next = new Date(SAVED.getTime() + 86_400_000L);
+        detail.setCreatedAt(next);
+        detail.setUpdatedAt(next);
+    }
+
+    private boolean acceptedFollowUp(LocalDate serviceDay, LocalDate today) {
+        return PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, serviceDay, today);
+    }
+
     private boolean acceptedFollowUp() {
         return PrEPScreeningInjectableRestriction.hasAcceptedFollowUpScreening(draft, details, CLINIC_DAY);
     }

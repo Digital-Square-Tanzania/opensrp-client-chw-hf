@@ -105,11 +105,19 @@ public final class PrEPCreatinineRestrictionEvidence {
     public static Evidence evaluate(VisitRepository repository, Visit selectedDraft, Event acceptedEvent,
                                     Map<String, List<VisitDetail>> details, LocalDate screeningDay,
                                     LocalDate clinicDay) {
+        return evaluate(repository, selectedDraft, acceptedEvent, details, screeningDay, screeningDay, clinicDay);
+    }
+
+    /** The verified event retains its service day even when Screening was saved later. */
+    public static Evidence evaluate(VisitRepository repository, Visit selectedDraft, Event acceptedEvent,
+                                    Map<String, List<VisitDetail>> details, LocalDate serviceDay,
+                                    LocalDate screeningDay, LocalDate clinicDay) {
         JsonArray observations;
         try {
-            require(details != null && screeningDay != null && clinicDay != null
-                    && !screeningDay.isAfter(clinicDay));
-            observations = boundObservations(selectedDraft, acceptedEvent, screeningDay);
+            require(details != null && serviceDay != null && screeningDay != null && clinicDay != null
+                    && !serviceDay.isAfter(screeningDay) && !screeningDay.isAfter(clinicDay));
+            observations = boundObservations(selectedDraft, acceptedEvent, serviceDay);
+            require(serviceDay.equals(screeningDay) || selectedDraft.getDate().equals(acceptedEvent.getEventDate()));
         } catch (RuntimeException invalid) {
             return new Evidence(Finding.UNKNOWN, Finding.UNKNOWN, null, null, null, null);
         }
