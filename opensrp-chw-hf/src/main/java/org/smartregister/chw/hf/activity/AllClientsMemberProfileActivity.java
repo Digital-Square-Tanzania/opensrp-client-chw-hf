@@ -468,6 +468,16 @@ public class AllClientsMemberProfileActivity extends CoreAllClientsMemberProfile
     }
 
     @Override
+    protected void startMotherMentorEnrollment() {
+        // Mother Mentor enrollment is unavailable in the Facility app.
+    }
+
+    @Override
+    protected void startMotherMentorEnrollIit() {
+        // Mother Mentor IIT enrollment is unavailable in the Facility app.
+    }
+
+    @Override
     protected void startAypOutSchoolEnrollment() {
         //Not Required in HF
     }
