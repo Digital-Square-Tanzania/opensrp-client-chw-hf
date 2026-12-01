@@ -87,10 +87,13 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -288,6 +291,7 @@ public class MarpPepServiceEntryTest {
         assertEquals(submitted.getFormSubmissionId(), processed.getFormSubmissionId());
         assertEquals(submitted.getDate(), processed.getDate());
         Event saved = JsonFormUtils.gson.fromJson(audit(processed.getFormSubmissionId()), Event.class);
+        assertEquals(List.of("new_visit"), observations(saved, "client_status"));
         assertEquals(List.of("negative"), observations(saved, "hiv_status"));
         assertEquals(List.of(PREGNANT), observations(saved, MarpPregnancyStatus.FIELD));
         for (String omitted : List.of("condoms_given", "tb_screening", "hep_b_testing", "hep_c_testing",
@@ -327,7 +331,7 @@ public class MarpPepServiceEntryTest {
         }
         Visit missingStatus = biomedical407("missing-status", PREGNANT, Map.of("client_status", ""));
         Visit valid = biomedical407("staged", PREGNANT, Map.of());
-        valid.setPreProcessedJson(valid.getPreProcessedJson().replace("\"new_client\"", "\"\""));
+        valid.setPreProcessedJson(valid.getPreProcessedJson().replace("\"new_visit\"", "\"\""));
         repository.addVisit(valid);
         assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, BIO, today, false));
         KvpVisitsUtil.manualProcessVisit(valid);
@@ -394,6 +398,37 @@ public class MarpPepServiceEntryTest {
         assertTrue(observations(recorded, "hep_b_result").isEmpty());
     }
 
+    @Test public void biomedical407ScheduledAndManualProcessingClaimTheSubmissionOnce() throws Exception {
+        configureBiomedical407();
+        Visit saved = biomedical407("race", PREGNANT, Map.of());
+        saved.setUpdatedAt(new Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(3)));
+        repository.addVisit(saved);
+        CyclicBarrier start = new CyclicBarrier(2);
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var manual = workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                KvpVisitsUtil.manualProcessVisit(saved);
+                return null;
+            });
+            var scheduled = workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                KvpVisitsUtil.processVisits();
+                return null;
+            });
+            manual.get(10, TimeUnit.SECONDS);
+            scheduled.get(10, TimeUnit.SECONDS);
+        } finally {
+            workers.shutdownNow();
+            assertTrue(workers.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertTrue(repository.getVisitByVisitId(saved.getVisitId()).getProcessed());
+        assertEquals(1, count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ?", saved.getFormSubmissionId()));
+        assertEquals(1, count("SELECT COUNT(*) FROM " + BIO_TABLE + " WHERE base_entity_id = ? AND entity_id = ?",
+                saved.getFormSubmissionId(), CLIENT));
+        verify(processor, times(1)).processEvent(any(), any(), any());
+    }
+
     private void configureBiomedical407() throws Exception {
         MemberData.gender = Constants.FEMALE;
         MemberData.group = MarpPregnancyScreening.GROUP_CODE;
@@ -413,8 +448,8 @@ public class MarpPepServiceEntryTest {
         event.setEventType(BIO);
         event.setEventDate(new Date());
         event.setFormSubmissionId("submission-" + id);
-        Map<String, String> values = new java.util.LinkedHashMap<>();
-        values.put("client_status", "new_client");
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("client_status", "new_visit");
         values.put("other_kvp_category", "none");
         if (!maternity.isEmpty()) {
             values.put(MarpPregnancyStatus.FIELD, maternity);

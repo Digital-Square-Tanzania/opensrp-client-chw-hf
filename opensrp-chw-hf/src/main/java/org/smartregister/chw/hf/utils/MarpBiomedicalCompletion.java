@@ -16,7 +16,8 @@ import java.util.Set;
 
 /** Checks submitted Kituoni Biomedical answers without modifying the saved observations. */
 public final class MarpBiomedicalCompletion {
-    private static final Set<String> CLIENT_STATUS = Set.of("new_client", "transfer_in", "return");
+    // Native Form stores the New option's entity code, new_visit. Retain the older answer key too.
+    private static final Set<String> CLIENT_STATUS = Set.of("new_visit", "new_client", "transfer_in", "return");
     private static final Set<String> CONDOM_TYPES = Set.of("male_condoms", "female_condoms");
     private static final Set<String> TB_ANSWERS = Set.of("presumptive", "not_presumptive", "not_screened");
     private static final String CONDOMS = "condoms_given";
