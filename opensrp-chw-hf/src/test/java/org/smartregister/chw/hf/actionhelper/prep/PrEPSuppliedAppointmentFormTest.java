@@ -4,7 +4,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesRequiredFormTest.choose;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.chooseDate;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.field;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.next;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.open;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.save;
@@ -78,7 +80,7 @@ public class PrEPSuppliedAppointmentFormTest {
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(prepared)) {
                     KvpJsonWizardFormActivity activity = controller.get();
                     assertTrue(widget(activity, EditText.class, DATE_FIELD, null).getText().toString().isEmpty());
-                    select(activity, "condoms_given", "no");
+                    completeOtherServices(activity, "none");
                     assertDateRejected(activity, required);
                     assertPickerBounds(activity, LocalDate.of(2026, 12, 16), null);
                     chooseDate(activity, DATE_FIELD, date);
@@ -95,7 +97,7 @@ public class PrEPSuppliedAppointmentFormTest {
                 otherField(restored, DATE_FIELD).put("value", invalid);
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(restored)) {
                     KvpJsonWizardFormActivity activity = controller.get();
-                    select(activity, "condoms_given", "no");
+                    completeOtherServices(activity, "none");
                     settle(activity);
                     assertDateRejected(activity, restoredDateError(activity, required, future));
                 }
@@ -121,7 +123,7 @@ public class PrEPSuppliedAppointmentFormTest {
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(prepared)) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 assertTrue(widget(activity, EditText.class, DATE_FIELD, null).getText().toString().isEmpty());
-                select(activity, "condoms_given", "no");
+                completeOtherServices(activity, "sti");
                 assertDateRejected(activity, required);
                 assertPickerBounds(activity, LocalDate.of(2026, 11, 30), null);
                 chooseDate(activity, DATE_FIELD, LocalDate.of(2026, 11, 30));
@@ -131,7 +133,7 @@ public class PrEPSuppliedAppointmentFormTest {
                 appointment.put("value", invalid);
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(prepared)) {
                     KvpJsonWizardFormActivity activity = controller.get();
-                    select(activity, "condoms_given", "no");
+                    completeOtherServices(activity, "sti");
                     settle(activity);
                     assertDateRejected(activity, restoredDateError(activity, required, future));
                 }
@@ -143,7 +145,7 @@ public class PrEPSuppliedAppointmentFormTest {
             assertEquals("01-07-2027", otherField(reopened, DATE_FIELD).getString("value"));
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(reopened)) {
                 KvpJsonWizardFormActivity activity = controller.get();
-                select(activity, "condoms_given", "no");
+                completeOtherServices(activity, "sti");
                 assertEquals("01-07-2027", otherField(save(activity), DATE_FIELD).getString("value"));
             }
         }
@@ -172,7 +174,7 @@ public class PrEPSuppliedAppointmentFormTest {
                 appointment.put("value", invalid);
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(prepared)) {
                     KvpJsonWizardFormActivity activity = controller.get();
-                    select(activity, "condoms_given", "no");
+                    completeOtherServices(activity, "none");
                     settle(activity);
                     assertDateRejected(activity, restoredDateError(activity, required, range));
                 }
@@ -180,7 +182,7 @@ public class PrEPSuppliedAppointmentFormTest {
             for (LocalDate valid : List.of(LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13))) {
                 appointment.put("value", "10-12-2026");
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(prepared)) {
-                    select(controller.get(), "condoms_given", "no");
+                    completeOtherServices(controller.get(), "none");
                     assertPickerBounds(controller.get(), LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13));
                     chooseDate(controller.get(), DATE_FIELD, valid);
                     assertEquals(valid.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")),
@@ -248,6 +250,12 @@ public class PrEPSuppliedAppointmentFormTest {
         return getFieldJSONObject(fields, key);
     }
 
+    private static void completeOtherServices(KvpJsonWizardFormActivity activity, String referral) {
+        select(activity, "condoms_given", "no");
+        choose(activity, "services", "none");
+        choose(activity, "services_and_referral", referral);
+    }
+
     private static String restoredDateError(KvpJsonWizardFormActivity activity, String required, String constraint) {
         return widget(activity, EditText.class, DATE_FIELD, null).getText().toString().isEmpty()
                 ? required : constraint;
@@ -279,22 +287,23 @@ public class PrEPSuppliedAppointmentFormTest {
                 fragment.getPresenter().getInvalidFields().entrySet().stream()
                         .anyMatch(entry -> entry.getKey().endsWith(":" + DATE_FIELD)
                                 && message.equals(entry.getValue().getErrorMessage())));
+        assertEquals(1, fragment.getPresenter().getInvalidFields().size());
     }
 
     @Test
-    public void ordinaryExactCandidateMovesThePickerAndAnEarlierDayKeepsIt() throws Exception {
+    public void ordinaryInitiationKeepsAppointmentInOtherServicesWhenDispensingDayChanges() throws Exception {
         TimeZone original = TimeZone.getDefault();
         long instant = Instant.parse("2026-11-29T10:06:00Z").toEpochMilli();
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
             assertTrue(android.os.SystemClock.setCurrentTimeMillis(instant));
-            checkInitiationPicker(instant);
+            checkInitiationDispensingDates(instant);
         } finally {
             TimeZone.setDefault(original);
         }
     }
 
-    private void checkInitiationPicker(long instant) throws Exception {
+    private void checkInitiationDispensingDates(long instant) throws Exception {
         for (String language : List.of("en", "sw")) {
             for (String medicine : List.of("tdf_ftc", "len")) {
                 var clinicDay = PrEPScreeningHivHistory.clinicDay(instant);
@@ -309,14 +318,23 @@ public class PrEPSuppliedAppointmentFormTest {
                     select(activity, "prep_preferred_type", "oral_prep");
                     select(activity, PrEPDispensing.DRUG, medicine);
                     chooseDate(activity, PrEPDispensing.DATE, today);
+                    settle(activity);
                     EditText appointment = widget(activity, EditText.class, PrEPSuppliedAppointment.DATE_FIELD, null);
-                    assertTrue(appointment.isShown());
+                    String scenario = language + " " + medicine;
+                    assertEquals(scenario, PrEPSuppliedAppointment.format(clinicDay),
+                            field(activity.getmJSONObject(), PrEPDispensing.DATE).getString("value"));
+                    assertFalse(scenario + " before duration", appointment.isShown());
                     widget(activity, EditText.class, PrEPDispensing.DAYS, null).setText("30");
                     settle(activity);
-                    assertFalse(language + " " + medicine, appointment.isShown());
+                    assertFalse(scenario + " with same-day supply", appointment.isShown());
                     chooseDate(activity, PrEPDispensing.DATE, today.minusDays(1));
                     settle(activity);
-                    assertTrue(language + " earlier-day path", appointment.isShown());
+                    JSONObject answers = activity.getmJSONObject();
+                    assertEquals(scenario, PrEPSuppliedAppointment.format(clinicDay.minusDays(1)),
+                            field(answers, PrEPDispensing.DATE).getString("value"));
+                    assertEquals(scenario, "30", field(answers, PrEPDispensing.DAYS).getString("value"));
+                    assertEquals(scenario, medicine, field(answers, PrEPDispensing.DRUG).getString("value"));
+                    assertFalse(scenario + " with earlier-day supply", appointment.isShown());
                 }
             }
         }
