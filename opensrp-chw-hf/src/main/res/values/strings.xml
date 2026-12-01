@@ -519,7 +519,7 @@
     <string name="marp_hts_ctc_id">CTC ID #</string>
     <string name="marp_hts_ctc_id_required">Enter a CTC ID #</string>
     <string name="marp_hts_ctc_id_invalid">Enter 14 digits in the format NN-NN-NNNN-NNNNNN</string>
-    <string name="marp_hts_suggestion_review">Negative is an unsaved suggestion. Verify the actual HIV test result before saving, or change it to match the result.</string>
+    <string name="marp_hts_suggestion_review">These are suggested answers. Check them against the actual HIV testing information and make any needed changes before saving.</string>
     <string name="marp_hts_suggestion_verify">Can you verify the Negative result?</string>
     <string name="marp_hts_suggestion_verified">Yes, I verified the result</string>
     <string name="marp_hts_suggestion_unverified">No, leave the result blank</string>
