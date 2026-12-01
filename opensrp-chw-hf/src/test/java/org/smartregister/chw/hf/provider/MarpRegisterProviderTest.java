@@ -1,6 +1,7 @@
 package org.smartregister.chw.hf.provider;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -14,14 +15,21 @@ import android.content.res.Configuration;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.DividerItemDecoration;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -33,11 +41,14 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.smartregister.CoreLibrary;
 import org.smartregister.chw.core.model.CoreKvpRegisterFragmentModel;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpProfileActivity;
 import org.smartregister.chw.hf.fragment.KvpRegisterFragment;
 import org.smartregister.chw.hf.model.MarpRegisterFragmentModel;
+import org.smartregister.chw.kvp.contract.KvpRegisterFragmentContract;
 import org.smartregister.chw.kvp.provider.KvpRegisterProvider.RegisterViewHolder;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.commonregistry.CommonPersonObject;
@@ -102,6 +113,49 @@ public class MarpRegisterProviderTest {
     }
 
     @Test
+    public void inflatesTheApprovedTitleBodyBackgroundAndChevronColors() {
+        Context context = RuntimeEnvironment.application;
+        MarpRegisterProvider provider = new MarpRegisterProvider(context, null, null, Collections.emptySet());
+        RegisterViewHolder row = provider.createViewHolder(new FrameLayout(context));
+        TextView metadata = row.itemView.findViewById(R.id.marp_register_metadata);
+        ImageView chevron = (ImageView) ((ViewGroup) row.itemView).getChildAt(1);
+
+        assertEquals(0xFFFFFFFF, ((ColorDrawable) row.itemView.getBackground()).getColor());
+        assertEquals(0xFF0F1A26, row.patientName.getCurrentTextColor());
+        assertEquals(0xFF6A7686, metadata.getCurrentTextColor());
+        assertNotNull(chevron.getDrawable());
+        assertNotNull(chevron.getImageTintList());
+        assertEquals(0xFFC0C0C0, chevron.getImageTintList().getDefaultColor());
+    }
+
+    @Test
+    @Config(application = RegisterLayoutApplication.class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void mountsOneOpaqueDividerAtTheInheritedHeight() {
+        ActivityController<FragmentActivity> controller = Robolectric.buildActivity(FragmentActivity.class);
+        FragmentActivity activity = controller.get();
+        activity.setTheme(R.style.HFTheme_NoActionBar);
+        controller.create();
+        try {
+            RoutingFragment fragment = new RoutingFragment();
+            activity.getSupportFragmentManager().beginTransaction().add(fragment, null).commitNow();
+            RecyclerView list = fragment.mountRegisterList();
+            assertEquals(1, list.getItemDecorationCount());
+            Drawable divider = ((DividerItemDecoration) list.getItemDecorationAt(0)).getDrawable();
+            Drawable inherited = new DividerItemDecoration(activity, DividerItemDecoration.VERTICAL).getDrawable();
+            int height = inherited.getIntrinsicHeight();
+            assertEquals(height, divider.getIntrinsicHeight());
+            Bitmap pixels = Bitmap.createBitmap(8, height, Bitmap.Config.ARGB_8888);
+            pixels.eraseColor(Color.WHITE);
+            divider.setBounds(0, 0, pixels.getWidth(), height);
+            divider.draw(new Canvas(pixels));
+            assertEquals(0xFFEEEEEE, pixels.getPixel(4, height / 2));
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    @Test
     public void bindsOnlyTheDominantCodeAndClearsRecycledTextAndSpans() {
         Context context = RuntimeEnvironment.application;
         MarpRegisterProvider provider = new MarpRegisterProvider(context, null, null, Collections.emptySet());
@@ -112,6 +166,7 @@ public class MarpRegisterProviderTest {
         first.getColumnmaps().put("dob", "2010-01-01");
         provider.getView(null, first, row);
         assertEquals("Synthetic, " + (LocalDate.now().getYear() - 2010), row.patientName.getText().toString());
+        assertEquals(0xFF0F1A26, row.patientName.getCurrentTextColor());
         assertMetadata(context.getString(R.string.kvp_fisherfolk), "Village",
                 context.getString(org.smartregister.chw.kvp.R.string.female), metadata);
 
@@ -121,6 +176,7 @@ public class MarpRegisterProviderTest {
         provider.getView(null, person("three", "   ", "Village", "female"), row);
         assertEquals("Village · " + context.getString(org.smartregister.chw.kvp.R.string.female),
                 metadata.getText().toString());
+        assertEquals(0xFF6A7686, metadata.getCurrentTextColor());
         Spanned detailsWithoutCategory = (Spanned) metadata.getText();
         assertEquals(0, detailsWithoutCategory.getSpans(0, metadata.length(), ForegroundColorSpan.class).length);
         provider.getView(null, person("four", "unmapped_code", null, "male"), row);
@@ -129,6 +185,7 @@ public class MarpRegisterProviderTest {
         provider.getView(null, person("five", null, "  ", ""), row);
         assertEquals(View.GONE, metadata.getVisibility());
         assertEquals(0, metadata.length());
+        assertEquals(0xFF6A7686, metadata.getCurrentTextColor());
         assertEquals("Synthetic", row.patientName.getText().toString());
     }
 
@@ -186,11 +243,13 @@ public class MarpRegisterProviderTest {
 
     private static void assertMetadata(String caption, String village, String sex, TextView metadata) {
         assertEquals(caption + " · " + village + " · " + sex, metadata.getText().toString());
+        assertEquals(0xFF6A7686, metadata.getCurrentTextColor());
         Spanned text = (Spanned) metadata.getText();
         ForegroundColorSpan[] spans = text.getSpans(0, text.length(), ForegroundColorSpan.class);
         assertEquals(1, spans.length);
         assertEquals(0, text.getSpanStart(spans[0]));
         assertEquals(caption.length(), text.getSpanEnd(spans[0]));
+        assertEquals(0xFF218CC5, spans[0].getForegroundColor());
     }
 
     private static CommonPersonObjectClient person(String id, String category, String village, String sex) {
@@ -206,6 +265,14 @@ public class MarpRegisterProviderTest {
         return client;
     }
 
+    public static class RegisterLayoutApplication extends Application {
+        @Override
+        public void onCreate() {
+            super.onCreate();
+            CoreLibrary.init(org.smartregister.Context.getInstance().updateApplicationContext(this));
+        }
+    }
+
     public static class RoutingFragment extends KvpRegisterFragment {
         private final org.smartregister.Context context = mock(org.smartregister.Context.class);
 
@@ -217,6 +284,17 @@ public class MarpRegisterProviderTest {
         @Override
         protected void initializePresenter() {
             // Mount the real adapter without the signed-in application's singleton setup.
+        }
+
+        @Override
+        protected void attachQrCode(View view) {
+            // The host activity only supplies the production register theme and layout.
+        }
+
+        RecyclerView mountRegisterList() {
+            presenter = mock(KvpRegisterFragmentContract.Presenter.class);
+            setupViews(requireActivity().getLayoutInflater().inflate(getLayout(), null));
+            return clientsView;
         }
 
         RegisterViewHolder bindRecycledRow() {

@@ -1,5 +1,12 @@
 package org.smartregister.chw.hf.fragment;
 
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+
+import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.DividerItemDecoration;
+import androidx.recyclerview.widget.RecyclerView;
+
 import org.smartregister.chw.core.fragment.CoreKvpRegisterFragment;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpProfileActivity;
@@ -12,6 +19,25 @@ import org.smartregister.cursoradapter.RecyclerViewPaginatedAdapter;
 import java.util.Set;
 
 public class KvpRegisterFragment extends CoreKvpRegisterFragment {
+
+    @Override
+    public void setupViews(android.view.View view) {
+        super.setupViews(view);
+
+        // Keep the inherited decoration and its dimensions with an opaque MARP divider.
+        for (int index = 0; index < clientsView.getItemDecorationCount(); index++) {
+            RecyclerView.ItemDecoration decoration = clientsView.getItemDecorationAt(index);
+            if (decoration instanceof DividerItemDecoration) {
+                DividerItemDecoration divider = (DividerItemDecoration) decoration;
+                Drawable inherited = divider.getDrawable();
+                GradientDrawable solid = new GradientDrawable();
+                solid.setSize(inherited.getIntrinsicWidth(), inherited.getIntrinsicHeight());
+                solid.setColor(ContextCompat.getColor(view.getContext(), R.color.mama_kinara_divider));
+                divider.setDrawable(solid);
+                break;
+            }
+        }
+    }
 
     @Override
     protected void initializePresenter() {

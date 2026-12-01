@@ -56,7 +56,7 @@ public class MarpRegisterProvider extends KvpRegisterProvider {
         String category = categoryCaption(context, columns.get(CLIENT_GROUP));
         SpannableStringBuilder details = new SpannableStringBuilder(category);
         if (!category.isEmpty()) {
-            details.setSpan(new ForegroundColorSpan(ContextCompat.getColor(context, R.color.hf_primary_dark)),
+            details.setSpan(new ForegroundColorSpan(ContextCompat.getColor(context, R.color.mama_kinara_blue)),
                     0, category.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             details.setSpan(new StyleSpan(Typeface.BOLD), 0, category.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
