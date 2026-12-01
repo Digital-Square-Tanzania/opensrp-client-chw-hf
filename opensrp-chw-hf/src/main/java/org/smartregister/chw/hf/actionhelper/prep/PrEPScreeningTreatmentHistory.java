@@ -208,6 +208,10 @@ public final class PrEPScreeningTreatmentHistory {
                 if (prospective) {
                     submissionTime = verifiedCapture(rows, client, created, saved, updated, submitted);
                     if (submissionTime <= 0) {
+                        if (visit != null && isIndependentlyLater(rows, client, cutoff, asOf, created, saved,
+                                updated, submitted)) {
+                            continue;
+                        }
                         return withoutChoices(EvidenceState.UNVERIFIED);
                     }
                 }
@@ -232,6 +236,30 @@ public final class PrEPScreeningTreatmentHistory {
             } while (rows.moveToNext());
             return latest;
         }
+    }
+
+    private static boolean isIndependentlyLater(Cursor row, String client, long cutoff, long asOf,
+                                                long created, long saved, long updated, long submitted)
+            throws JSONException {
+        String submission = text(row, "submission");
+        if (created < cutoff || saved < cutoff || updated < Math.max(saved, created) || updated > asOf
+                || submitted != 1 || StringUtils.isAnyBlank(text(row, "visit"), submission)
+                || !submission.equals(text(row, "proof_marker"))
+                || integer(row, "unique_ids") != 1 || integer(row, "duplicate_details") != 0) {
+            return false;
+        }
+        // Both the persisted visit origin and its local clinic lock must clear the selected cutoff.
+        // A surviving receipt must corroborate that origin, even when its contents have been retired.
+        if (text(row, "proof_submission") != null && (integer(row, "proof_count") != 1
+                || integer(row, "proof_version") != PrEPSubmitProof.VERSION
+                || integer(row, "proof_created") != created || integer(row, "proof_lock") != saved
+                || integer(row, "proof_at") < Math.max(created, saved)
+                || !client.equals(text(row, "proof_client"))
+                || !PrEP_FOLLOWUP_VISIT.equals(text(row, "proof_encounter")))) {
+            return false;
+        }
+        JSONObject event = exactEvent(text(row, "event"), client, submission);
+        return event != null && ordinarySnapshot(event);
     }
 
     private static long schemaVersion(SQLiteDatabase db) {

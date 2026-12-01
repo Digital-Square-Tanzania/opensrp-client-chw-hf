@@ -453,6 +453,29 @@ public class PrEPScreeningTreatmentHistoryTest {
         assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
     }
 
+    @Test
+    public void ignoresRetiredOrMissingReceiptForAnIndependentlyLaterVisit() throws Exception {
+        prospectiveKidney(400, "treated");
+        sqlite.execSQL("UPDATE prep_visit_state SET saved_at = 300 WHERE visit_id = 'prospective'");
+        sqlite.execSQL("UPDATE prep_submit_kidney_proof SET valid = 0, clinic_lock = 300");
+        submitted("earlier", 200, treatment(KIDNEY_DISEASE, CONTINUING));
+        putVisit("selected", "draft", CLIENT, PrEP_FOLLOWUP_VISIT, 250, 250, 251, 0, false,
+                observation("visit_type", "visit_type", "returning_client"));
+
+        assertAnswer(select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"),
+                CONTINUING, ON_TREATMENT, "earlier-submission");
+        sqlite.execSQL("DELETE FROM prep_submit_kidney_proof");
+        assertAnswer(select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"),
+                CONTINUING, ON_TREATMENT, "earlier-submission");
+
+        // Contradictory origin evidence cannot prove that the marked row is later.
+        sqlite.execSQL("UPDATE prep_visit_state SET saved_at = 249 WHERE visit_id = 'prospective'");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"));
+        sqlite.execSQL("UPDATE prep_visit_state SET saved_at = 300 WHERE visit_id = 'prospective'");
+        sqlite.execSQL("UPDATE visits SET created_at = 249 WHERE visit_id = 'prospective'");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"));
+    }
+
     private void prospectiveNegative(long capture) throws Exception {
         prospectiveKidney(capture, "no_disease");
     }
