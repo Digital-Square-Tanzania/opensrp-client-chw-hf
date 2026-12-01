@@ -60,6 +60,7 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
 
     private static final String EXTRA_OPENED_FROM_ENROLLMENT = "opened_from_marp_enrollment";
     private TextView enrollmentDateView;
+    private TextView prepRegisteredBadge;
     private final BroadcastReceiver deviceDateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -195,21 +196,23 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
     }
 
     void renderPrEPRegistration(MarpPrepRegistrationEntry entry) {
-        pendingPrEPRegistration.setVisibility(entry == MarpPrepRegistrationEntry.HIDDEN ? View.GONE : View.VISIBLE);
-        textview_register.setVisibility(entry.canRegister() ? View.VISIBLE : View.GONE);
-        TextView label = pendingPrEPRegistration.findViewById(org.smartregister.chw.kvp.R.id.textview_pending_registration);
-        switch (entry) {
-            case PENDING:
-                label.setText(R.string.marp_prep_registration_pending);
-                break;
-            case CONSENT_DECLINED:
-                label.setText(R.string.marp_prep_registration_declined);
-                break;
-            case REGISTERED:
-                label.setText(R.string.marp_prep_registered);
-                break;
-            default:
-                break;
+        boolean canRegister = entry.canRegister();
+        pendingPrEPRegistration.setVisibility(canRegister ? View.VISIBLE : View.GONE);
+        textview_register.setVisibility(canRegister ? View.VISIBLE : View.GONE);
+        if (canRegister) {
+            TextView label = pendingPrEPRegistration.findViewById(org.smartregister.chw.kvp.R.id.textview_pending_registration);
+            label.setText(entry == MarpPrepRegistrationEntry.PENDING
+                    ? R.string.marp_prep_registration_pending : R.string.marp_prep_registration_declined);
+        }
+
+        boolean registered = entry == MarpPrepRegistrationEntry.REGISTERED;
+        if (registered && prepRegisteredBadge == null) {
+            ViewGroup header = findViewById(org.smartregister.chw.kvp.R.id.profile_name_layout);
+            prepRegisteredBadge = (TextView) getLayoutInflater().inflate(R.layout.marp_profile_prep_registered, header, false);
+            header.addView(prepRegisteredBadge);
+        }
+        if (prepRegisteredBadge != null) {
+            prepRegisteredBadge.setVisibility(registered ? View.VISIBLE : View.GONE);
         }
     }
 
