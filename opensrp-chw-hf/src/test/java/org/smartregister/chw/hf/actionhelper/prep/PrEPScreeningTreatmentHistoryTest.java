@@ -259,14 +259,41 @@ public class PrEPScreeningTreatmentHistoryTest {
     }
 
     @Test
+    public void processedReferralSurvivesLaterAdmissionButNotALaterTreatmentRewrite() throws Exception {
+        String field = "hypertension_treatment";
+        JSONObject referral = observation(field, field, "referred");
+        JSONObject admission = observation("prep_status", "prep_status", "continuing");
+        putVisit("earlier", "submitted-referral", CLIENT, PrEP_FOLLOWUP_VISIT, 100, 200, 226, 1, true,
+                referral, admission);
+        sqlite.execSQL("UPDATE visit_details SET created_at = 225, updated_at = 225 "
+                + "WHERE visit_id = 'earlier' AND visit_key = 'prep_status'");
+        putVisit("current", "current-draft", CLIENT, PrEP_FOLLOWUP_VISIT, 300, 300, 301, 0, false);
+
+        TreatmentField hypertension = new TreatmentField(HYPERTENSION, field, field,
+                Map.of("started", STARTED, "continuing", CONTINUING, "discontinued", DISCONTINUED,
+                        "referred", REFERRED, "not_started", NOT_STARTED));
+        long before = writes();
+        assertAnswer(PrEPScreeningTreatmentHistory.select(repository, CLIENT, "current", "current-draft",
+                NOW, ALREADY_KNOWN, hypertension), REFERRED, ALL, "submitted-referral");
+        assertEquals(before, writes());
+
+        sqlite.execSQL("UPDATE visit_details SET updated_at = 225 WHERE visit_id = 'earlier' AND visit_key = ?",
+                new Object[]{field});
+        before = writes();
+        assertUnresolved(UNVERIFIED, PrEPScreeningTreatmentHistory.select(repository, CLIENT, "current",
+                "current-draft", NOW, ALREADY_KNOWN, hypertension));
+        assertEquals(before, writes());
+    }
+
+    @Test
     public void rejectsHistoryReplacementEvenWithAnUnchangedTreatmentDetail() throws Exception {
         JSONObject answer = treatment(DIABETES, STARTED);
         submitted("earlier", 100, treatment(DIABETES, DISCONTINUED));
         submitted("edited", 200, answer);
-        JSONObject replacement = event(CLIENT, PrEP_FOLLOWUP_VISIT, "edited-submission", answer)
-                .put("details", new JSONObject().put("kituoniPrepSupersededSubmissions", "[\"previous-submission\"]"));
-        sqlite.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = 'edited'",
-                new Object[]{replacement.toString()});
+        JSONObject replacement = event(CLIENT, PrEP_FOLLOWUP_VISIT, "replacement-submission", answer)
+                .put("details", new JSONObject().put("kituoniPrepSupersededSubmissions", "[\"edited-submission\"]"));
+        sqlite.execSQL("UPDATE visits SET form_submission_id = ?, visit_json = ? WHERE visit_id = 'edited'",
+                new Object[]{"replacement-submission", replacement.toString()});
         assertUnresolved(UNVERIFIED, select(DIABETES));
 
         sqlite.execSQL("DELETE FROM visit_details WHERE visit_id = 'edited'");

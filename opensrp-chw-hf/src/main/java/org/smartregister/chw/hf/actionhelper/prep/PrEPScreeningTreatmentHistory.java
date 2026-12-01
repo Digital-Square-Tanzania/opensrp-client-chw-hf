@@ -151,9 +151,11 @@ public final class PrEPScreeningTreatmentHistory {
                 + "t.created_at AS treatment_created, t.updated_at AS treatment_updated, "
                 + "l.visit_key AS legacy_key, l.json_details AS legacy_json, l.details AS legacy_value, "
                 + "l.created_at AS legacy_created, l.updated_at AS legacy_updated, "
+                // Ordinary Submit can timestamp unrelated admission details after the saved-state instant.
                 + "EXISTS (SELECT 1 FROM " + DETAILS + " d WHERE d.visit_id = v.visit_id "
-                + "AND (d.updated_at > s.saved_at OR (d.visit_key = treatment AND d.rowid <> t.rowid) "
-                + "OR (d.visit_key = legacy AND d.rowid <> l.rowid))) AS conflicting_details "
+                + "AND ((d.visit_key = treatment AND (d.updated_at > s.saved_at OR d.rowid <> t.rowid)) "
+                + "OR (d.visit_key = legacy AND (d.updated_at > s.saved_at OR d.rowid <> l.rowid)))) "
+                + "AS conflicting_details "
                 + "FROM bounds LEFT JOIN " + VISITS + " v ON v.base_entity_id = client AND v.visit_type = encounter "
                 + "AND (selected_visit = '' OR (v.visit_id IS NOT selected_visit "
                 + "AND v.form_submission_id IS NOT selected_submission)) "
