@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Match Mama Kinara typography and spacing in Kituoni MARP Clients rows, with a slim chevron and a regular-weight blue dominant category (UCSW-411).
+
 - Set the NACP build label to `1.5.0-Beta1` (versionCode 67). Compile host JVM tests with Java 11 and run them with Robolectric 4.13 (UCSW-366).
 
 - Process valid submitted MARP Biomedical cards when optional services were left untouched. Use Core `2.2.8-KITUONI-UCSW-407-BIOMEDICAL-SNAPSHOT` (UCSW-407).

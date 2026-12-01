@@ -5,11 +5,9 @@ import static org.smartregister.util.Utils.getName;
 
 import android.content.Context;
 import android.database.Cursor;
-import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
-import android.text.style.StyleSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -58,7 +56,6 @@ public class MarpRegisterProvider extends KvpRegisterProvider {
         if (!category.isEmpty()) {
             details.setSpan(new ForegroundColorSpan(ContextCompat.getColor(context, R.color.mama_kinara_blue)),
                     0, category.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            details.setSpan(new StyleSpan(Typeface.BOLD), 0, category.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         appendDetail(details, Utils.getValue(columns, DBConstants.KEY.VILLAGE_TOWN, true).trim());
         appendDetail(details, KvpUtil.getGenderTranslated(context, StringUtils.trimToEmpty(columns.get(DBConstants.KEY.GENDER))));

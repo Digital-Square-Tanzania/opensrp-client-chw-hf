@@ -2,17 +2,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="64dp"
+    android:minHeight="84dp"
     android:background="@color/white"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?android:attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="@dimen/register_list_item_margin"
-    android:paddingTop="@dimen/register_list_top_bottom_margin"
-    android:paddingEnd="@dimen/register_list_item_margin"
-    android:paddingBottom="@dimen/register_list_top_bottom_margin">
+    android:paddingStart="16dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="12dp">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -26,24 +26,23 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
             android:textColor="@color/mama_kinara_text"
-            android:textSize="@dimen/register_list_title_size" />
+            android:textSize="14.5sp" />
 
         <TextView
             android:id="@+id/marp_register_metadata"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
+            android:fontFamily="sans-serif"
             android:textColor="@color/mama_kinara_secondary"
-            android:textSize="@dimen/register_member_village_size" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <ImageView
-        android:layout_width="24dp"
-        android:layout_height="24dp"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
         android:layout_marginStart="12dp"
         android:contentDescription="@null"
         android:importantForAccessibility="no"
-        android:scaleType="centerInside"
-        android:src="@mipmap/ic_arrow_forward"
-        android:tint="@color/mama_kinara_chevron" />
+        android:src="@drawable/mama_kinara_row_chevron" />
 </LinearLayout>
