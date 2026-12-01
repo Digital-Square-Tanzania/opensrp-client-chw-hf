@@ -33,4 +33,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Route typed PrEP creatinine mutations through a versioned event and recover retained operations without replacing legacy projections (UCSW-366).
 
+- Use MARP Enrollment in English and Usajili wa MARP in Kiswahili for both Kituoni profile menu captions (UCSW-405).
+
 - Integrate the Kituoni MARP/PrEP changes, exact renal specimen and appointment processing, and reviewed Biomedical wording (UCSW-366). Select Core `2.2.7-KITUONI-UCSW-366-COMBINED-SNAPSHOT`.

@@ -343,8 +343,8 @@
     <string name="menu_kvp">MARP/PrEP</string>
     <string name="menu_kvp_prep">MARP/PrEP</string>
     <string name="kvp_clients">Wateja wa MARP</string>
-    <string name="kvp_registration">Usajili wa MARP/PrEP</string>
-    <string name="kvp_prep_registration">Usajili wa MARP/PrEP</string>
+    <string name="kvp_registration">Usajili wa MARP</string>
+    <string name="kvp_prep_registration">Usajili wa MARP</string>
     <string name="marp_enrollment_minimum_age">Usajili wa MARP/PrEP ni kwa wateja wenye umri wa miaka 15 na zaidi.</string>
     <string name="marp_enrollment_already_enrolled">Tayari amesajiliwa. Inafungua taarifa za MARP.</string>
     <string name="return_to_kvp_clients">Rudi kwa wateja wote wa MARP</string>
