@@ -191,7 +191,8 @@ public class KvpClientStatusActionHelper implements BaseKvpVisitAction.KvpVisitA
             boolean needsCategoryReview = !selected.containsAll(savedCategories);
             restoreMixedNone = mixedNone && !savedCategories.isEmpty();
             savedCategories.clear();
-            boolean validSelection = !selected.isEmpty() && !mixedNone && eligibleCategories.containsAll(selected);
+            boolean validSelection = MarpVisitCategories.isCompleteSelection(selected)
+                    && eligibleCategories.containsAll(selected);
             complete = validSelection && !needsCategoryReview && StringUtils.isNotBlank(clientStatus)
                     && (!requiresEnrollmentDate(clientStatus)
                     || MarpEnrollmentDate.isValid(CoreJsonFormUtils.getValue(jsonObject, ENROLLMENT_DATE)))

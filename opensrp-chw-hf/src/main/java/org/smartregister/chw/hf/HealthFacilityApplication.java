@@ -65,6 +65,7 @@ import org.smartregister.chw.hf.repository.HfChwRepository;
 import org.smartregister.chw.hf.repository.HfTaskRepository;
 import org.smartregister.chw.hf.sync.HfClientProcessor;
 import org.smartregister.chw.hf.sync.HfSyncConfiguration;
+import org.smartregister.chw.hf.utils.MarpBiomedicalCompletion;
 import org.smartregister.chw.hiv.HivLibrary;
 import org.smartregister.chw.hivst.HivstLibrary;
 import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
@@ -327,7 +328,8 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
         if (flavor.hasKvpPrEP()) {
             KvpLibrary.init(context, getRepository(), BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION,
                     HfKvpDao::isPregnantForBiomedicalVisit, HfKvpDao::isPregnantForBiomedicalVisit,
-                    KvpHealthEducationHelper::isSavedEducationComplete);
+                    KvpHealthEducationHelper::isSavedEducationComplete,
+                    MarpBiomedicalCompletion::isComplete);
             PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
         }
 

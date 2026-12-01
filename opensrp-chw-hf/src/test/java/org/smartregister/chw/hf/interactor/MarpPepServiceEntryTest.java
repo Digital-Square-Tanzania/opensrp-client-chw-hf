@@ -1,6 +1,7 @@
 package org.smartregister.chw.hf.interactor;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.content.ContentValues;
 import android.content.Context;
@@ -38,10 +39,14 @@ import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.KvpStructuralServiceActivity;
+import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.listener.KvpServiceActionHandler;
 import org.smartregister.chw.hf.schedulers.HfScheduleTaskExecutor;
 import org.smartregister.chw.hf.sync.HfClientProcessor;
+import org.smartregister.chw.hf.utils.MarpBiomedicalCompletion;
 import org.smartregister.chw.hf.utils.MarpPep;
+import org.smartregister.chw.hf.utils.MarpPregnancyScreening;
+import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
@@ -55,7 +60,9 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.AppExecutors;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.KvpVisitsUtil;
+import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.domain.Client;
 import org.smartregister.domain.db.EventClient;
 import org.smartregister.domain.jsonmapping.ClientClassification;
@@ -82,7 +89,9 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -90,6 +99,9 @@ import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.robolectric.Shadows.shadowOf;
+import static org.smartregister.chw.hf.utils.MarpPregnancyStatus.BREASTFEEDING;
+import static org.smartregister.chw.hf.utils.MarpPregnancyStatus.NEITHER;
+import static org.smartregister.chw.hf.utils.MarpPregnancyStatus.PREGNANT;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -111,6 +123,8 @@ public class MarpPepServiceEntryTest {
     private HfClientProcessor processor;
 
     @Before public void bindFixture() throws Exception {
+        MemberData.gender = Constants.MALE;
+        MemberData.group = "";
         originalLocale = Locale.getDefault();
         selectLanguage("en");
         MarpPepScreeningAdmissionTest.DaoRows.hivResult = "";
@@ -224,6 +238,193 @@ public class MarpPepServiceEntryTest {
         shadowOf(Looper.getMainLooper()).idle();
         if (hostDb != null) hostDb.close();
         selectLanguage(originalLocale.getLanguage());
+    }
+
+    @Test public void biomedical407OrdinarySubmitOffersProcessForTheSameOptionalCard() throws Exception {
+        configureBiomedical407();
+        Calendar today = Calendar.getInstance();
+        KvpServiceActionHandler handler = new KvpServiceActionHandler();
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, BIO, today, true));
+        try (Card card = ordinary(BIO, null)) {
+            JSONObject status = new JSONObject(card.action(R.string.kvp_client_status).getJsonPayload());
+            field(status, "client_status").put("value", "new_client");
+            field(status, MarpPregnancyStatus.FIELD).put("value", PREGNANT);
+            card.result(R.string.kvp_client_status, Activity.RESULT_OK, new Intent().putExtra("json", status.toString()));
+            JSONObject hts = new JSONObject(card.action(R.string.kvp_hts).getJsonPayload());
+            field(hts, "tested_hiv").put("value", "yes");
+            field(hts, "previous_hiv_testing_method").put("value", "hiv_cv_test");
+            field(hts, "hiv_status").put("value", "negative");
+            field(hts, "testing_site").put("value", "facility");
+            field(hts, "kits_distributed").put("value", "no");
+            card.result(R.string.kvp_hts, Activity.RESULT_OK, new Intent().putExtra("json", hts.toString()));
+            card.submit(Activity.RESULT_OK);
+        }
+        Visit submitted = current(BIO);
+        assertNotNull(submitted.getFormSubmissionId());
+        assertFalse(submitted.getProcessed());
+        assertNull(ordinaryIntent(BIO));
+        assertEquals(0, count("SELECT COUNT(*) FROM event"));
+        assertEquals(0, count("SELECT COUNT(*) FROM " + BIO_TABLE));
+        Visit selected = MarpVisitStatus.findProcessableCard(repository, CLIENT, BIO, today, false);
+        assertTrue("Process is offered for the submitted card", handler.canOfferProcessVisit(selected));
+        assertEquals(submitted.getVisitId(), selected.getVisitId());
+        assertEquals(submitted.getFormSubmissionId(), selected.getFormSubmissionId());
+        assertEquals(submitted.getDate(), selected.getDate());
+        try (var overview = Robolectric.buildActivity(Activity.class).setup()) {
+            handler.confirmProcessVisit(overview.get(), CLIENT, selected, today, false);
+            AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertNotNull(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+        assertEquals(1, count("SELECT COUNT(*) FROM event"));
+        assertEquals(1, count("SELECT COUNT(*) FROM " + BIO_TABLE + " WHERE base_entity_id = ? AND entity_id = ?",
+                submitted.getFormSubmissionId(), CLIENT));
+        assertFalse(handler.canOfferProcessVisit(MarpVisitStatus.findProcessableCard(repository, CLIENT, BIO, today, false)));
+        KvpVisitsUtil.manualProcessVisit(selected);
+        assertEquals(1, count("SELECT COUNT(*) FROM event"));
+        Visit processed = current(BIO);
+        assertEquals(submitted.getVisitId(), processed.getVisitId());
+        assertEquals(submitted.getFormSubmissionId(), processed.getFormSubmissionId());
+        assertEquals(submitted.getDate(), processed.getDate());
+        Event saved = JsonFormUtils.gson.fromJson(audit(processed.getFormSubmissionId()), Event.class);
+        assertEquals(List.of("negative"), observations(saved, "hiv_status"));
+        assertEquals(List.of(PREGNANT), observations(saved, MarpPregnancyStatus.FIELD));
+        for (String omitted : List.of("condoms_given", "tb_screening", "hep_b_testing", "hep_c_testing",
+                "family_planning_service", "cervical_cancer_screening")) {
+            assertTrue(omitted, observations(saved, omitted).isEmpty());
+        }
+    }
+
+    @Test public void biomedical407EachOmissionAndAllOmissionsAreEligible() throws Exception {
+        configureBiomedical407();
+        Visit all = biomedical407("all", PREGNANT, Map.of());
+        assertEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(all));
+        assertEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("condoms", PREGNANT,
+                Map.of("tb_screening", "not_screened", "hep_b_testing", "no", "hep_c_testing", "no"))));
+        assertEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("tb", PREGNANT,
+                Map.of("condoms_given", "no", "hep_b_testing", "no", "hep_c_testing", "no"))));
+        assertEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("hep", PREGNANT,
+                Map.of("condoms_given", "no", "tb_screening", "not_presumptive"))));
+    }
+
+    @Test public void biomedical407IncompleteOrInvalidObservationsDoNotOfferProcess() throws Exception {
+        configureBiomedical407();
+        Calendar today = Calendar.getInstance();
+        for (Map<String, String> answers : List.of(
+                Map.of("client_status", ""), Map.of("other_kvp_category", ""),
+                Map.of(MarpPregnancyStatus.FIELD, "unknown"), Map.of("condoms_given", "yes"),
+                Map.of("condoms_given", "yes", "type_of_issued_condoms", "male_condoms",
+                        "number_of_male_condoms_issued", "-1"),
+                Map.of("tb_screening", ""), Map.of("tb_screening", "invalid"),
+                Map.of("hep_b_testing", "yes", "hep_c_testing", "no"),
+                Map.of("hep_b_testing", "yes", "hep_b_testing_given", "yes", "hep_c_testing", "no"),
+                Map.of("hep_b_testing", "no", "hep_c_testing", "yes", "hep_c_testing_given", "yes",
+                        "hep_c_result", "unknown"),
+                Map.of("hiv_status", "negative"))) {
+            Visit rejected = biomedical407("rejected", PREGNANT, answers);
+            assertNotEquals(answers.toString(), KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(rejected));
+        }
+        Visit missingStatus = biomedical407("missing-status", PREGNANT, Map.of("client_status", ""));
+        Visit valid = biomedical407("staged", PREGNANT, Map.of());
+        valid.setPreProcessedJson(valid.getPreProcessedJson().replace("\"new_client\"", "\"\""));
+        repository.addVisit(valid);
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, BIO, today, false));
+        KvpVisitsUtil.manualProcessVisit(valid);
+        assertEquals(0, count("SELECT COUNT(*) FROM event"));
+        assertNotEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(missingStatus));
+    }
+
+    @Test public void biomedical407CervicalFamilyPlanningAndMaleVmmcKeepTheirEligibility() throws Exception {
+        configureBiomedical407();
+        for (String maternity : List.of(BREASTFEEDING, NEITHER)) {
+            assertNotEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("no-cervical",
+                    maternity, Map.of("family_planning_service", "none"))));
+            assertNotEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("no-planning",
+                    maternity, Map.of("cervical_cancer_screening", "not_screened"))));
+            assertEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("eligible",
+                    maternity, Map.of("family_planning_service", "none", "cervical_cancer_screening", "not_screened"))));
+        }
+        MemberData.group = "";
+        assertNotEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("nonpregnant",
+                "", Map.of("family_planning_service", "none"))));
+        MemberData.gender = Constants.MALE;
+        assertNotEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("no-vmmc",
+                "", Map.of("family_planning_service", "none"))));
+        assertEquals(KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(biomedical407("male",
+                "", Map.of("family_planning_service", "none", "vmcc_provided", "not_provided"))));
+    }
+
+    @Test public void biomedical407ScheduledProcessingHonorsTimeClaimAndHepatitisCompanions() throws Exception {
+        configureBiomedical407();
+        Visit omitted = biomedical407("omitted", PREGNANT, Map.of());
+        Visit performed = biomedical407("recorded", PREGNANT, Map.of(
+                "condoms_given", "yes", "type_of_issued_condoms", "male_condoms",
+                "number_of_male_condoms_issued", "10", "tb_screening", "presumptive",
+                "hep_b_testing", "yes", "hep_b_testing_given", "no",
+                "hep_c_testing", "yes", "hep_c_testing_given", "yes", "hep_c_result", "negative"));
+        Date eligibleAge = new Date(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(3));
+        omitted.setUpdatedAt(eligibleAge);
+        performed.setUpdatedAt(eligibleAge);
+        Visit draft = biomedical407("draft", PREGNANT, Map.of());
+        draft.setFormSubmissionId(null);
+        draft.setPreProcessedJson(null);
+        draft.setUpdatedAt(eligibleAge);
+        Visit recent = biomedical407("recent", PREGNANT, Map.of());
+        Visit wrong = biomedical407("wrong-identity", PREGNANT, Map.of());
+        wrong.setUpdatedAt(eligibleAge);
+        wrong.setPreProcessedJson(wrong.getPreProcessedJson().replace(CLIENT, "other-synthetic-client"));
+        for (Visit visit : List.of(omitted, performed, draft, recent, wrong)) {
+            repository.addVisit(visit);
+        }
+        KvpVisitsUtil.processVisits();
+        KvpVisitsUtil.manualProcessVisit(omitted);
+        KvpVisitsUtil.processVisits();
+        assertTrue(repository.getVisitByVisitId(omitted.getVisitId()).getProcessed());
+        assertTrue(repository.getVisitByVisitId(performed.getVisitId()).getProcessed());
+        assertFalse(repository.getVisitByVisitId(draft.getVisitId()).getProcessed());
+        assertFalse(repository.getVisitByVisitId(recent.getVisitId()).getProcessed());
+        assertFalse(repository.getVisitByVisitId(wrong.getVisitId()).getProcessed());
+        assertEquals(4, count("SELECT COUNT(*) FROM event"));
+        assertEquals(2, count("SELECT COUNT(*) FROM event WHERE eventType = ?", "Hepatitis Test Results Registration"));
+        Event recorded = JsonFormUtils.gson.fromJson(audit(performed.getFormSubmissionId()), Event.class);
+        assertEquals(List.of("10"), observations(recorded, "number_of_male_condoms_issued"));
+        assertEquals(List.of("presumptive"), observations(recorded, "tb_screening"));
+        assertEquals(List.of("negative"), observations(recorded, "hep_c_result"));
+        assertTrue(observations(recorded, "hep_b_result").isEmpty());
+    }
+
+    private void configureBiomedical407() throws Exception {
+        MemberData.gender = Constants.FEMALE;
+        MemberData.group = MarpPregnancyScreening.GROUP_CODE;
+        set(KvpLibrary.class, KvpLibrary.getInstance(), "familyPlanningExemption",
+                (KvpLibrary.FamilyPlanningExemption) HfKvpDao::isPregnantForBiomedicalVisit);
+        set(KvpLibrary.class, KvpLibrary.getInstance(), "cervicalScreeningExemption",
+                (KvpLibrary.CervicalScreeningExemption) HfKvpDao::isPregnantForBiomedicalVisit);
+        if (!Boolean.getBoolean("ucsw407.baseline")) {
+            set(KvpLibrary.class, KvpLibrary.getInstance(), "biomedicalCompletion",
+                    (KvpLibrary.BiomedicalCompletion) MarpBiomedicalCompletion::isComplete);
+        }
+    }
+
+    private Visit biomedical407(String id, String maternity, Map<String, String> overrides) throws Exception {
+        Event event = new Event();
+        event.setBaseEntityId(CLIENT);
+        event.setEventType(BIO);
+        event.setEventDate(new Date());
+        event.setFormSubmissionId("submission-" + id);
+        Map<String, String> values = new java.util.LinkedHashMap<>();
+        values.put("client_status", "new_client");
+        values.put("other_kvp_category", "none");
+        if (!maternity.isEmpty()) {
+            values.put(MarpPregnancyStatus.FIELD, maternity);
+        }
+        values.putAll(overrides);
+        values.forEach((key, value) -> event.addObs(new Obs("concept", "text", key, "",
+                List.of(value), List.of(value), null, key)));
+        Visit visit = NCUtil.eventToVisit(event, "visit-" + id);
+        visit.setPreProcessedJson(new Gson().toJson(event));
+        return visit;
     }
 
     @Test public void structuralFirstEnglishShowsReceivedAndSubmitsWithoutResave() throws Exception {
@@ -722,14 +923,18 @@ public class MarpPepServiceEntryTest {
 
     @Implements(KvpDao.class)
     public static class MemberData {
+        static String gender;
+        static String group;
+
         @Implementation protected static MemberObject getKvpMember(String id) {
             MemberObject member = new MemberObject();
             member.setBaseEntityId(id);
-            member.setGender(Constants.MALE);
+            member.setGender(gender);
             return member;
         }
 
-        @Implementation protected static String getDominantKVPGroup(String id) { return ""; }
+        @Implementation protected static String getDominantKVPGroup(String id) { return group; }
+        @Implementation protected static String getKvpVmmcServices(String id) { return ""; }
         @Implementation protected static MemberObject getPrEPMember(String id) { return null; }
     }
 

@@ -112,8 +112,7 @@ public final class MarpVisitStatus {
         String status;
         switch (type) {
             case Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT:
-                status = KvpVisitsUtil.getBioMedicalStatus(visit);
-                break;
+                return KvpVisitsUtil.isBiomedicalComplete(visit) ? visit : null;
             case Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT:
                 status = KvpVisitsUtil.getBehavioralServiceStatus(visit);
                 break;

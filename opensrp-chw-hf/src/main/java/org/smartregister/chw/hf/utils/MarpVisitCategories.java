@@ -96,6 +96,10 @@ public final class MarpVisitCategories {
         return codes;
     }
 
+    public static boolean isCompleteSelection(Set<String> selected) {
+        return !selected.isEmpty() && (selected.size() == 1 || !selected.contains(NONE));
+    }
+
     public static void applyScreeningDefaults(JSONObject field, String screenedGroups) throws JSONException {
         Set<String> defaults = codes(screenedGroups);
         if (defaults.isEmpty()) {

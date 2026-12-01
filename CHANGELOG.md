@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Process valid submitted MARP Biomedical cards when optional services were left untouched. Use Core `2.2.8-KITUONI-UCSW-407-BIOMEDICAL-SNAPSHOT` (UCSW-407).
+
 - Keep eligible Screening and Initiation available when an ordinary PrEP draft retains Visit Type from an earlier clinic day. Keep the original visit date and evaluate current renal restrictions on the live clinic day (UCSW-401).
 
 - Resume the exact shared PEP draft from the ordinary MARP Biomedical service card and keep submitted History edits on their selected submission (UCSW-181, UCSW-50, UCSW-53).
