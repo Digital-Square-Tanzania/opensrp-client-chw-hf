@@ -14,6 +14,7 @@ import static org.smartregister.chw.pmtct.util.DBConstants.KEY.FORM_SUBMISSION_I
 import android.app.Application;
 import android.content.Intent;
 import android.database.MatrixCursor;
+import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
 import android.view.View;
@@ -37,6 +38,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.Context;
@@ -44,23 +46,29 @@ import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.R;
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
+import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
 import org.smartregister.commonregistry.CommonPersonObject;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
 import org.smartregister.commonregistry.CommonRepository;
+import org.smartregister.repository.Repository;
 
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
@@ -233,6 +241,83 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertEquals(View.VISIBLE, legacy.row.dueWrapper.getVisibility());
             }
         });
+    }
+
+    @Test
+    @Config(shadows = AllClientsMarpRegisterRouteTest.CipherDatabase.class)
+    public void processedHepatitisLabelRequiresTheExactSourceAndProjection() {
+        inEastAfricaTime(() -> {
+            KvpLibrary original = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
+            try (SQLiteDatabase sqlite = SQLiteDatabase.create(null);
+                 Fixture prep = new Fixture(true);
+                 Fixture combined = new Fixture(true, true);
+                 Fixture legacy = new Fixture(false)) {
+                ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", null);
+                KvpLibrary.init(mock(Context.class), mock(Repository.class), 67, 1);
+                VisitRepository visits = mock(VisitRepository.class);
+                ReflectionHelpers.setField(KvpLibrary.getInstance(), "visitRepository", visits);
+                net.zetetic.database.sqlcipher.SQLiteDatabase cipher =
+                        Shadow.newInstanceOf(net.zetetic.database.sqlcipher.SQLiteDatabase.class);
+                ReflectionHelpers.setField(Shadow.extract(cipher), "sqlite", sqlite);
+                when(visits.getReadableDatabase()).thenReturn(cipher);
+                sqlite.execSQL("CREATE TABLE visits (visit_id TEXT, form_submission_id TEXT, visit_date TEXT,"
+                        + " visit_json TEXT, base_entity_id TEXT, visit_type TEXT, processed INTEGER)");
+                sqlite.execSQL("CREATE TABLE event (formSubmissionId TEXT, baseEntityId TEXT, eventType TEXT, json TEXT)");
+                sqlite.execSQL("CREATE TABLE " + Constants.TABLES.KVP_HEPATITIS_TEST_RESULTS
+                        + " (base_entity_id TEXT, entity_id TEXT, test_type TEXT, form_submission_id TEXT,"
+                        + " test_date TEXT, test_results TEXT, is_closed INTEGER)");
+
+                String encounter = Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT;
+                String registrationType = "Hepatitis Test Results Registration";
+                for (String type : new String[]{PrepTestResults.HBV, PrepTestResults.HCV}) {
+                    String visit = "visit-" + type;
+                    String parent = "primary-" + type;
+                    String specimen = visit + "-" + type;
+                    String registration = UUID.nameUUIDFromBytes(("marp:" + type + ":" + visit + ":" + parent)
+                            .getBytes(StandardCharsets.UTF_8)).toString();
+                    String parentEvent = new JSONObject(Map.of("formSubmissionId", parent, "baseEntityId", CLIENT_ID,
+                            "eventType", encounter, "eventDate", LATE_EAT_WALL_TIME,
+                            "obs", List.of(observation(type + "_testing", "yes")))).toString();
+                    String registrationEvent = new JSONObject(Map.of("formSubmissionId", registration,
+                            "baseEntityId", CLIENT_ID, "eventType", registrationType,
+                            "details", Map.of("marp_parent_visit_id", visit, "marp_parent_submission_id", parent),
+                            "obs", List.of(observation("visit_id", specimen), observation("test_type", type),
+                                    observation("test_date", LATE_EAT_WALL_TIME)))).toString();
+                    sqlite.execSQL("INSERT INTO visits VALUES (?, ?, ?, ?, ?, ?, 1)",
+                            new Object[]{visit, parent, 1796149289626L, parentEvent, CLIENT_ID, encounter});
+                    sqlite.execSQL("INSERT INTO event VALUES (?, ?, ?, ?)",
+                            new Object[]{parent, CLIENT_ID, encounter, parentEvent.replace(".626Z", ".000Z")});
+                    sqlite.execSQL("INSERT INTO event VALUES (?, ?, ?, ?)",
+                            new Object[]{registration, CLIENT_ID, registrationType, registrationEvent});
+                    sqlite.execSQL("INSERT INTO " + Constants.TABLES.KVP_HEPATITIS_TEST_RESULTS
+                                    + " VALUES (?, ?, ?, ?, ?, NULL, 0)",
+                            new Object[]{specimen, CLIENT_ID, type, registration, LATE_EAT_WALL_TIME});
+
+                    for (Fixture route : new Fixture[]{prep, combined, legacy}) {
+                        Map<String, String> selected = route.bind(specimen, type, null, LATE_EAT_WALL_TIME,
+                                KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, registration);
+                        assertEquals("01-12-2026", route.row.testDate.getText().toString());
+                        assertEquals(View.VISIBLE, route.row.dueWrapper.getVisibility());
+                        assertSame(selected, ((CommonPersonObjectClient) route.row.recordTestResults.getTag())
+                                .getColumnmaps());
+
+                        route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", "foreign-revision");
+                        assertEquals("02-12-2026", route.row.testDate.getText().toString());
+                    }
+
+                    sqlite.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?",
+                            new Object[]{parentEvent.replace("21:21:", "20:21:"), parent});
+                    prep.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
+                    assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                }
+            } finally {
+                ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", original);
+            }
+        });
+    }
+
+    private static Map<String, Object> observation(String field, String value) {
+        return Map.of("fieldCode", field, "values", List.of(value));
     }
 
     @Test

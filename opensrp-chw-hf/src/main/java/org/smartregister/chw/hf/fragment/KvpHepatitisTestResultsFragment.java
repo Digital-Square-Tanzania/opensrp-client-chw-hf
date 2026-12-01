@@ -15,6 +15,7 @@ import android.view.View;
 import com.vijay.jsonwizard.utils.FormUtils;
 
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.LocalDate;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
@@ -22,6 +23,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
 import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
 import org.smartregister.chw.hf.presenter.KvpHepatitisTestResultsFragmentPresenter;
+import org.smartregister.chw.hf.sync.HepatitisCollectionDate;
 import org.smartregister.chw.kvp.fragment.BaseTestResultsFragment;
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;
@@ -107,6 +109,11 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
             holder.testType.setText(localized.getString(R.string.marp_hepatitis_result_type_b));
         } else if (type.contains("hep_c")) {
             holder.testType.setText(localized.getString(R.string.marp_hepatitis_result_type_c));
+        }
+
+        LocalDate collectionDay = HepatitisCollectionDate.correctedDay(baseEntityId, client.getColumnmaps(), false);
+        if (collectionDay != null) {
+            holder.testDate.setText(collectionDay.toString("dd-MM-yyyy"));
         }
 
         String result = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEP_TEST_RESULTS, false);

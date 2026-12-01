@@ -16,6 +16,7 @@ import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTime;
 import org.joda.time.DateTimeZone;
+import org.joda.time.LocalDate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -26,6 +27,7 @@ import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
 import org.smartregister.chw.hf.presenter.PrepHepatitisAndCrclTestResultsFragmentPresenter;
+import org.smartregister.chw.hf.sync.HepatitisCollectionDate;
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
@@ -123,16 +125,22 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } else {
             holder.testType.setText(type);
         }
-        DateTime displayDate = testDate;
+        LocalDate collectionDay;
+        boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
         if (testDate != null && date.endsWith("Z")
                 && (PrepTestResults.HBV.equals(type) || PrepTestResults.HCV.equals(type))
-                && "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT))
+                && prepResult
                 && PrEPHepatitisSpecimens.isLocalSubmission(row.get(FORM_SUBMISSION_ID))) {
             // Screening Card Save writes local clock fields with a literal Z. Keep those fields
             // for the label and continue using testDate for the existing edit window.
-            displayDate = testDate.withZone(DateTimeZone.UTC);
+            collectionDay = testDate.withZone(DateTimeZone.UTC).toLocalDate();
+        } else {
+            collectionDay = HepatitisCollectionDate.correctedDay(baseEntityId, row, prepResult);
         }
-        holder.testDate.setText(displayDate == null ? "" : displayDate.toString("dd-MM-yyyy"));
+        if (collectionDay == null && testDate != null) {
+            collectionDay = testDate.toLocalDate();
+        }
+        holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
         if ("negative".equalsIgnoreCase(result)) {
             holder.testResult.setText(R.string.prep_hepatitis_negative);
         } else if ("positive".equalsIgnoreCase(result)) {
