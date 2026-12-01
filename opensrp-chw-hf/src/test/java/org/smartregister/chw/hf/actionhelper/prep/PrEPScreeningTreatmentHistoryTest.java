@@ -476,6 +476,93 @@ public class PrEPScreeningTreatmentHistoryTest {
         assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"));
     }
 
+    @Test
+    public void oneExactLegacyNegativeWithOldLockAllowsKnownOnlyOnSelectedReturningVisit() throws Exception {
+        untimedKidneyNegative();
+        Result result = select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft");
+        assertEquals("LEGACY_KIDNEY_NEGATIVE_UNTIMED", result.evidence.name());
+        assertEquals(ALL, result.choices);
+        assertEquals("legacy-submission", result.sourceSubmissionId);
+        assertNull(result.previousAnswer);
+
+        // A different condition or caller does not inherit this narrow fallback.
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE));
+        assertNoHistory(DIABETES);
+        assertNoHistory(HYPERTENSION);
+        changeSelectedVisitType("new_client");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"));
+        changeSelectedVisitType("transfer_in");
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"));
+    }
+
+    @Test
+    public void legacyNegativeAllowsOnlyTimingAmbiguity() throws Exception {
+        untimedKidneyNegative();
+        sqlite.execSQL("UPDATE visit_details SET updated_at = 600 WHERE visit_id = 'legacy'");
+        assertReturningKidneyUnverified();
+
+        sqlite.execSQL("UPDATE visit_details SET updated_at = 302, details = 'treated' WHERE visit_id = 'legacy'");
+        assertReturningKidneyUnverified();
+
+        sqlite.execSQL("UPDATE visit_details SET details = 'no_disease' WHERE visit_id = 'legacy'");
+        assertEquals(ALL, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft").choices);
+        sqlite.execSQL("INSERT INTO visit_details SELECT * FROM visit_details WHERE visit_id = 'legacy'");
+        assertReturningKidneyUnverified();
+        sqlite.execSQL("DELETE FROM visit_details WHERE rowid = (SELECT MAX(rowid) FROM visit_details)");
+        sqlite.execSQL("UPDATE visits SET visit_json = '{}' WHERE visit_id = 'legacy'");
+        assertReturningKidneyUnverified();
+    }
+
+    @Test
+    public void scopeExcludesCompetingSupersededAndForeignLegacyEvidence() throws Exception {
+        untimedKidneyNegative();
+        JSONObject negative = observation("kidney_disease", "kidney_disease", "no_disease");
+        submitted("other-negative", 270, negative);
+        assertReturningKidneyUnverified();
+        sqlite.execSQL("DELETE FROM visits WHERE visit_id = 'other-negative'");
+        submitted("other-positive", 270, observation("kidney_disease", "kidney_disease", "treated"));
+        assertReturningKidneyUnverified();
+        sqlite.execSQL("DELETE FROM visits WHERE visit_id = 'other-positive'");
+        JSONObject superseded = event(CLIENT, PrEP_FOLLOWUP_VISIT, "legacy-submission", negative)
+                .put("details", new JSONObject().put("kituoniPrepSupersededSubmissions", "prior"));
+        sqlite.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = 'legacy'", new Object[]{superseded.toString()});
+        assertReturningKidneyUnverified();
+        sqlite.execSQL("UPDATE visits SET base_entity_id = 'foreign' WHERE visit_id = 'legacy'");
+        assertEquals(NO_EARLIER_ANSWER,
+                select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft").evidence);
+        assertEquals(ALL, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft").choices);
+    }
+
+    @Test
+    public void legacyNegativeWhenOnlyDetailTimingIsAmbiguousQualifies() throws Exception {
+        untimedKidneyNegative();
+        sqlite.execSQL("UPDATE prep_visit_state SET saved_at = 310 WHERE visit_id = 'legacy'");
+        sqlite.execSQL("UPDATE visit_details SET updated_at = 320 WHERE visit_id = 'legacy'");
+        assertEquals(ALL, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft").choices);
+        sqlite.execSQL("UPDATE prep_visit_state SET saved_at = 'corrupt' WHERE visit_id = 'legacy'");
+        assertReturningKidneyUnverified();
+    }
+
+    private void assertReturningKidneyUnverified() {
+        assertUnresolved(UNVERIFIED, select(KIDNEY_DISEASE, ALREADY_KNOWN, "selected", "draft"));
+    }
+
+    private void untimedKidneyNegative() throws Exception {
+        putVisit("legacy", "legacy-submission", CLIENT, PrEP_FOLLOWUP_VISIT, 300, 290, 350, 1, true,
+                observation("kidney_disease", "kidney_disease", "no_disease"));
+        sqlite.execSQL("UPDATE visit_details SET visit_details_id = ?, updated_at = 302 WHERE visit_id = 'legacy'",
+                new Object[]{"legacy-detail"});
+        putVisit("selected", "draft", CLIENT, PrEP_FOLLOWUP_VISIT, 500, 500, 501, 0, false,
+                observation("visit_type", "visit_type", "returning_client"));
+    }
+
+    private void changeSelectedVisitType(String type) throws Exception {
+        String json = event(CLIENT, PrEP_FOLLOWUP_VISIT, "draft",
+                observation("visit_type", "visit_type", type)).toString();
+        sqlite.execSQL("UPDATE visits SET visit_json = ?, pre_processed = ? WHERE visit_id = 'selected'",
+                new Object[]{json, json});
+    }
+
     private void prospectiveNegative(long capture) throws Exception {
         prospectiveKidney(capture, "no_disease");
     }

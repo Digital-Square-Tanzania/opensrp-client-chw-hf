@@ -246,7 +246,8 @@ actions:
 name: step1_kidney_disease_treatment_known
 description: offer treatment choices for explicitly known kidney disease
 priority: 1
-condition: "global_prep_kidney_treatment_evidence == 'verified' && step1_hypertension_screening != ''
+condition: "(global_prep_kidney_treatment_evidence == 'verified' || global_prep_kidney_treatment_evidence == 'legacy_known_only')
+            && step1_hypertension_screening != ''
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease)"
 actions:
   - "isRelevant = true"
@@ -462,9 +463,11 @@ actions:
 name: step1_kidney_disease_treatment_unverified
 description: explain why treatment choices are held for a positive kidney context
 priority: 1
-condition: "global_prep_kidney_treatment_evidence == 'unverified' && step1_hypertension_screening != ''
-            && (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease)
-              || (global_prep_crcl_numeric && global_prep_crcl_pending_mode != 'multiple'
+condition: "step1_hypertension_screening != ''
+            && ((global_prep_kidney_treatment_evidence == 'unverified'
+                && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease))
+              || ((global_prep_kidney_treatment_evidence == 'unverified' || global_prep_kidney_treatment_evidence == 'legacy_known_only')
+                && global_prep_crcl_numeric && global_prep_crcl_pending_mode != 'multiple'
                 && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
                 && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
                 && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(

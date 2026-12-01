@@ -384,6 +384,63 @@ public class PrEPScreeningKidneyTreatmentTest {
                 PrEPScreeningKidneyTreatment.verifiedContext(canonical, "no_disease", "started"));
     }
 
+    @Test
+    public void untimedLegacyNegativeExposesOnlyTheKnownChoiceInBothLanguages() throws Exception {
+        visit("earlier", CLIENT, 100, 1, true, observation(LEGACY, "no_disease"));
+        storage.execSQL("UPDATE prep_visit_state SET saved_at = 89 WHERE visit_id = 'earlier'");
+        storage.execSQL("UPDATE visit_details SET visit_details_id = 'earlier-kidney' WHERE visit_id = 'earlier'");
+        visit("selected", CLIENT, 200, 0, false, observation("visit_type", "returning_client"));
+        for (String language : Arrays.asList("en", "sw")) {
+            JSONObject form = form(language);
+            prepare(form, "selected", null, null);
+            assertEquals("legacy_known_only", form.getJSONObject("global").getString(EVIDENCE));
+            assertEquals(ALL, choices(form, KNOWN));
+            assertEquals(CAN_START, choices(form, NEW));
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                enterScreening(activity);
+                select(activity, LEGACY, "not_treated");
+                settle(activity);
+                RadioButton continuing = option(activity, KNOWN, "continuing");
+                assertTrue(continuing.isShown());
+                assertEquals("en".equals(language) ? "Continuing treatment" : "Anaendelea na matibabu",
+                        continuing.getText().toString());
+                assertFalse(continuing.isChecked());
+                assertRequired(activity, KNOWN, true);
+                select(activity, LEGACY, "no_disease");
+                select(activity, "nephrotoxic_drugs", "no");
+                select(activity, "tested_crcl", "yes");
+                select(activity, "crcl_result_given", "yes");
+                select(activity, "prep_crcl_method", "lab");
+                enterClearance(activity, "59");
+                assertTreatmentHidden(activity);
+                assertTrue(widget(activity, View.class, UNVERIFIED_NOTE, null).isShown());
+            }
+        }
+
+        // A Save under the held newly-detected branch must not carry a known-condition choice.
+        JSONObject prepared = form("en");
+        prepare(prepared, "selected", null, null);
+        JSONObject returned = new JSONObject(prepared.toString());
+        Event card = new Event();
+        JsonFormUtils.addObservation(card, field(returned, "hypertension_screening").put("value", "screened"));
+        JsonFormUtils.addObservation(card, field(returned, LEGACY).put("value", "no_disease"));
+        JsonFormUtils.addObservation(card, field(returned, "nephrotoxic_drugs").put("value", "no"));
+        JsonFormUtils.addObservation(card, field(returned, "tested_crcl").put("value", "yes"));
+        JsonFormUtils.addObservation(card, field(returned, "crcl_result_given").put("value", "yes"));
+        card.addObs(new org.smartregister.clientandeventmodel.Obs().withFieldCode("prep_crcl_exact_outcome")
+                .withFormSubmissionField("prep_crcl_exact_outcome").withFieldType("formsubmissionField")
+                .withValue("below_60").withHumanReadableValues(java.util.Collections.emptyList()));
+        java.util.Set<String> changed = new java.util.HashSet<>();
+        Visit selected = visits.getPrEPVisit(CLIENT, "selected", "selected-submission");
+        PrEPScreeningKidneyTreatment.prepareSave(card, prepared, returned, changed, visits, CLIENT, selected, NOW);
+        assertTrue(changed.contains(FIELD));
+        assertFalse(card.getObs().stream().anyMatch(obs -> FIELD.equals(obs.getFormSubmissionField())));
+        field(returned, NEW).put("value", "started");
+        org.junit.Assert.assertThrows(IllegalStateException.class, () ->
+                PrEPScreeningKidneyTreatment.prepareSave(card, prepared, returned, changed, visits, CLIENT, selected, NOW));
+    }
+
     private void prepare(JSONObject form, String selected, List<VisitDetail> details, ConditionContext savedContext)
             throws Exception {
         long writes = DatabaseUtils.longForQuery(storage, "SELECT total_changes()", null);

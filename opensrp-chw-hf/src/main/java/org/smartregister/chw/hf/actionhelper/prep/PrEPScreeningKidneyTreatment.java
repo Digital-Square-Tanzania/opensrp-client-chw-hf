@@ -33,6 +33,7 @@ public final class PrEPScreeningKidneyTreatment {
     private static final String LEGACY = "kidney_disease";
     private static final String OUTCOME = "prep_crcl_exact_outcome";
     private static final String EVIDENCE = "prep_kidney_treatment_evidence";
+    private static final String LEGACY_KNOWN_ONLY = "legacy_known_only";
     private static final Map<String, Treatment> CODES = new HashMap<>();
     private static final TreatmentField TREATMENT;
 
@@ -72,10 +73,13 @@ public final class PrEPScreeningKidneyTreatment {
             return;
         }
 
-        JSONArray options = filter(known.getJSONArray("options"), history.choices);
-        newlyDetected.put("options", options);
-        if (history.evidence != EvidenceState.NO_EARLIER_ANSWER) {
-            known.put("options", new JSONArray(options.toString()));
+        boolean knownOnly = history.evidence == EvidenceState.LEGACY_KIDNEY_NEGATIVE_UNTIMED;
+        if (!knownOnly) {
+            JSONArray options = filter(known.getJSONArray("options"), history.choices);
+            newlyDetected.put("options", options);
+            if (history.evidence != EvidenceState.NO_EARLIER_ANSWER) {
+                known.put("options", new JSONArray(options.toString()));
+            }
         }
 
         // Reuse the exact coded event/detail check for the current answer, separately from earlier history.
@@ -83,7 +87,7 @@ public final class PrEPScreeningKidneyTreatment {
                 savedTreatment, FIELD, new ArrayList<>(CODES.keySet()));
         if (current != null) {
             JSONObject active = savedContext == ConditionContext.ALREADY_KNOWN ? known
-                    : savedContext == ConditionContext.NEWLY_DETECTED ? newlyDetected : null;
+                    : !knownOnly && savedContext == ConditionContext.NEWLY_DETECTED ? newlyDetected : null;
             if (!"legacy".equals(current) || active == null) {
                 return;
             }
@@ -93,7 +97,7 @@ public final class PrEPScreeningKidneyTreatment {
             }
             active.put("value", code);
         }
-        global.put(EVIDENCE, "verified");
+        global.put(EVIDENCE, knownOnly ? LEGACY_KNOWN_ONLY : "verified");
     }
 
     public static ConditionContext savedContext(Visit selected, Event event, Map<String, List<VisitDetail>> details) {
@@ -171,7 +175,7 @@ public final class PrEPScreeningKidneyTreatment {
         String launched = global.optString(EVIDENCE);
         String known = returnedChoice(returned, KNOWN);
         String newlyDetected = returnedChoice(returned, NEW);
-        if (!"verified".equals(launched) && !"unverified".equals(launched)) {
+        if (!"verified".equals(launched) && !"unverified".equals(launched) && !LEGACY_KNOWN_ONLY.equals(launched)) {
             throw new IllegalStateException("The ordinary kidney treatment controls must be reopened");
         }
         String legacy = coded(card, LEGACY);
@@ -195,13 +199,18 @@ public final class PrEPScreeningKidneyTreatment {
                 selected == null ? null : selected.getVisitId(), selected == null ? null : selected.getFormSubmissionId(),
                 now, ConditionContext.NEWLY_DETECTED, TREATMENT);
         String choice = knownActive ? known : newlyDetected;
-        if (current.choices.isEmpty()) {
-            if ("verified".equals(launched) || choice != null) {
+        boolean knownOnly = current.evidence == EvidenceState.LEGACY_KIDNEY_NEGATIVE_UNTIMED;
+        if (current.choices.isEmpty() || knownOnly && !knownActive) {
+            if ("verified".equals(launched) || knownActive && LEGACY_KNOWN_ONLY.equals(launched) || choice != null) {
                 throw new IllegalStateException("The kidney treatment history changed. Reopen Screening.");
+            }
+            if (knownOnly && LEGACY_KNOWN_ONLY.equals(launched)) {
+                // A change to a newly detected finding cannot retain a choice made for known disease.
+                changed.add(FIELD);
             }
             return;
         }
-        if (!"verified".equals(launched)) {
+        if (!(knownOnly ? LEGACY_KNOWN_ONLY : "verified").equals(launched)) {
             throw new IllegalStateException("The kidney treatment choices changed. Reopen Screening.");
         }
         String widget = knownActive ? KNOWN : NEW;

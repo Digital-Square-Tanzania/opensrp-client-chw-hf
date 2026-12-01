@@ -54,7 +54,12 @@ public final class PrEPScreeningTreatmentHistory {
 
     public enum Treatment { STARTED, CONTINUING, DISCONTINUED, REFERRED, NOT_STARTED }
 
-    public enum EvidenceState { NOT_APPLICABLE, NO_EARLIER_ANSWER, VERIFIED_ANSWER, VERIFIED_LEGACY, UNVERIFIED }
+    public enum EvidenceState {
+        NOT_APPLICABLE, NO_EARLIER_ANSWER, VERIFIED_ANSWER, VERIFIED_LEGACY, LEGACY_KIDNEY_NEGATIVE_UNTIMED, UNVERIFIED
+    }
+
+    // Count a proven negative when deciding whether the exceptional legacy answer stands alone.
+    private static final Result NEGATIVE = withoutChoices(EvidenceState.NO_EARLIER_ANSWER);
 
     /** Binds one condition to the consumer's dedicated coded observation and normalized detail key. */
     public static final class TreatmentField {
@@ -186,12 +191,17 @@ public final class PrEPScreeningTreatmentHistory {
                 return withoutChoices(EvidenceState.UNVERIFIED);
             }
             long cutoff = integer(rows, "cutoff");
-            if (cutoff <= 0 || (visit != null && exactEvent(text(rows, "current_event"), client, submission) == null)) {
+            JSONObject selected = visit == null ? null : exactEvent(text(rows, "current_event"), client, submission);
+            if (cutoff <= 0 || (visit != null && selected == null)) {
                 return withoutChoices(EvidenceState.UNVERIFIED);
             }
             Result latest = new Result(EvidenceState.NO_EARLIER_ANSWER,
                     context == ConditionContext.NEWLY_DETECTED ? CAN_START : ALL, null, null, null);
             long latestSubmit = 0;
+            boolean returningKidney = kidney && isOrdinaryReturning(selected);
+            Result untimedNegative = null;
+            boolean untimedWithoutOrder = false;
+            int kidneyEvidenceRows = 0;
             do {
                 if (rows.isNull(rows.getColumnIndexOrThrow("candidate"))) {
                     break;
@@ -208,7 +218,7 @@ public final class PrEPScreeningTreatmentHistory {
                 if (prospective) {
                     submissionTime = verifiedCapture(rows, client, created, saved, updated, submitted);
                     if (submissionTime <= 0) {
-                        if (visit != null && isIndependentlyLater(rows, client, cutoff, asOf, created, saved,
+                        if (selected != null && isIndependentlyLater(rows, client, cutoff, asOf, created, saved,
                                 updated, submitted)) {
                             continue;
                         }
@@ -220,9 +230,21 @@ public final class PrEPScreeningTreatmentHistory {
                     continue;
                 }
                 Result result = evidence(rows, client, field, ordered && updated < cutoff && submitted == 1,
-                        submissionTime, prospective);
+                        submissionTime, prospective, returningKidney ? cutoff : 0);
                 if (result == null) {
                     continue; // This event has no earlier answer for this condition.
+                }
+                kidneyEvidenceRows++;
+                if (result == NEGATIVE) {
+                    continue;
+                }
+                if (result.evidence == EvidenceState.LEGACY_KIDNEY_NEGATIVE_UNTIMED) {
+                    untimedNegative = result;
+                    if (!ordered) {
+                        untimedWithoutOrder = true;
+                        continue;
+                    }
+                    result = withoutChoices(EvidenceState.UNVERIFIED);
                 }
                 if (!ordered) {
                     return withoutChoices(EvidenceState.UNVERIFIED); // Cannot establish its place in history.
@@ -234,7 +256,19 @@ public final class PrEPScreeningTreatmentHistory {
                     latestSubmit = submissionTime;
                 }
             } while (rows.moveToNext());
-            return latest;
+            if (untimedNegative != null && kidneyEvidenceRows == 1) {
+                return untimedNegative;
+            }
+            return untimedWithoutOrder ? withoutChoices(EvidenceState.UNVERIFIED) : latest;
+        }
+    }
+
+    private static boolean isOrdinaryReturning(JSONObject event) {
+        try {
+            return event != null && ordinarySnapshot(event) && "returning_client".equals(
+                    answer(event, "visit_type", "visit_type"));
+        } catch (JSONException e) {
+            return false;
         }
     }
 
@@ -320,7 +354,7 @@ public final class PrEPScreeningTreatmentHistory {
     }
 
     private static Result evidence(Cursor row, String client, TreatmentField field, boolean submittedInTime,
-                                   long detailCutoff, boolean prospective) {
+                                   long detailCutoff, boolean prospective, long legacyCutoff) {
         String submission = text(row, "submission");
         String legacy = field.condition.legacyField;
         try {
@@ -346,6 +380,11 @@ public final class PrEPScreeningTreatmentHistory {
             }
             boolean hasTreatment = answer != null || text(row, "treatment_key") != null;
             boolean hasLegacy = oldAnswer != null || text(row, "legacy_key") != null;
+            if (ordinarySubmission && !prospective && !hasTreatment && field.condition == Condition.KIDNEY_DISEASE
+                    && field.condition.legacyNegative.equals(oldAnswer)
+                    && isLegacyNegativeWithUntimedSubmit(row, legacy, oldAnswer, legacyCutoff)) {
+                return new Result(EvidenceState.LEGACY_KIDNEY_NEGATIVE_UNTIMED, ALL, null, oldAnswer, submission);
+            }
             if (!ordinarySubmission || integer(row, "duplicate_details") != 0
                     || !prospective && integer(row, "legacy_late_details") != 0) {
                 // An edit can also remove the originally submitted observation.
@@ -384,13 +423,27 @@ public final class PrEPScreeningTreatmentHistory {
                     return new Result(EvidenceState.VERIFIED_LEGACY, choices, null, oldAnswer, submission);
                 }
                 if (field.condition.legacyNegative.equals(oldAnswer)) {
-                    return null;
+                    return NEGATIVE;
                 }
             }
         } catch (JSONException e) {
             // A malformed authoritative snapshot cannot establish either an answer or absence.
         }
         return withoutChoices(EvidenceState.UNVERIFIED);
+    }
+
+    private static boolean isLegacyNegativeWithUntimedSubmit(Cursor row, String field, String answer, long cutoff)
+            throws JSONException {
+        long created = integer(row, "created_at");
+        long updated = integer(row, "updated_at");
+        long saved = integer(row, "saved_at");
+        // Accept ambiguity about Submit timing only. The matching observation itself must predate this Screening.
+        return created > 0 && updated >= created && updated < cutoff && saved > 0 && saved <= updated
+                && (saved < created || integer(row, "legacy_updated") > saved)
+                && integer(row, "submitted") == 1 && integer(row, "unique_ids") == 1
+                && integer(row, "duplicate_details") == 0
+                && StringUtils.isNoneBlank(text(row, "visit"), text(row, "legacy_id"))
+                && matchesDetail(row, "legacy", field, field, answer, cutoff - 1);
     }
 
     private static boolean ordinarySnapshot(JSONObject event) {
