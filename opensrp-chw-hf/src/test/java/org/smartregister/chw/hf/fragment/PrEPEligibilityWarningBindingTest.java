@@ -1,11 +1,13 @@
 package org.smartregister.chw.hf.fragment;
 
+import static com.vijay.jsonwizard.constants.JsonFormConstants.STEPNAME;
 import static org.junit.Assert.assertEquals;
 
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.os.Bundle;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -59,6 +61,7 @@ public class PrEPEligibilityWarningBindingTest {
     private static final String ELIGIBLE = "prompt_for_prep_eligibility";
     private static final String SYNTHETIC_REASONS = "synthetic_reasons";
     private static final String STATIC_WARNING = "This client is ineligible for PrEP";
+    private static final String INITIAL_SCREENING = "prep_part17_initial_screening";
 
     @Test
     public void localizesPrefilledReasonsAndUpdatesTheSameNoteAfterWrites() throws Exception {
@@ -69,8 +72,8 @@ public class PrEPEligibilityWarningBindingTest {
             fixture.drain();
             boolean swahili = language.equals("sw");
             assertNote(page.warning, View.VISIBLE, swahili
-                    ? "Hastahili: uzito chini ya kg 35; dalili za maambukizi mapya ya VVU"
-                    : "Not eligible: weight below 35 kg; symptoms of acute HIV infection");
+                    ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
+                    : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection");
             assertEquals(View.GONE, page.acute.getVisibility());
             assertEquals(View.GONE, page.eligible.getVisibility());
 
@@ -230,9 +233,9 @@ public class PrEPEligibilityWarningBindingTest {
             Configuration configuration = new Configuration(window.getResources().getConfiguration());
             configuration.setLocale(Locale.forLanguageTag(language));
             noteContext = window.createConfigurationContext(configuration);
-            retainedFields = new JSONObject(readAsset("json.form/prep_screening.json"))
-                    .getJSONObject(STEP).getJSONArray("fields");
-            activity.configure(ui::addLast);
+            JSONObject retainedForm = new JSONObject(readAsset("json.form/prep_screening.json"));
+            retainedFields = retainedForm.getJSONObject(STEP).getJSONArray("fields");
+            activity.configure(ui::addLast, retainedForm.getJSONObject("global"));
             replaceForm(encounter);
         }
 
@@ -365,6 +368,9 @@ public class PrEPEligibilityWarningBindingTest {
 
     private static final class HostFragment extends KvpScreeningJsonFormFragment {
         HostFragment(HostActivity activity, LinearLayout root) throws ReflectiveOperationException {
+            Bundle arguments = new Bundle();
+            arguments.putString(STEPNAME, STEP);
+            setArguments(arguments);
             // Supply the parts that would normally be provided by Android fragment inflation.
             mMainView = root;
             Field api = JsonFormFragment.class.getDeclaredField("mJsonApi");
@@ -379,11 +385,13 @@ public class PrEPEligibilityWarningBindingTest {
     }
 
     public static class HostActivity extends KvpJsonWizardFormActivity {
-        void configure(Executor ui) throws Exception {
+        void configure(Executor ui, JSONObject globals) throws Exception {
             skipLogicViews = new ConcurrentHashMap<>();
             calculationLogicViews = new ConcurrentHashMap<>();
             constrainedViews = new LinkedHashMap<>();
-            setRulesEngineFactory(new RulesEngineFactory(this, Collections.emptyMap()));
+            // Native Form supplies this global to the relevance engine during activity creation.
+            setRulesEngineFactory(new RulesEngineFactory(this,
+                    Collections.singletonMap(INITIAL_SCREENING, globals.getString(INITIAL_SCREENING))));
             Field executors = JsonFormActivity.class.getDeclaredField("appExecutors");
             executors.setAccessible(true);
             executors.set(this, new AppExecutors(Runnable::run, Runnable::run, ui));
