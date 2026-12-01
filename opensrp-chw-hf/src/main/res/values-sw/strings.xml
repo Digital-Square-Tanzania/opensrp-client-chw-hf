@@ -464,6 +464,7 @@
     <string name="prep_prep_days_supplied">Amepewa dozi ya siku ngapi:</string>
     <string name="prep_next_visit_date">Tarehe ya hudhurio lijalo:</string>
     <string name="prep_prep_drug_offered">Aina ya dawa PrEP aliyopewa:</string>
+    <string name="prep_prep_side_effects">Maudhi madogo madogo ya PrEP</string>
     <string name="prep_history_dispensed_len">LEN (lenacapavir)</string>
     <string name="prep_history_dispensed_other">Nyingine</string>
     <string name="prep_history_dispensed_specification">Taja dawa ya PrEP:</string>

@@ -61,6 +61,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.ResourceBundle;
 import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
@@ -146,7 +148,7 @@ public class PrEPPreferenceHistoryTest {
     @Test
     @Config(qualifiers = "sw")
     public void rendersVisitTypeAndSideEffectFormCaptionsInEnglishOnKiswahiliAndroid() throws Exception {
-        verifyVisitTypeAndSideEffects("en", List.of("New", "Return", "Transfer in",
+        verifyVisitTypeAndSideEffects("en", "PrEP side effects:", List.of("New", "Return", "Transfer in",
                         "Visited a different facility (refill/outreach/transit)"),
                 List.of("Nausea", "Abdominal pain", "Headache", "Diarrhoea", "Loss of appetite", "Dizziness",
                         "Mild swelling at injection site", "Pain at injection site", "Itching at injection site",
@@ -155,7 +157,9 @@ public class PrEPPreferenceHistoryTest {
 
     @Test
     public void rendersVisitTypeAndSideEffectFormCaptionsInKiswahiliOnEnglishAndroid() throws Exception {
-        verifyVisitTypeAndSideEffects("sw", List.of("Mteja mpya", "Marudio", "Amehamia",
+        String sideEffectsHeading = ResourceBundle.getBundle("prep_initiation", Locale.forLanguageTag("sw"))
+                .getString("prep_side_effects_prompt");
+        verifyVisitTypeAndSideEffects("sw", sideEffectsHeading, List.of("Mteja mpya", "Marudio", "Amehamia",
                         "Alitembelea kituo kingine (refill/outreach/transit)"),
                 List.of("Kichefuchefu", "Maumivu ya tumbo", "Maumivu ya kichwa", "Kuharisha", "Kukosa hamu ya kula",
                         "Kizunguzungu", "Uvimbe mdogo sehemu iliyochomwa sindano", "Maumivu sehemu iliyochomwa sindano",
@@ -188,8 +192,8 @@ public class PrEPPreferenceHistoryTest {
         closeReadOnlyHistory(null);
     }
 
-    private void verifyVisitTypeAndSideEffects(String language, List<String> types, List<String> effects)
-            throws Exception {
+    private void verifyVisitTypeAndSideEffects(String language, String sideEffectsHeading, List<String> types,
+                                               List<String> effects) throws Exception {
         List<String> visitCodes = List.of("new_client", "returning_client", "transfer_in", "visited_another_facility");
         List<String> effectCodes = List.of("nausea", "abdominal_pain", "headache", "diarrhea", "loss_of_appetite",
                 "dizziness", "mild_swelling_at_injection_site", "pain_at_injection_site", "itching_at_injection_site",
@@ -219,7 +223,7 @@ public class PrEPPreferenceHistoryTest {
 
         View rendered = openHistory(language);
         assertEquals(List.of(history.getString(R.string.prep_visit_type) + "\n" + types.get(1) + "\n",
-                history.getString(R.string.prep_prep_side_effects) + "\n" + effects.get(10) + "\n"),
+                sideEffectsHeading + "\n" + effects.get(10) + "\n"),
                 rowText(rendered, "processed-p8"));
         for (int i = 0; i < visitCodes.size(); i++) {
             assertHistoryField(rendered, "type-" + visitCodes.get(i), R.string.prep_visit_type, types.get(i));
