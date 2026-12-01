@@ -135,9 +135,9 @@ public class MarpRegisterProviderTest {
         assertEquals(dp(context, 12), chevronParams.getMarginStart());
         assertEquals(dp(context, 20), chevronParams.width);
         assertEquals(dp(context, 20), chevronParams.height);
-        assertEquals(sp(context, 14.5f), row.patientName.getTextSize(), 0.01f);
+        assertEquals(spInPixels(context, 14.5f), row.patientName.getTextSize(), 0.01f);
         assertEquals(500, row.patientName.getTypeface().getWeight());
-        assertEquals(sp(context, 12f), metadata.getTextSize(), 0.01f);
+        assertEquals(spInPixels(context, 12f), metadata.getTextSize(), 0.01f);
         assertEquals(400, metadata.getTypeface().getWeight());
         assertEquals(0xFFFFFFFF, ((ColorDrawable) row.itemView.getBackground()).getColor());
         assertEquals(0xFF0F1A26, row.patientName.getCurrentTextColor());
@@ -291,9 +291,10 @@ public class MarpRegisterProviderTest {
                 TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
     }
 
-    private static float sp(Context context, float value) {
-        return TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_SP, value, context.getResources().getDisplayMetrics());
+    private static int spInPixels(Context context, float value) {
+        // TextView resolves XML text sizes with getDimensionPixelSize.
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, value, context.getResources().getDisplayMetrics()));
     }
 
     private static CommonPersonObjectClient person(String id, String category, String village, String sex) {
