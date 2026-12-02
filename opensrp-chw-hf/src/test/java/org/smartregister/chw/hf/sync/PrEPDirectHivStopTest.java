@@ -24,18 +24,31 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
+import org.smartregister.chw.hf.sync.intent.ProcessVisitsIntentService;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
+import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
+import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.domain.db.EventClient;
+import org.smartregister.repository.AllSharedPreferences;
+import org.smartregister.repository.BaseRepository;
+import org.smartregister.repository.Repository;
+import org.smartregister.sync.ClientProcessorForJava;
+import org.smartregister.sync.helper.ECSyncHelper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -44,6 +57,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_CLIENT_NOT_ELIGIBLE;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
@@ -191,6 +210,155 @@ public class PrEPDirectHivStopTest {
         assertTrue(new PrEPProcessingReceipt().unfinished(db).isEmpty());
     }
 
+    @Test
+    public void scheduledServiceHoldsOverdueDirectStopAndProcessesLaterVisitsAndQueuedWork() throws Exception {
+        seedSupply(CLIENT, "prior", true, true);
+        Visit held = stop(visit("returning_client", "positive", "no"));
+        Event heldEvent = GSON.fromJson(held.getJson(), Event.class);
+        heldEvent.addObs(observation("place", "health_facility"));
+        heldEvent.addObs(observation("diabetes", "no"));
+        PrEPVisitsUtil.markCondomCompletionRule(heldEvent);
+        update(held, heldEvent);
+
+        Event ordinaryEvent = event("synthetic-ordinary-client", PrEP_FOLLOWUP_VISIT, "ordinary-primary", START);
+        ordinaryEvent.addObs(observation("visit_type", "returning_client"));
+        ordinaryEvent.addObs(observation("place", "health_facility"));
+        ordinaryEvent.addObs(observation("diabetes", "no"));
+        ordinaryEvent.addObs(observation("should_initiate", "yes"));
+        ordinaryEvent.addObs(observation("prep_status", "discontinued_quit"));
+        ordinaryEvent.addObs(observation("reasons_stopping_prep", "kidney_problem"));
+        ordinaryEvent.addObs(observation("condoms_given", "no"));
+        PrEPVisitsUtil.markCondomCompletionRule(ordinaryEvent);
+
+        // Preserve the authored order so the held stop comes before the ordinary visit in the KVP scan.
+        for (String column : List.of("visit_group", "parent_visit_id", "created_at", "updated_at")) {
+            sqlite.execSQL("ALTER TABLE visits ADD COLUMN " + column + " TEXT");
+        }
+        insertScheduledVisit(ID, heldEvent, 1, false);
+        insertScheduledVisit("ordinary", ordinaryEvent, 2, false);
+        Event alreadyQueued = event(CLIENT, PrEP_FOLLOWUP_VISIT, "queued-primary", START);
+        insertScheduledVisit("queued", alreadyQueued, 0, true);
+        sqlite.execSQL("INSERT INTO prep_processing_receipt VALUES (?, ?, ?, 'queued', ?, ?, 0, 0)",
+                new Object[]{"queued-primary", CLIENT, PrEP_FOLLOWUP_VISIT, "queued-primary", PrEP_FOLLOWUP_VISIT});
+        sqlite.execSQL("CREATE TABLE event (formSubmissionId TEXT PRIMARY KEY, baseEntityId TEXT, eventType TEXT, syncStatus TEXT)");
+        // The receipt must recover even after the generic queue no longer marks the event unprocessed.
+        sqlite.execSQL("INSERT INTO event VALUES ('queued-primary', ?, ?, 'already-acknowledged')",
+                new Object[]{CLIENT, PrEP_FOLLOWUP_VISIT});
+        sqlite.execSQL("CREATE TABLE projection (item TEXT)");
+
+        VisitRepository repository = new VisitRepository() {
+            @Override public SQLiteDatabase getReadableDatabase() { return db; }
+            @Override public SQLiteDatabase getWritableDatabase() { return db; }
+        };
+        KvpLibrary priorLibrary = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
+        PrEPVisitsUtil.ProcessingReceipt priorReceipt =
+                ReflectionHelpers.getStaticField(PrEPVisitsUtil.class, "processingReceipt");
+        try {
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", scheduledLibrary(repository));
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+            assertEquals(List.of(ID, "ordinary"), repository.getAllUnSynced().stream()
+                    .map(Visit::getVisitId).collect(Collectors.toList()));
+            assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(held, repository));
+
+            ScheduledService service = new ScheduledService();
+            service.dispatch();
+            assertEquals(1, service.otherModulesInvocations);
+
+            Visit untouched = repository.getPrEPVisit(CLIENT, ID, SUBMISSION);
+            assertFalse(untouched.getProcessed());
+            assertEquals(held.getPreProcessedJson(), untouched.getPreProcessedJson());
+            assertEquals(1, count("SELECT COUNT(*) FROM prep_visit_state WHERE visit_id = '" + ID + "' AND submitted = 1"));
+            assertEquals(0, count("SELECT COUNT(*) FROM event WHERE eventType = '" + PrEP_CLIENT_NOT_ELIGIBLE
+                    + "' OR formSubmissionId = '" + SUBMISSION + "'"));
+            assertEquals(0, count("SELECT COUNT(*) FROM prep_processing_receipt WHERE visit_id = '" + ID + "'"));
+            assertTrue(repository.getPrEPVisit(ordinaryEvent.getBaseEntityId(), "ordinary", "ordinary-primary").getProcessed());
+            assertEquals(1, count("SELECT COUNT(*) FROM projection WHERE item = 'ordinary-primary'"));
+            assertEquals(1, count("SELECT COUNT(*) FROM projection WHERE item = 'queued-primary'"));
+            assertTrue(new PrEPProcessingReceipt().unfinished(db).isEmpty());
+        } finally {
+            PrEPVisitsUtil.setProcessingReceipt(priorReceipt);
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", priorLibrary);
+        }
+    }
+
+    private void insertScheduledVisit(String id, Event event, int order, boolean processed) {
+        String json = GSON.toJson(event);
+        sqlite.execSQL("INSERT INTO visits (visit_id, base_entity_id, visit_type, form_submission_id, "
+                        + "visit_date, visit_json, pre_processed, processed, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                new Object[]{id, event.getBaseEntityId(), event.getEventType(), event.getFormSubmissionId(),
+                        START, json, processed ? "" : json, processed ? 1 : 0, 0, order});
+        sqlite.execSQL("INSERT INTO prep_visit_state VALUES (?, 1, ?)", new Object[]{id, START});
+    }
+
+    private KvpLibrary scheduledLibrary(VisitRepository repository) throws Exception {
+        KvpLibrary library = mock(KvpLibrary.class);
+        when(library.visitRepository()).thenReturn(repository);
+        VisitDetailsRepository visitDetails = mock(VisitDetailsRepository.class);
+        when(visitDetails.getPrEPVisitDetails(ID)).thenReturn(details.values().stream()
+                .flatMap(List::stream).collect(Collectors.toList()));
+        when(library.visitDetailsRepository()).thenReturn(visitDetails);
+        org.smartregister.Context context = mock(org.smartregister.Context.class);
+        when(context.allSharedPreferences()).thenReturn(mock(AllSharedPreferences.class));
+        when(library.context()).thenReturn(context);
+        Repository coreRepository = mock(Repository.class);
+        when(coreRepository.getReadableDatabase()).thenReturn(db);
+        when(library.getRepository()).thenReturn(coreRepository);
+        sqlite.execSQL("CREATE TABLE ec_family_member (base_entity_id TEXT, sync_location_id TEXT)");
+
+        ECSyncHelper sync = mock(ECSyncHelper.class);
+        when(library.getEcSyncHelper()).thenReturn(sync);
+        doAnswer(call -> {
+            org.json.JSONObject json = call.getArgument(1);
+            sqlite.execSQL("INSERT INTO event VALUES (?, ?, ?, ?)", new Object[]{json.getString("formSubmissionId"),
+                    json.getString("baseEntityId"), json.getString("eventType"), BaseRepository.TYPE_Unprocessed});
+            return null;
+        }).when(sync).addEvent(anyString(), any(org.json.JSONObject.class));
+        when(sync.getEvents(anyList())).thenAnswer(call -> {
+            List<String> ids = call.getArgument(0);
+            List<EventClient> events = new ArrayList<>();
+            for (String id : ids) {
+                try (Cursor row = sqlite.rawQuery("SELECT baseEntityId, eventType FROM event WHERE formSubmissionId = ?",
+                        new String[]{id})) {
+                    if (row.moveToFirst()) {
+                        org.smartregister.domain.Event event = domainEvent(row.getString(1), id);
+                        event.setBaseEntityId(row.getString(0));
+                        events.add(new EventClient(event, null));
+                    }
+                }
+            }
+            return events;
+        });
+        ClientProcessorForJava processor = mock(ClientProcessorForJava.class);
+        when(library.getClientProcessorForJava()).thenReturn(processor);
+        doAnswer(call -> {
+            List<EventClient> events = call.getArgument(0);
+            for (EventClient item : events) {
+                org.smartregister.domain.Event event = item.getEvent();
+                assertTrue(PrEPProcessingReceipt.process(db, event,
+                        () -> project(event.getFormSubmissionId()), () -> {}));
+                sqlite.execSQL("UPDATE event SET syncStatus = 'processed' WHERE formSubmissionId = ?",
+                        new Object[]{event.getFormSubmissionId()});
+            }
+            return null;
+        }).when(processor).processClient(anyList());
+        return library;
+    }
+
+    private int count(String sql) {
+        try (Cursor rows = sqlite.rawQuery(sql, null)) {
+            rows.moveToFirst();
+            return rows.getInt(0);
+        }
+    }
+
+    private static class ScheduledService extends ProcessVisitsIntentService {
+        private int otherModulesInvocations;
+
+        void dispatch() { onHandleIntent(null); }
+
+        @Override protected void processOtherVisits() { otherModulesInvocations++; }
+    }
+
     private String admission(Visit draft) {
         return PrEPDirectHivStop.admission(db, draft, details, TODAY);
     }
@@ -277,10 +445,7 @@ public class PrEPDirectHivStopTest {
     }
 
     private int projected() {
-        try (Cursor rows = sqlite.rawQuery("SELECT COUNT(*) FROM projection", null)) {
-            rows.moveToFirst();
-            return rows.getInt(0);
-        }
+        return count("SELECT COUNT(*) FROM projection");
     }
 
     private static void update(Visit visit, Event event) {
@@ -315,6 +480,18 @@ public class PrEPDirectHivStopTest {
         private android.database.sqlite.SQLiteDatabase sqlite;
 
         @Implementation protected Cursor rawQuery(String sql, String[] params) { return sqlite.rawQuery(sql, params); }
+        @Implementation protected void execSQL(String sql) { sqlite.execSQL(sql); }
+        @Implementation protected long insertOrThrow(String table, String nullColumn, ContentValues values) {
+            return sqlite.insertOrThrow(table, nullColumn, values);
+        }
+        @Implementation protected Cursor query(String table, String[] columns, String where, String[] args,
+                                                String group, String having, String order) {
+            return sqlite.query(table, columns, where, args, group, having, order);
+        }
+        @Implementation protected Cursor query(String table, String[] columns, String where, String[] args,
+                                                String group, String having, String order, String limit) {
+            return sqlite.query(table, columns, where, args, group, having, order, limit);
+        }
         @Implementation protected void beginTransactionNonExclusive() { sqlite.beginTransactionNonExclusive(); }
         @Implementation protected void setTransactionSuccessful() { sqlite.setTransactionSuccessful(); }
         @Implementation protected void endTransaction() { sqlite.endTransaction(); }
