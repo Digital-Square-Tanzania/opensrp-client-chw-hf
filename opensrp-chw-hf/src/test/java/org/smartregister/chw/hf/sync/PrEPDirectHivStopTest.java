@@ -3,10 +3,10 @@ package org.smartregister.chw.hf.sync;
 import android.app.Application;
 import android.content.ContentValues;
 import android.database.Cursor;
-import android.database.DatabaseErrorHandler;
 
 import com.google.gson.Gson;
 
+import net.zetetic.database.DatabaseErrorHandler;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
@@ -125,6 +125,9 @@ public class PrEPDirectHivStopTest {
         assertFalse(PrEPDirectHivStop.isRecorded(draft)); // Screening and Cancel leave the decision absent.
         draft = stop(draft);
         assertTrue(PrEPDirectHivStop.matchesSaved(draft, details, TODAY.plusDays(2))); // Reopen and delayed Process.
+        draft.setProcessed(true);
+        draft.setPreProcessedJson("");
+        assertTrue(PrEPDirectHivStop.matchesSaved(draft, details, TODAY.plusDays(2))); // Exact processed History.
         details.get("prep_hiv_result").get(0).setVisitDetailsId("superseded-screening");
         assertFalse(PrEPDirectHivStop.matchesSaved(draft, details, TODAY));
         draft = stop(visit("returning_client", "positive", "no"));
