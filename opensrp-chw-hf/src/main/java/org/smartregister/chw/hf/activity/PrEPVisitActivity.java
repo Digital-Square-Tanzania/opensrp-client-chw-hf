@@ -485,6 +485,10 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
             showAppointmentMessage("prep_stock_out_referral_required");
         } else if (outcome == SaveOutcome.STOCK_OUT_DATE_REQUIRED) {
             showAppointmentMessage("next_visit_date_future");
+        } else if (outcome == SaveOutcome.CREATININE_DAY_OCCUPIED) {
+            displayToast(getString(R.string.prep_creatinine_occupied_day));
+        } else if (outcome == SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL) {
+            displayToast(getString(R.string.prep_creatinine_replacement_before_original));
         } else if (outcome == SaveOutcome.INJECTABLE_ONLY) {
             showAcceptedScreeningWarning(getIntent().getStringExtra(VISIT_ID), getIntent().getStringExtra(SUBMISSION_ID));
         } else if (outcome == SaveOutcome.FAILED) {

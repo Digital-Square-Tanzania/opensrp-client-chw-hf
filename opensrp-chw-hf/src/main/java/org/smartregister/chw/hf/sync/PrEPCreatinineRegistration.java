@@ -70,8 +70,11 @@ public final class PrEPCreatinineRegistration {
             }
             String target = sameAnswer(db, visit.getVisitId(), source, source, PrEPCreatinineCapture.TARGET);
             List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, visit.getBaseEntityId());
-            if (target == null && pending.isEmpty()) {
-                return companion;
+            if (target == null) {
+                validateNewCapture(db, visit, key -> sameAnswer(db, visit.getVisitId(), source, source, key));
+                if (pending.isEmpty()) {
+                    return companion;
+                }
             }
             if (pending.size() != 1 || !pending.get(0).selection.revision.equals(target)) {
                 throw new IllegalStateException("Pending creatinine specimens changed before Process");
@@ -97,6 +100,27 @@ public final class PrEPCreatinineRegistration {
             return companion;
         } catch (JSONException e) {
             throw new IllegalStateException("Cannot read the saved creatinine Screening", e);
+        }
+    }
+
+    private static void validateNewCapture(SQLiteDatabase db, Visit visit, Answers evidence)
+            throws JSONException {
+        LocalDate day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
+        PrEPCreatinineSpecimens.requireFreeCollectionDay(db, visit.getBaseEntityId(), PrEPCreatinineCapture.newCollectionDay(
+                evidence.read(PrEPCreatinineCapture.DOCUMENTED), evidence.read(PrEPCreatinineCapture.COLLECTION_DAY), day));
+    }
+
+    static boolean createsSpecimen(JSONObject event) throws JSONException {
+        return PrEPCreatinineCapture.isNewCapture(answer(event, PrEPCreatinineCapture.CAPTURE),
+                answer(event, PrEPCreatinineCapture.TARGET))
+                || PrEPCreatinineLoss.choice(answer(event, PrEPCreatinineLoss.REPLACE)) != null;
+    }
+
+    static void validateCollectionBeforeProcess(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
+        if (PrEPCreatinineLoss.hasAction(source)) {
+            PrEPCreatinineLoss.validateEnqueue(db, visit, source);
+        } else {
+            validateNewCapture(db, visit, key -> sameAnswer(db, visit.getVisitId(), source, source, key));
         }
     }
 
@@ -239,7 +263,7 @@ public final class PrEPCreatinineRegistration {
             PrEPCreatinineSpecimens.State original = mutationSource(db, companion, lost == null ? replacement : lost, decode);
             PrEPCreatinineMutation.requireTarget(companion, lossEvidence(original, visit, submission, today, evidence));
             boolean lossOnly = PrEPCreatinineLoss.apply(db, client, visit, submission, today, lost, replacement,
-                    evidence.read(PrEPCreatinineLoss.DAY));
+                    evidence.read(PrEPCreatinineLoss.DAY), local);
             if (!lossOnly) {
                 projectReplacement(db, companion, specimen, PrEPCreatinineCapture.documentedDay(
                         evidence.read(PrEPCreatinineLoss.DAY), today));
@@ -288,7 +312,7 @@ public final class PrEPCreatinineRegistration {
             throw new IllegalStateException("Missing documentary evidence for a creatinine collection day");
         }
         PrEPCreatinineSpecimens.State registered =
-                PrEPCreatinineSpecimens.register(db, client, visit, submission, specimen, day);
+                PrEPCreatinineSpecimens.register(db, client, visit, submission, specimen, day, local);
         if (result != null) {
             PrEPCreatinineSpecimens.recordProcessedResult(db, registered.selection, day,
                     result.input.method, clearance, result, false);

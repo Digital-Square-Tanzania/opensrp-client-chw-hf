@@ -539,6 +539,59 @@ public class PrEPCreatininePendingFormTest {
         assertEquals("55", previousResult.clearance);
     }
 
+    @Test
+    public void englishOccupiedDateSaveKeepsRecoverableDraft() throws Exception {
+        occupiedDateSave("en", "This client already has a creatinine specimen recorded for that collection date.");
+    }
+
+    @Test
+    public void kiswahiliOccupiedDateSaveKeepsRecoverableDraft() throws Exception {
+        occupiedDateSave("sw", "Mteja huyu tayari ana sampuli ya kreatinini iliyorekodiwa kwa tarehe hiyo ya ukusanyaji.");
+    }
+
+    private void occupiedDateSave(String language, String refusal) throws Exception {
+        RuntimeEnvironment.setQualifiers(language);
+        var previous = completedPriorLow();
+        clock("2026-12-16T10:15:00.550Z");
+        Visit draft = draft("clinic-day", "returning_client");
+        long before = totalChanges();
+        try (Screening screening = launch(draft, "returning_client", language)) {
+            fillDocumentedCollection(screening.form(), "2026-12-03");
+            screening.returnResult();
+            assertNotNull(screening.host.error);
+            assertTrue(screening.host.error, screening.host.error.startsWith(refusal));
+            assertEquals(draft.getFormSubmissionId(), screening.submission());
+        }
+        assertEquals(before, totalChanges());
+        Visit saved;
+        try (Screening reopened = launch(draft, "returning_client", language)) {
+            fillDocumentedCollection(reopened.form(), "2026-12-15");
+            saved = reopened.save();
+            assertEquals("15-12-2026", answer(saved, "prep_crcl_collection_day"));
+            assertNull(answer(saved, TARGET));
+        }
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            assertEquals("15-12-2026", getFieldJSONObject(
+                    reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"),
+                    "prep_crcl_collection_day").optString("value"));
+            reopened.cancel();
+        }
+        var prior = PrEPCreatinineSpecimens.find(db, CLIENT, previous.visit, previous.source, previous.row);
+        assertEquals(previous.revision, prior.selection.revision);
+        assertEquals("2026-12-03", prior.collectionDay);
+    }
+
+    private static void fillDocumentedCollection(KvpJsonWizardFormActivity form, String day) throws Exception {
+        answerRenalPrerequisites(form);
+        select(form, "tested_crcl", "yes");
+        select(form, GIVEN, "yes");
+        select(form, "prep_crcl_collection_documented", "yes");
+        PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day", java.time.LocalDate.parse(day));
+        select(form, "prep_crcl_method", "lab");
+        widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("62.125");
+        finishEligibleAnswers(form);
+    }
+
     private PrepCreatinineResults.Selection completedPriorLow() throws Exception {
         var original = pending("prior-low", "2026-12-03", "2026-12-04T10:15:00.550Z");
         String rowId = original.selection.specimenId;

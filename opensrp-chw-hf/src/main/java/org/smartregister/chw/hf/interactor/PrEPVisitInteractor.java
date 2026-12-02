@@ -49,6 +49,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
+import org.smartregister.chw.hf.sync.PrEPCreatinineCollectionDay;
 import org.smartregister.chw.hf.sync.PrEPCreatinineInitiation;
 import org.smartregister.chw.hf.sync.PrEPCreatinineLoss;
 import org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp;
@@ -283,6 +284,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 } else {
                     boolean screeningCardSave = action == PrEPVisitWrite.SAVE_DRAFT
                             && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.SCREENING);
+                    VisitRepository repository = visitRepository();
                     visitRepository().savePrEPVisit(replacement, previous != null, expectedSubmissionId,
                             action, now, zone, () -> isEligible()
                                     && zone.getID().equals(TimeZone.getDefault().getID())
@@ -291,7 +293,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                                         || PrEPScreeningHivHistory.clinicDay(now.getTime()).equals(
                                                 PrEPScreeningHivHistory.clinicDay(DateTimeUtils.currentTimeMillis())))
                                     && (previous != null || canStartOrdinaryVisit(now, zone))
-                                && (confirmStop == null || confirmStop.getAsBoolean()),
+                                && (confirmStop == null || confirmStop.getAsBoolean())
+                                && verifyCollectionDayOnWrite(repository, replacement, now,
+                                        screeningCardSave || action == PrEPVisitWrite.SUBMIT),
                             screeningCardSave, action == PrEPVisitWrite.SUBMIT
                                     ? DateTimeUtils::currentTimeMillis : null);
                 }
@@ -303,6 +307,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (action == PrEPVisitWrite.SAVE_DRAFT) {
                     rebuildActions(replacement, now, zone);
                 }
+            } catch (PrEPCreatinineCollectionDay e) {
+                SaveOutcome outcome = e.reason == PrEPCreatinineCollectionDay.Reason.OCCUPIED
+                        ? SaveOutcome.CREATININE_DAY_OCCUPIED : SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL;
+                appExecutors.mainThread().execute(() -> callback.complete(outcome, visitId, expectedSubmissionId));
+                return;
             } catch (InjectableOnly e) {
                 appExecutors.mainThread().execute(() ->
                         callback.complete(SaveOutcome.INJECTABLE_ONLY, visitId, expectedSubmissionId));
@@ -332,6 +341,22 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             String savedSubmissionId = expectedSubmissionId;
             appExecutors.mainThread().execute(() -> callback.complete(outcome, savedVisitId, savedSubmissionId));
         });
+    }
+
+    private boolean verifyCollectionDayOnWrite(VisitRepository repository, Visit visit, Date now, boolean screeningWrite) {
+        if (!screeningWrite) {
+            return true;
+        }
+        Event event = new Gson().fromJson(visit.getJson(), Event.class);
+        LocalDate day = PrEPScreeningHivHistory.clinicDay(now.getTime());
+        SQLiteDatabase db = repository.getWritableDatabase();
+        try {
+            PrEPCreatinineCapture.validateSubmitted(db, event, day);
+            PrEPCreatinineLoss.validateSubmitted(db, event, day);
+        } catch (JSONException e) {
+            throw new IllegalStateException("Cannot read the saved creatinine Screening", e);
+        }
+        return true;
     }
 
     private void replaceInitiationHistory(Visit previous, Visit replacement, Date now, TimeZone zone) {
@@ -1342,7 +1367,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 throw new InjectableOnly();
             }
             PrEPCreatinineInitiation.validateSubmit(event, visitRepository(), previous, now.getTime());
-            PrEPCreatinineLoss.validateSubmitted(visitRepository().getReadableDatabase(), event, clinicDay);
+            SQLiteDatabase db = visitRepository().getReadableDatabase();
+            PrEPCreatinineCapture.validateSubmitted(db, event, clinicDay);
+            PrEPCreatinineLoss.validateSubmitted(db, event, clinicDay);
             if (PrEPLenStockOut.claimsNoSupply(event) && savedSupply != null && !savedSupply.hasSavedDate()) {
                 throw new SuppliedAppointmentRequired(savedSupply);
             }
@@ -1599,7 +1626,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         SAVED, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED,
         SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
-        STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED
+        STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED,
+        CREATININE_DAY_OCCUPIED, CREATININE_REPLACEMENT_BEFORE_ORIGINAL
     }
 
     private static final class InjectableOnly extends Exception {

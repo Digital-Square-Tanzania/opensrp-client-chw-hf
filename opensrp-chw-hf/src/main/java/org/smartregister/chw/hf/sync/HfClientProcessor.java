@@ -121,7 +121,9 @@ public class HfClientProcessor extends CoreClientProcessor {
     @Override
     public synchronized void processClient(List<EventClient> eventClients) throws Exception {
         super.processClient(eventClients);
-        replayRetainedCreatinineMutations();
+        if (!PrEPProcessingReceipt.isProcessingCollection()) {
+            replayRetainedCreatinineMutations();
+        }
     }
 
     public void retryMarpProjection(Visit card) throws Exception {

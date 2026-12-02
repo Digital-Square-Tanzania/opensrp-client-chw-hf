@@ -126,6 +126,10 @@ public final class PrEPCreatinineCapture {
         PrEPCreatinineSpecimens.State target = null;
         if (screened) {
             String opened = global.optString(OPENED_REVISION);
+            if (!single && opened.isEmpty() && "yes".equals(answer(card, DOCUMENTED))) {
+                PrEPCreatinineSpecimens.requireFreeCollectionDay(db, card.getBaseEntityId(),
+                        documentedDay(answer(card, COLLECTION_DAY), clinicDay));
+            }
             if ((single && opened.isEmpty()) || pending.size() > 1 || pending.isEmpty() != opened.isEmpty()
                     || (!pending.isEmpty() && !pending.get(0).selection.revision.equals(opened))) {
                 throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
@@ -209,6 +213,25 @@ public final class PrEPCreatinineCapture {
                 add(card, RESULT_SEX, sex);
             }
         }
+    }
+
+    public static void validateSubmitted(SQLiteDatabase db, Event event, LocalDate clinicDay) {
+        if (isNewCapture(answer(event, CAPTURE), answer(event, TARGET))) {
+            PrEPCreatinineSpecimens.requireFreeCollectionDay(db, event.getBaseEntityId(),
+                    newCollectionDay(answer(event, DOCUMENTED), answer(event, COLLECTION_DAY), clinicDay));
+        }
+    }
+
+    static boolean isNewCapture(String capture, String target) {
+        return "yes".equals(capture) && target == null;
+    }
+
+    static String newCollectionDay(String documented, String value, LocalDate clinicDay) {
+        String day = documentedDay(value, clinicDay);
+        if (day != null && !"yes".equals(documented)) {
+            throw new IllegalStateException("Missing documentary evidence for a creatinine collection day");
+        }
+        return day;
     }
 
     public static String documentedDay(String pickerValue, LocalDate clinicDay) {

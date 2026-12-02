@@ -23,6 +23,7 @@ import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.sync.PrEPCreatinineCollectionDay;
 import org.smartregister.chw.hf.utils.LFTUFormUtils;
 import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
 import org.smartregister.chw.hf.utils.PrEPProfileVisitState.Action;
@@ -146,6 +147,8 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
             try {
                 PrEPProcessingReceipt.processSelectedVisit(current.visit);
                 displayToast(org.smartregister.chw.kvp.R.string.prep_visit_conducted);
+            } catch (PrEPCreatinineCollectionDay refusal) {
+                displayToast(refusal.message());
             } catch (Exception e) {
                 Timber.e(e);
             } finally {

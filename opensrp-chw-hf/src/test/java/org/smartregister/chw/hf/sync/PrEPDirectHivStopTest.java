@@ -477,10 +477,11 @@ public class PrEPDirectHivStopTest {
 
     @Implements(value = SQLiteDatabase.class, isInAndroidSdk = false)
     public static class HostCipher {
-        private android.database.sqlite.SQLiteDatabase sqlite;
+        android.database.sqlite.SQLiteDatabase sqlite;
 
         @Implementation protected Cursor rawQuery(String sql, String[] params) { return sqlite.rawQuery(sql, params); }
         @Implementation protected void execSQL(String sql) { sqlite.execSQL(sql); }
+        @Implementation protected void execSQL(String sql, Object[] args) { sqlite.execSQL(sql, args); }
         @Implementation protected long insertOrThrow(String table, String nullColumn, ContentValues values) {
             return sqlite.insertOrThrow(table, nullColumn, values);
         }
@@ -497,6 +498,9 @@ public class PrEPDirectHivStopTest {
         @Implementation protected void endTransaction() { sqlite.endTransaction(); }
         @Implementation protected int update(String table, ContentValues values, String where, String[] args) {
             return sqlite.update(table, values, where, args);
+        }
+        @Implementation protected int delete(String table, String where, String[] args) {
+            return sqlite.delete(table, where, args);
         }
     }
 }

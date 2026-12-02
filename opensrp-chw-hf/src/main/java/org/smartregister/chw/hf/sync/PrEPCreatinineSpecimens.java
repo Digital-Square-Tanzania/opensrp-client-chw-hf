@@ -186,12 +186,17 @@ public final class PrEPCreatinineSpecimens {
      */
     static State register(SQLiteDatabase db, String clientId, String visitId, String sourceSubmission,
                           String specimenId, String collectionDay) {
+        return register(db, clientId, visitId, sourceSubmission, specimenId, collectionDay, false);
+    }
+
+    static State register(SQLiteDatabase db, String clientId, String visitId, String sourceSubmission,
+                          String specimenId, String collectionDay, boolean localCollection) {
         return transaction(db, () -> register(db, clientId, visitId, sourceSubmission, specimenId,
-                day(collectionDay), null));
+                day(collectionDay), null, localCollection));
     }
 
     private static State register(SQLiteDatabase db, String clientId, String visitId, String sourceSubmission,
-                                  String specimenId, String collectionDay, String replaces) {
+                                  String specimenId, String collectionDay, String replaces, boolean localCollection) {
         Selection selected = original(clientId, visitId, sourceSubmission, specimenId);
         State state = new State(selected, Status.PENDING, collectionDay, null, null, replaces, null, null, collectionDay == null ? null
                         : PrepCreatinineResults.CollectionProvenance.EXPLICITLY_RECORDED);
@@ -202,8 +207,49 @@ public final class PrEPCreatinineSpecimens {
         if (one(db, "specimen_id = ?", new String[]{specimenId}) != null) {
             throw new IllegalStateException("The creatinine specimen ID already belongs to a registration");
         }
+        if (localCollection) {
+            requireFreeCollectionDay(db, clientId, collectionDay);
+        }
         insert(db, state, null);
         return state;
+    }
+
+    static void requireFreeCollectionDay(SQLiteDatabase db, String clientId, String collectionDay) {
+        if (collectionDay == null || !hasTable(db)) {
+            return;
+        }
+        // Documentary evidence survives result, loss and replacement. A first proof on an
+        // existing specimen also occupies the day, without changing that historical collection.
+        try (Cursor row = db.rawQuery("SELECT 1 FROM " + TABLE + " WHERE client_id = ? AND collection_day = ?"
+                + " AND status IN ('PENDING', 'RESULT', 'LOST')"
+                + " AND collection_proof IN ('PROVIDER_DOCUMENTED', 'EXPLICITLY_RECORDED') LIMIT 1",
+                new String[]{clientId, collectionDay})) {
+            if (row.moveToFirst()) {
+                throw new PrEPCreatinineCollectionDay(PrEPCreatinineCollectionDay.Reason.OCCUPIED);
+            }
+        }
+    }
+
+    static void validateLocalReplacement(SQLiteDatabase db, State source, String visit, String submission,
+                                         String collectionDay) {
+        String client = source.selection.clientId;
+        State existing = visit == null ? null : exactRevision(db, original(client, visit, submission, visit + "-crcl"));
+        if (existing != null) {
+            if (!source.selection.specimenId.equals(existing.replacesSpecimen)
+                    || !collectionDay.equals(existing.collectionDay)) {
+                throw new IllegalStateException("A different creatinine operation already used this revision");
+            }
+            // The writer still verifies every component of exact replay, including the link and day.
+            return;
+        }
+        if (source.collectionProof != null && source.collectionDay != null
+                && LocalDate.parse(collectionDay).isBefore(LocalDate.parse(source.collectionDay))) {
+            throw new PrEPCreatinineCollectionDay(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL);
+        }
+        requireFreeCollectionDay(db, client, collectionDay);
+        if (one(db, "replaces_specimen = ?", new String[]{source.selection.specimenId}) != null) {
+            throw new IllegalStateException("The original creatinine specimen already has a replacement");
+        }
     }
 
     public static State recordResult(SQLiteDatabase db, Selection selected, String documentedCollectionDay,
@@ -286,7 +332,7 @@ public final class PrEPCreatinineSpecimens {
 
     /** The caller supplies a distinct registration identity for the documented replacement collection. */
     static State collectReplacement(SQLiteDatabase db, Selection lost, String visitId, String sourceSubmission,
-                                    String specimenId, String documentedCollectionDay) {
+                                    String specimenId, String documentedCollectionDay, boolean localCollection) {
         String collectionDay = day(required(documentedCollectionDay));
         if (lost.specimenId.equals(specimenId) || lost.sourceVisitId.equals(visitId)) {
             throw new IllegalArgumentException("A replacement requires a distinct specimen and subsequent visit");
@@ -296,7 +342,11 @@ public final class PrEPCreatinineSpecimens {
             if (source == null || source.status != Status.LOST || !isCurrent(db, lost)) {
                 throw new IllegalStateException("The original lost creatinine specimen changed");
             }
-            return register(db, lost.clientId, visitId, sourceSubmission, specimenId, collectionDay, lost.specimenId);
+            if (localCollection) {
+                validateLocalReplacement(db, source, visitId, sourceSubmission, collectionDay);
+            }
+            return register(db, lost.clientId, visitId, sourceSubmission, specimenId, collectionDay,
+                    lost.specimenId, localCollection);
         });
     }
 

@@ -98,7 +98,8 @@ public final class PrEPCreatinineLoss {
         if ("yes".equals(PrEPCreatinineCapture.answer(card, "tested_crcl"))) {
             throw new IllegalArgumentException("Confirm the specimen action separately from entering a returned result");
         }
-        validate(db, card.getBaseEntityId(), lost, replacement, day, today, true);
+        PrEPCreatinineSpecimens.State original = validate(db, card.getBaseEntityId(), lost, replacement, day, today, true);
+        validateNewReplacement(db, original, replacement, day, today, null, null);
     }
 
     private static void requireOffered(JSONArray fields, String key, String choice) throws JSONException {
@@ -130,9 +131,11 @@ public final class PrEPCreatinineLoss {
             if ("yes".equals(PrEPCreatinineCapture.answer(event, "tested_crcl"))) {
                 throw new IllegalArgumentException("The creatinine visit contains conflicting specimen actions");
             }
-            validate(db, event.getBaseEntityId(), choice(PrEPCreatinineCapture.answer(event, LOST)),
-                    choice(PrEPCreatinineCapture.answer(event, REPLACE)), PrEPCreatinineCapture.answer(event, DAY),
-                    today, true);
+            String replacement = choice(PrEPCreatinineCapture.answer(event, REPLACE));
+            String day = PrEPCreatinineCapture.answer(event, DAY);
+            PrEPCreatinineSpecimens.State original = validate(db, event.getBaseEntityId(),
+                    choice(PrEPCreatinineCapture.answer(event, LOST)), replacement, day, today, true);
+            validateNewReplacement(db, original, replacement, day, today, null, null);
         }
     }
 
@@ -140,28 +143,53 @@ public final class PrEPCreatinineLoss {
         if ("yes".equals(PrEPCreatinineRegistration.answer(primary, "tested_crcl"))) {
             throw new IllegalArgumentException("The creatinine visit contains conflicting specimen actions");
         }
-        return validate(db, visit.getBaseEntityId(), choice(PrEPCreatinineRegistration.answer(primary, LOST)),
-                choice(PrEPCreatinineRegistration.answer(primary, REPLACE)),
-                PrEPCreatinineRegistration.answer(primary, DAY),
-                PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()), true);
+        String replacement = choice(PrEPCreatinineRegistration.answer(primary, REPLACE));
+        String day = PrEPCreatinineRegistration.answer(primary, DAY);
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
+        PrEPCreatinineSpecimens.State original = validate(db, visit.getBaseEntityId(),
+                choice(PrEPCreatinineRegistration.answer(primary, LOST)), replacement, day, today, true);
+        validateNewReplacement(db, original, replacement, day, today, null, null);
+        return original;
     }
 
     /** The outer processing transaction owns both the ledger and its companion acknowledgement. */
     static boolean apply(SQLiteDatabase db, String client, String visit, String submission, LocalDate today,
-                         String lost, String replacement, String rawDate) throws JSONException {
+                         String lost, String replacement, String rawDate, boolean localCollection) throws JSONException {
         lost = choice(lost);
         replacement = choice(replacement);
         PrEPCreatinineSpecimens.State original = validate(db, client, lost, replacement, rawDate, today, false);
         if (original == null || visit.equals(original.selection.sourceVisitId)) {
             throw new IllegalStateException("The loss or replacement lacks a separate selected visit");
         }
+        String day = replacement == null ? null : PrEPCreatinineCapture.documentedDay(rawDate, today);
+        if (day != null) {
+            if (localCollection) {
+                PrEPCreatinineSpecimens.validateLocalReplacement(db, original, visit, submission, day);
+            }
+            requireDistinctDay(original, day);
+        }
         PrEPCreatinineSpecimens.State loss = lost == null ? original
                 : PrEPCreatinineSpecimens.markLost(db, original.selection);
         if (replacement != null) {
             PrEPCreatinineSpecimens.collectReplacement(db, loss.selection, visit, submission, visit + "-crcl",
-                    PrEPCreatinineCapture.documentedDay(rawDate, today));
+                    day, localCollection);
         }
         return replacement == null;
+    }
+
+    private static void validateNewReplacement(SQLiteDatabase db, PrEPCreatinineSpecimens.State original,
+            String replacement, String rawDate, LocalDate today, String visit, String submission) {
+        if (replacement != null) {
+            String day = PrEPCreatinineCapture.documentedDay(rawDate, today);
+            PrEPCreatinineSpecimens.validateLocalReplacement(db, original, visit, submission, day);
+            requireDistinctDay(original, day);
+        }
+    }
+
+    private static void requireDistinctDay(PrEPCreatinineSpecimens.State original, String day) {
+        if (Objects.equals(day, original.collectionDay)) {
+            throw new IllegalArgumentException("Enter the documented date for the distinct replacement");
+        }
     }
 
     public static void showHistory(JSONObject form, SQLiteDatabase db, Visit visit, Event saved, Context context)
@@ -217,7 +245,7 @@ public final class PrEPCreatinineLoss {
         }
         if (replacement != null) {
             String day = PrEPCreatinineCapture.documentedDay(rawDate, today);
-            if (day == null || Objects.equals(day, original.collectionDay)) {
+            if (day == null) {
                 throw new IllegalArgumentException("Enter the documented date for the distinct replacement");
             }
         }

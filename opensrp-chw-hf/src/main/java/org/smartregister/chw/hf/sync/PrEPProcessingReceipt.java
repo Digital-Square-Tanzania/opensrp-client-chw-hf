@@ -4,6 +4,8 @@ import android.content.ContentValues;
 import android.database.Cursor;
 
 import org.joda.time.LocalDate;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -17,6 +19,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestric
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
+import org.smartregister.chw.kvp.repository.PrEPSubmitProof;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.chw.kvp.util.NCUtil;
@@ -48,33 +51,193 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     private static final String CURRENT = "EXISTS (SELECT 1 FROM " + VisitRepository.VISIT_TABLE
             + " v WHERE " + EXACT_VISIT + ")";
     private static final String SCOPE = "r.client_id = ? AND r.encounter = ? AND r.visit_id = ? AND r.primary_id = ?";
+    private static final String PENDING_SCOPE = "SELECT r.item_id FROM " + TABLE + " r WHERE " + SCOPE
+            + " AND r.succeeded = 0 AND " + CURRENT + " ORDER BY r.position";
 
     private static final ThreadLocal<String> EXPLICIT_PROCESS = new ThreadLocal<>();
+    private static final ThreadLocal<String> ATOMIC_COLLECTION = new ThreadLocal<>();
 
     public static void processSelectedVisit(Visit selected) throws Exception {
         EXPLICIT_PROCESS.set(selected.getFormSubmissionId());
         try {
-            PrEPVisitsUtil.manualProcessVisit(selected);
+            processVisit(KvpLibrary.getInstance().visitRepository(), selected);
         } finally {
             EXPLICIT_PROCESS.remove();
         }
     }
 
+    private static boolean createsSpecimen(String json) throws JSONException {
+        if (json == null || json.isEmpty()) {
+            return false;
+        }
+        JSONObject event = new JSONObject(json);
+        return event.has("obs") && PrEPCreatinineRegistration.createsSpecimen(event);
+    }
+
+    static boolean isProcessingCollection() {
+        return ATOMIC_COLLECTION.get() != null;
+    }
+
+    private static void processVisit(VisitRepository repository, Visit visit) throws Exception {
+        if (!createsSpecimen(visit.getJson())) {
+            PrEPVisitsUtil.manualProcessVisit(visit);
+            return;
+        }
+        SQLiteDatabase db = repository.getWritableDatabase();
+        synchronized (NCUtil.getClientProcessorForJava()) {
+            Visit current = repository.getPrEPVisit(visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId());
+            if (current == null || !visit.getJson().equals(current.getJson())) {
+                throw new IllegalStateException("The selected creatinine visit changed");
+            }
+            try {
+                // Hold the same write transaction through KVP enqueue, all projections and their receipts.
+                processCollection(db, current, () -> {
+                    if (current.getProcessed()) {
+                        recoverQueuedCollection(db, current);
+                    } else {
+                        PrEPVisitsUtil.manualProcessVisit(current);
+                    }
+                });
+            } catch (PrEPCreatinineCollectionDay refusal) {
+                if (!reopenRefusedCollection(db, current) && current.getProcessed()) {
+                    throw new PrEPCreatinineCollectionDay(PrEPCreatinineCollectionDay.Reason.PARTLY_PROCESSED);
+                }
+                throw refusal;
+            }
+        }
+    }
+
+    static void processCollection(SQLiteDatabase db, Visit visit, Projection process) throws Exception {
+        db.beginTransactionNonExclusive();
+        ATOMIC_COLLECTION.set(visit.getFormSubmissionId());
+        try {
+            if (!visit.getProcessed() || PrEPCreatinineSpecimens.find(db, visit.getBaseEntityId(),
+                    visit.getVisitId(), visit.getFormSubmissionId(), visit.getVisitId() + "-crcl") == null) {
+                PrEPCreatinineRegistration.validateCollectionBeforeProcess(db, visit, new JSONObject(visit.getJson()));
+            }
+            process.run();
+            db.setTransactionSuccessful();
+        } finally {
+            ATOMIC_COLLECTION.remove();
+            db.endTransaction();
+        }
+    }
+
+    private static void recoverQueuedCollection(SQLiteDatabase db, Visit visit) throws Exception {
+        List<String> pending = new ArrayList<>();
+        String[] scope = scope(visit);
+        try (Cursor rows = db.rawQuery(PENDING_SCOPE, scope)) {
+            while (rows.moveToNext()) {
+                pending.add(rows.getString(0));
+            }
+        }
+        if (pending.isEmpty()) {
+            throw new IllegalStateException("The selected creatinine visit has no pending events");
+        }
+        processItems(NCUtil.getClientProcessorForJava(), pending);
+        try (Cursor rows = db.rawQuery(PENDING_SCOPE, scope)) {
+            if (rows.moveToFirst()) {
+                throw new IllegalStateException("The selected creatinine visit still has unfinished processing");
+            }
+        }
+    }
+
+    private static String[] scope(Visit visit) {
+        return new String[]{visit.getBaseEntityId(), PrEP_FOLLOWUP_VISIT, visit.getVisitId(), visit.getFormSubmissionId()};
+    }
+
+    static boolean reopenRefusedCollection(SQLiteDatabase db, Visit visit) {
+        String[] scope = scope(visit);
+        db.beginTransactionNonExclusive();
+        try {
+            try (Cursor rows = db.rawQuery("SELECT v.processed, v.visit_json FROM " + VisitRepository.VISIT_TABLE
+                    + " v JOIN prep_visit_state s ON s.visit_id = v.visit_id AND s.submitted = 1"
+                    + " WHERE v.base_entity_id = ? AND v.visit_type = ? AND v.visit_id = ? AND v.form_submission_id = ?",
+                    scope)) {
+                if (!rows.moveToFirst() || !visit.getJson().equals(rows.getString(1))) {
+                    return false;
+                }
+                if (rows.getInt(0) == 1 && !discardUnprojectedCollection(db, scope)) {
+                    // An older build may have committed projections already. Keep their receipts and data intact.
+                    return false;
+                }
+            }
+            ContentValues draft = new ContentValues();
+            draft.put("submitted", 0);
+            if (PrEPSubmitProof.hasStateMarker(db)) {
+                draft.putNull(PrEPSubmitProof.STATE_MARKER);
+            }
+            if (db.update("prep_visit_state", draft, "visit_id = ? AND submitted = 1",
+                    new String[]{visit.getVisitId()}) != 1) {
+                throw new IllegalStateException("Could not reopen the refused creatinine visit");
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private static boolean discardUnprojectedCollection(SQLiteDatabase db, String[] scope) {
+        if (!hasTable(db)) {
+            return false;
+        }
+        List<String[]> pending = new ArrayList<>();
+        try (Cursor rows = db.rawQuery("SELECT r.item_id, r.event_type, r.succeeded, e.syncStatus FROM "
+                + TABLE + " r LEFT JOIN event e ON e.formSubmissionId = r.item_id"
+                + " AND e.baseEntityId = r.client_id AND e.eventType = r.event_type WHERE " + SCOPE
+                + " ORDER BY r.position", scope)) {
+            while (rows.moveToNext()) {
+                if (rows.getInt(2) != 0 || !BaseRepository.TYPE_Unprocessed.equals(rows.getString(3))) {
+                    return false;
+                }
+                pending.add(new String[]{rows.getString(0), scope[0], rows.getString(1), BaseRepository.TYPE_Unprocessed});
+            }
+        }
+        if (pending.size() < 2 || !scope[3].equals(pending.get(0)[0])
+                || !PrEP_FOLLOWUP_VISIT.equals(pending.get(0)[2])
+                || pending.stream().noneMatch(event -> PrEPCreatinineRegistration.derivedCompanion(scope[3]).equals(event[0]))) {
+            return false;
+        }
+        for (String[] event : pending) {
+            if (db.delete("event", "formSubmissionId = ? AND baseEntityId = ? AND eventType = ? AND syncStatus = ?",
+                    event) != 1) {
+                throw new IllegalStateException("Could not discard the unprojected creatinine queue");
+            }
+        }
+        // Leave cancelled receipt identities so an already loaded event cannot go through the generic projector.
+        ContentValues cancelled = new ContentValues();
+        cancelled.put("succeeded", -1);
+        if (db.update(TABLE, cancelled, "client_id = ? AND encounter = ? AND visit_id = ? AND primary_id = ?"
+                + " AND succeeded = 0", scope) != pending.size()) {
+            throw new IllegalStateException("Could not cancel the unprojected creatinine receipts");
+        }
+        ContentValues visit = new ContentValues();
+        visit.put("processed", 0);
+        if (db.update(VisitRepository.VISIT_TABLE, visit, "base_entity_id = ? AND visit_type = ? AND visit_id = ?"
+                + " AND form_submission_id = ? AND processed = 1", scope) != 1) {
+            throw new IllegalStateException("Could not reopen the unprojected creatinine visit");
+        }
+        return true;
+    }
+
     public static void processScheduledVisits() throws Exception {
         VisitRepository repository = KvpLibrary.getInstance().visitRepository();
         List<Visit> overdue = new ArrayList<>();
-        boolean explicitStopWaiting = false;
+        boolean requiresIndividualProcessing = false;
         for (Visit visit : repository.getAllUnSynced()) {
             if (PrEP_FOLLOWUP_VISIT.equalsIgnoreCase(visit.getVisitType()) && TimeUtils.getElapsedDays(visit.getUpdatedAt()) > 1
                     && repository.canProcessPrEPVisit(visit)) {
                 if (PrEPDirectHivStop.isRecorded(visit)) {
-                    explicitStopWaiting = true;
+                    requiresIndividualProcessing = true;
                 } else {
                     overdue.add(visit);
+                    requiresIndividualProcessing |= createsSpecimen(visit.getJson());
                 }
             }
         }
-        if (!explicitStopWaiting) {
+        recoverQueuedCollections(repository);
+        if (!requiresIndividualProcessing) {
             PrEPVisitsUtil.processVisits();
             return;
         }
@@ -83,13 +246,45 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         for (Visit visit : overdue) {
             if (PrEPVisitsUtil.Complete.equals(PrEPVisitsUtil.getPrEPVisitStatus(visit, repository))) {
                 try {
-                    PrEPVisitsUtil.manualProcessVisit(visit);
+                    processVisit(repository, visit);
                 } catch (Exception retryLater) {
                     Timber.w(retryLater);
                 }
             }
         }
         recoverQueuedVisits(repository.getReadableDatabase());
+    }
+
+    private static void recoverQueuedCollections(VisitRepository repository) {
+        SQLiteDatabase db = repository.getReadableDatabase();
+        if (!hasTable(db)) {
+            return;
+        }
+        List<Visit> collections = new ArrayList<>();
+        try (Cursor rows = db.rawQuery("SELECT v.base_entity_id, v.visit_id, v.form_submission_id, v.visit_json"
+                + " FROM " + VisitRepository.VISIT_TABLE + " v WHERE v.processed = 1 AND v.visit_type = ?"
+                + " AND EXISTS (SELECT 1 FROM " + TABLE + " r WHERE " + EXACT_VISIT + " AND r.succeeded = 0)"
+                + " ORDER BY v.rowid", new String[]{PrEP_FOLLOWUP_VISIT})) {
+            while (rows.moveToNext()) {
+                try {
+                    if (createsSpecimen(rows.getString(3))) {
+                        Visit visit = repository.getPrEPVisit(rows.getString(0), rows.getString(1), rows.getString(2));
+                        if (visit != null) {
+                            collections.add(visit);
+                        }
+                    }
+                } catch (JSONException invalid) {
+                    Timber.w(invalid);
+                }
+            }
+        }
+        for (Visit visit : collections) {
+            try {
+                processVisit(repository, visit);
+            } catch (Exception retryLater) {
+                Timber.w(retryLater);
+            }
+        }
     }
 
     private static void recoverQueuedVisits(SQLiteDatabase db) throws Exception {
@@ -107,28 +302,39 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
             List<String> submissions = new ArrayList<>(pending);
             for (int offset = 0; offset < submissions.size(); offset += 100) {
                 List<String> batch = submissions.subList(offset, Math.min(offset + 100, submissions.size()));
-                Map<String, EventClient> events = new HashMap<>();
-                for (EventClient event : NCUtil.getSyncHelper().getEvents(batch)) {
-                    if (event.getEvent() != null) {
-                        events.put(event.getEvent().getFormSubmissionId(), event);
-                    }
-                }
-                List<EventClient> ordered = new ArrayList<>();
-                for (String id : batch) {
-                    if (!events.containsKey(id)) {
-                        throw new IllegalStateException("Could not load the queued PrEP event");
-                    }
-                    ordered.add(events.get(id));
-                }
-                processor.processClient(ordered);
+                processItems(processor, batch);
             }
         }
+    }
+
+    private static void processItems(ClientProcessorForJava processor, List<String> submissions) throws Exception {
+        Map<String, EventClient> events = new HashMap<>();
+        for (EventClient event : NCUtil.getSyncHelper().getEvents(submissions)) {
+            if (event.getEvent() != null) {
+                events.put(event.getEvent().getFormSubmissionId(), event);
+            }
+        }
+        List<EventClient> ordered = new ArrayList<>();
+        for (String id : submissions) {
+            if (!events.containsKey(id)) {
+                throw new IllegalStateException("Could not load the queued PrEP event");
+            }
+            ordered.add(events.get(id));
+        }
+        processor.processClient(ordered);
     }
 
     @Override
     public void record(SQLiteDatabase db, Visit visit, List<org.smartregister.clientandeventmodel.Event> events) {
         // Called within the transaction that persists the queued events and consumes the stage.
         org.smartregister.clientandeventmodel.Event primary = events.get(0);
+        try {
+            if (createsSpecimen(visit.getJson()) && !visit.getFormSubmissionId().equals(ATOMIC_COLLECTION.get())) {
+                throw new IllegalStateException("Local creatinine collections require an atomic PrEP Process");
+            }
+        } catch (JSONException invalid) {
+            throw new IllegalStateException("Cannot read the local PrEP visit", invalid);
+        }
         boolean stockOut = PrEPLenStockOut.claimsNoSupply(primary);
         boolean elapsed = PrEPSuppliedAppointment.hasElapsedAdmissionMarker(primary)
                 || PrEPSuppliedAppointment.hasElapsedAdmissionMarker(
@@ -266,7 +472,9 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                     + ", EXISTS (SELECT 1 FROM " + TABLE + " earlier WHERE earlier.client_id = r.client_id"
                     + " AND earlier.encounter = r.encounter AND earlier.visit_id = r.visit_id"
                     + " AND earlier.primary_id = r.primary_id AND earlier.position < r.position"
-                    + " AND earlier.succeeded = 0) FROM " + TABLE + " r WHERE r.item_id = ?",
+                    + " AND earlier.succeeded = 0), r.primary_id,"
+                    + " (SELECT v.visit_json FROM " + VisitRepository.VISIT_TABLE + " v WHERE " + EXACT_VISIT + ")"
+                    + " FROM " + TABLE + " r WHERE r.item_id = ?",
                     new String[]{event.getFormSubmissionId()})) {
                 if (!row.moveToFirst()) {
                     db.setTransactionSuccessful();
@@ -274,6 +482,11 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                 }
                 if (!row.getString(0).equals(event.getBaseEntityId()) || !row.getString(1).equals(event.getEventType())) {
                     throw new IllegalStateException("The event does not match its PrEP processing receipt");
+                }
+                if (row.getInt(2) < 0 || row.getInt(2) == 0 && row.getInt(3) == 1
+                        && !row.getString(5).equals(ATOMIC_COLLECTION.get()) && createsSpecimen(row.getString(6))) {
+                    db.setTransactionSuccessful();
+                    return true;
                 }
                 alreadyAppliedOrReplaced = row.getInt(2) == 1 || row.getInt(3) == 0;
                 waitsForEarlierItem = row.getInt(4) != 0;
