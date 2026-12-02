@@ -36,7 +36,7 @@ final class KvpMonthlyReportTallies {
 
             // These registered counts already operate at monthly grain. Evaluate them against
             // the same committed projection instead of selecting an arbitrary daily snapshot.
-            for (Map.Entry<String, String> indicator : followUpQueries(db).entrySet()) {
+            for (Map.Entry<String, String> indicator : monthlyProjectionQueries(db).entrySet()) {
                 String sql = indicator.getValue().replace("%s", month.toString());
                 try (Cursor count = db.rawQuery(sql, null)) {
                     if (count.moveToFirst()) {
@@ -52,11 +52,14 @@ final class KvpMonthlyReportTallies {
         }
     }
 
-    private static Map<String, String> followUpQueries(SQLiteDatabase db) {
+    private static Map<String, String> monthlyProjectionQueries(SQLiteDatabase db) {
         Map<String, String> queries = new LinkedHashMap<>();
         try (Cursor rows = db.rawQuery("SELECT indicator_code, indicator_query FROM indicator_queries"
                 + " WHERE indicator_code GLOB 'kvp-*' AND indicator_is_multi_result = 0"
-                + " AND indicator_query LIKE '%ec_prep_followup%' ORDER BY _id", null)) {
+                + " AND (indicator_query LIKE '%ec_prep_followup%'"
+                + " OR (indicator_code GLOB 'kvp-1-*'"
+                + " AND instr(indicator_query, 'ec_kvp_bio_medical_services') > 0"
+                + " AND instr(indicator_query, 'ekr.enrollment_date') > 0)) ORDER BY _id", null)) {
             while (rows.moveToNext()) {
                 queries.put(rows.getString(0), rows.getString(1));
             }

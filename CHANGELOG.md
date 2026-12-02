@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Refresh MARP Monthly Question 1 from committed enrollment data when an older tally is stale (UCSW-44).
+
 - Preserve the verified ineligible PrEP Screening outcome when a dated History correction still meets an independent ineligibility criterion, so the corrected visit can be processed (UCSW-327).
 
 - Refresh Facility monthly PrEP follow-up counts from committed visits, including late projections for earlier months (UCSW-80).
