@@ -172,7 +172,7 @@ public class PrEPCreatinineHistoryTest {
         db.execSQL("DELETE FROM event WHERE formSubmissionId = ?",
                 new Object[]{PrEPCreatinineRegistration.derivedCompanion(missing.getFormSubmissionId())});
         Visit ambiguous = recorded("ambiguous", SERVICE_DAY, SERVICE_DAY.plusDays(1), "61");
-        Visit conflicting = recorded("conflicting", SERVICE_DAY, SERVICE_DAY.plusDays(2), "62");
+        Visit conflicting = recorded("conflicting", SERVICE_DAY.plusDays(1), SERVICE_DAY.plusDays(2), "62");
         db.execSQL("UPDATE prep_creatinine_specimen_revision SET result_visit = ?, result_submission = ?"
                         + " WHERE result_submission = ?",
                 new Object[]{ambiguous.getVisitId(), ambiguous.getFormSubmissionId(), conflicting.getFormSubmissionId()});
