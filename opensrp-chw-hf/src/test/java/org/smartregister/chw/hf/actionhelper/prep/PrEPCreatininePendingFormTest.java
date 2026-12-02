@@ -81,11 +81,15 @@ import org.smartregister.util.FormUtils;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 @RunWith(RobolectricTestRunner.class)
@@ -892,21 +896,201 @@ public class PrEPCreatininePendingFormTest {
         return visit;
     }
 
+    @Test
+    public void selectedHistorySavePreservesOriginalAcuteAnswerAndCompletion() throws Exception {
+        checkSelectedHistoryHivCorrection("unchanged", false, false);
+    }
+
+    @Test
+    public void selectedHistorySaveKeepsExplicitlyChangedAcuteAnswer() throws Exception {
+        checkSelectedHistoryHivCorrection("changed", true, false);
+    }
+
+    @Test
+    public void selectedHistorySaveRevalidatesDispositionAfterWeightChange() throws Exception {
+        checkSelectedHistoryHivCorrection("weight", false, true);
+    }
+
+    private void checkSelectedHistoryHivCorrection(String scenario, boolean changeSymptoms, boolean changeWeight)
+            throws Exception {
+        String id = "fictional-pe19";
+        String submission = id + "-original";
+        Date service = Date.from(Instant.parse("2026-11-28T17:06:40.523Z"));
+        Event original = new Event();
+        original.setBaseEntityId(CLIENT);
+        original.setEventType(PrEP_FOLLOWUP_VISIT);
+        original.setEventDate(service);
+        original.setFormSubmissionId(submission);
+        PrEPVisitsUtil.markCondomCompletionRule(original);
+        Map.ofEntries(
+                Map.entry("place", "facility"),
+                Map.entry("visit_type", "new_client"),
+                Map.entry("kvp_visit_date", "28-11-2026"),
+                Map.entry("prep_hiv_testing", "refused_results"),
+                Map.entry("client_weight", "34.9"),
+                Map.entry("acute_hiv", "no"),
+                Map.entry("diabetes", "not_diabetic"),
+                Map.entry("blood_pressure", "normal"),
+                Map.entry("health_edu_sti_provided", "no"),
+                Map.entry("sti_rti_screening", "not_screened"),
+                Map.entry("kidney_disease", "no_disease"),
+                Map.entry("tested_crcl", "no"),
+                Map.entry("tested_hbv", "no"),
+                Map.entry("tested_hcv", "no"),
+                Map.entry("nephrotoxic_drugs", "no"),
+                Map.entry("should_initiate", "yes"),
+                Map.entry("condoms_given", "no"),
+                Map.entry("services", "none"),
+                Map.entry("services_and_referral", "none"),
+                Map.entry("next_visit_date", "05-12-2026")
+        ).forEach((key, value) -> original.addObs(obs(key, value)));
+        Visit predecessor = NCUtil.eventToVisit(original, id);
+        String originalJson = new JSONObject(predecessor.getJson())
+                .put("eventDate", service.toInstant().toString()).toString();
+        predecessor.setJson(originalJson);
+        predecessor.setPreProcessedJson(originalJson);
+        predecessor.setProcessed(true);
+        var weight = predecessor.getVisitDetails().get("client_weight").get(0);
+        weight.setPreProcessedType("prep_initial_screening_disposition");
+        weight.setPreProcessedJson("{\"outcome\":\"INELIGIBLE\"}");
+        visits.addVisit(predecessor);
+        predecessor.getVisitDetails().values().forEach(rows -> rows.forEach(details::addVisitDetails));
+        db.execSQL("CREATE TABLE prep_visit_state(visit_id TEXT PRIMARY KEY, saved_at INTEGER, submitted INTEGER)");
+        db.execSQL("INSERT INTO prep_visit_state VALUES (?, ?, 1)", new Object[]{id, service.getTime()});
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                new Object[]{submission, CLIENT, PrEP_FOLLOWUP_VISIT, originalJson});
+        assertEquals(PrEPInitialScreeningReasons.Disposition.INELIGIBLE,
+                PrEPInitialScreeningReasons.savedDisposition(predecessor, predecessor.getVisitDetails()));
+
+        DateTimeUtils.setCurrentMillisFixed(Instant.parse("2026-11-28T21:07:15.002Z").toEpochMilli());
+        try (Screening history = launch(predecessor, "new_client", "en", true)) {
+            var form = history.form();
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_testing", "refused_results").isChecked());
+            JSONObject input = new JSONObject((String) read(PrEPVisitActivity.class, history.host, "preparedCard"));
+            assertEquals("no", field(input, "acute_hiv").optString("value"));
+            System.out.println("HISTORY " + scenario + " PREFILL " + field(input, "acute_hiv"));
+            select(form, "prep_hiv_testing", "tested_received_results");
+            select(form, "prep_hiv_result", "negative");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date", java.time.LocalDate.parse("2026-11-28"));
+            if (changeWeight) {
+                widget(form, EditText.class, "client_weight", null).setText("60");
+                idle();
+            }
+            if (changeSymptoms) {
+                select(form, "acute_hiv", "yes");
+            }
+            JSONObject emitted = PrEPPreferredTypeFormTest.save(form);
+            System.out.println("HISTORY " + scenario + " EMITTED " + field(emitted, "acute_hiv"));
+            long before = totalChanges();
+            history.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+            idle();
+            assertNull(history.host.error);
+            assertEquals(before, totalChanges());
+            Visit stillSelected = visits.getPrEPVisit(CLIENT, id, submission);
+            assertEquals(originalJson, stillSelected.getJson());
+            assertEquals("no", answer(stillSelected, "acute_hiv"));
+            assertEquals(PrEPInitialScreeningReasons.Disposition.INELIGIBLE,
+                    PrEPInitialScreeningReasons.savedDisposition(stillSelected,
+                            VisitUtils.getVisitGroups(details.getPrEPVisitDetails(id))));
+            var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, history.host, "visitInteractor");
+            var staged = ((Map<?, ?>) read(PrEPVisitInteractor.class, interactor, "historyChanges")).get(SCREENING);
+            assertNotNull(staged);
+            JSONObject stagedForm = new JSONObject((String) read(staged.getClass(), staged, "savedForm"));
+            System.out.println("HISTORY " + scenario + " STAGED " + field(stagedForm, "acute_hiv"));
+            assertEquals(field(emitted, "acute_hiv").optString("value"), field(stagedForm, "acute_hiv").optString("value"));
+            String evidenceDir = System.getProperty("prep.history.evidence");
+            Path evidence = evidenceDir == null ? null : Path.of(evidenceDir).resolve(scenario);
+            if (evidence != null) {
+                Files.createDirectories(evidence);
+                Files.writeString(evidence.resolve("original.json"), originalJson);
+                Files.writeString(evidence.resolve("prepared.json"), input.toString());
+                Files.writeString(evidence.resolve("emitted.json"), emitted.toString());
+                Files.writeString(evidence.resolve("staged.json"), stagedForm.toString());
+                Files.writeString(evidence.resolve("stored-before-submit.json"), stillSelected.getPreProcessedJson());
+            }
+            String expected = changeSymptoms ? "yes" : "no";
+            try (var reopened = history.reopen()) {
+                assertTrue(widget(reopened.get(), RadioButton.class, "prep_hiv_result", "negative").isChecked());
+                assertEquals("28-11-2026",
+                        widget(reopened.get(), EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+                if (field(emitted, "acute_hiv").has("value")) {
+                    RadioButton answer = widget(reopened.get(), RadioButton.class, "acute_hiv", expected);
+                    assertTrue(answer.isShown());
+                    assertTrue(answer.isChecked());
+                    if ("unchanged".equals(scenario)) {
+                        // The supported clear is changing the testing answer, which hides result and date.
+                        select(reopened.get(), "prep_hiv_testing", "refused_results");
+                        JSONObject cleared = PrEPPreferredTypeFormTest.save(reopened.get());
+                        assertEquals("", field(cleared, "prep_hiv_result").optString("value"));
+                        assertEquals("", field(cleared, "prep_hiv_actual_test_date").optString("value"));
+                        assertEquals("no", field(cleared, "acute_hiv").optString("value"));
+                    }
+                }
+            }
+            assertEquals(before, totalChanges());
+            var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+            var revision = new AtomicReference<String>();
+            interactor.submitSelectedVisit((result, visitId, successor) -> {
+                outcome.set(result);
+                revision.set(successor);
+            });
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+            Visit corrected = visits.getPrEPVisit(CLIENT, id, revision.get());
+            assertNotNull(corrected);
+            assertEquals(service, corrected.getDate());
+            assertEquals("negative", answer(corrected, "prep_hiv_result"));
+            assertEquals("28-11-2026", answer(corrected, "prep_hiv_test_date"));
+            var retained = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(id));
+            var disposition = PrEPInitialScreeningReasons.savedDisposition(corrected, retained);
+            System.out.println("HISTORY " + scenario + " SUBMITTED acute=" + answer(corrected, "acute_hiv")
+                    + " disposition=" + disposition);
+            if (evidence != null) {
+                Files.writeString(evidence.resolve("submitted.json"), corrected.getJson());
+                Files.writeString(evidence.resolve("submitted-preprocessed.json"), corrected.getPreProcessedJson());
+            }
+            assertEquals(expected, field(emitted, "acute_hiv").optString("value"));
+            assertEquals(expected, answer(corrected, "acute_hiv"));
+            assertEquals(changeWeight ? "60" : "34.9", answer(corrected, "client_weight"));
+            assertEquals(changeWeight ? null : PrEPInitialScreeningReasons.Disposition.INELIGIBLE, disposition);
+        }
+    }
+
+    private static JSONObject field(JSONObject form, String key) throws Exception {
+        return org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                form.getJSONObject("step1").getJSONArray("fields"), key);
+    }
+
+    private static Object read(Class<?> type, Object instance, String name) throws Exception {
+        Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(instance);
+    }
+
     private Screening launch(Visit draft, String visitType, String language) throws Exception {
+        return launch(draft, visitType, language, false);
+    }
+
+    private Screening launch(Visit draft, String visitType, String language, boolean history) throws Exception {
         var context = RuntimeEnvironment.getApplication();
         new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)).saveLanguagePreference(language);
-        var helper = new PrEPScreeningActionHelper(CLIENT, true, true);
-        helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
+        var helper = new PrEPScreeningActionHelper(CLIENT, !history, true);
+        if (!history) {
+            helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
+        }
         var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(draft.getVisitId()));
         var action = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_screening))
                 .withFormName(SCREENING).withDetails(savedDetails).withHelper(helper).build();
 
         Activity launcher = Robolectric.buildActivity(Activity.class).get();
-        PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, draft.getVisitId(), draft.getFormSubmissionId());
+        if (history) {
+            PrEPVisitActivity.editHistoryVisit(launcher, CLIENT, draft.getVisitId(), draft.getFormSubmissionId());
+        } else {
+            PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, draft.getVisitId(), draft.getFormSubmissionId());
+        }
         Intent selection = Shadow.<ShadowActivity>extract(launcher).getNextStartedActivity();
         var host = Robolectric.buildActivity(ScreeningHostActivity.class, selection).get();
         var interactor = new PrEPVisitInteractor(PrEPVisitInteractor.deviceDay(
-                new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault()), false,
+                new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault()), history,
                 draft.getVisitId(), draft.getFormSubmissionId());
         MemberObject member = mock(MemberObject.class);
         when(member.getBaseEntityId()).thenReturn(CLIENT);
@@ -919,6 +1103,10 @@ public class PrEPCreatininePendingFormTest {
         inject(PrEPVisitInteractor.class, interactor, "callBack", mock(BaseKvpVisitContract.InteractorCallBack.class));
         inject(PrEPVisitActivity.class, host, "visitInteractor", interactor);
         host.open(interactor, action);
+        return new Screening(host, mountScreening(host), draft.getVisitId());
+    }
+
+    private static ActivityController<KvpJsonWizardFormActivity> mountScreening(ScreeningHostActivity host) {
         var request = Shadow.<ShadowActivity>extract(host).getNextStartedActivityForResult();
         assertNotNull(host.error, request);
         assertEquals(Constants.REQUEST_CODE_GET_JSON, request.requestCode);
@@ -926,7 +1114,7 @@ public class PrEPCreatininePendingFormTest {
         controller.get().setTheme(R.style.HFTheme_NoActionBar);
         controller.setup();
         idle();
-        return new Screening(host, controller, draft.getVisitId());
+        return controller;
     }
 
     private class Screening implements AutoCloseable {
@@ -946,6 +1134,11 @@ public class PrEPCreatininePendingFormTest {
 
         String openedRevision() throws Exception {
             return form().getmJSONObject().getJSONObject("global").optString(OPENED_REVISION);
+        }
+
+        ActivityController<KvpJsonWizardFormActivity> reopen() {
+            host.reopenScreening();
+            return mountScreening(host);
         }
 
         void returnResult() throws Exception {
@@ -991,6 +1184,11 @@ public class PrEPCreatininePendingFormTest {
             ((java.util.Map<String, BaseKvpVisitAction>) field.get(interactor)).put(action.getTitle(), action);
             actionList.put(action.getTitle(), action);
             startForm(action);
+            idle();
+        }
+
+        void reopenScreening() {
+            startForm(actionList.get(getString(R.string.prep_screening)));
             idle();
         }
 

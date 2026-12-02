@@ -742,6 +742,18 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
         LocalDate visitDay = PrEPScreeningHivHistory.clinicDay(selected.getDate().getTime());
         JSONObject history = PrEPScreeningHivHistory.prepareHistoricalEdit(prepared, saved, visitDay, clinicDay);
+        String symptoms = singleAnswer(saved, "acute_hiv");
+        if (history.getJSONObject("global").optBoolean("prep_hiv_historical_edit")
+                && ("yes".equals(symptoms) || "no".equals(symptoms))
+                && PrEPInitialScreeningReasons.savedDisposition(selected, loadDetails(selected)) == Disposition.INELIGIBLE) {
+            JSONObject field = org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                    history.getJSONObject(STEP1).getJSONArray(FIELDS), "acute_hiv");
+            if (field != null) {
+                // This first Screening recorded symptoms independently of weight.
+                // Keep the saved answer editable so Native Form does not clear it as irrelevant.
+                field.remove("relevance");
+            }
+        }
         PrEPCreatinineLoss.showHistory(history, visitRepository().getReadableDatabase(), selected, saved, context);
         return history;
     }
