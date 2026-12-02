@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Refresh Facility monthly PrEP follow-up counts from committed visits, including late projections for earlier months (UCSW-80).
+
 - Guard ordinary PrEP Screening against distinct creatinine collections on an already documented clinic day and replacement dates before the original specimen (UCSW-77).
 
 - Let providers record a sole HIV-positive PrEP stop from a Returning visit after verified Positive Screening, with closure through Process (UCSW-80).
