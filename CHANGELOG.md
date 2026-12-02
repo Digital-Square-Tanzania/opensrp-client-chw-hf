@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Localize the no-specimen-action choice in both PrEP Screening creatinine selectors (UCSW-77).
+
 - Label unverified HBV and HCV collection dates in the Kituoni PrEP and MARP Test Results lists (UCSW-79).
 
 - Persist the actual Tanzania clinic day for new ordinary Kituoni MARP enrollments (UCSW-44).

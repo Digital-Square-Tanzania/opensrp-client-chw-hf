@@ -35,7 +35,8 @@ public final class PrEPCreatinineLoss {
     private PrEPCreatinineLoss() {
     }
 
-    public static void prepare(JSONObject form, SQLiteDatabase db, String client, LocalDate today) throws JSONException {
+    public static void prepare(JSONObject form, SQLiteDatabase db, String client, LocalDate today, Context context)
+            throws JSONException {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         JSONArray lost = new JSONArray();
         JSONArray replacement = new JSONArray();
@@ -53,14 +54,15 @@ public final class PrEPCreatinineLoss {
         }
         form.getJSONObject("global").put("prep_crcl_loss_options", lost.length() > 0)
                 .put("prep_crcl_replacement_options", replacement.length() > 0);
-        attach(fields, LOST, lost);
-        attach(fields, REPLACE, replacement);
+        attach(fields, LOST, lost, context);
+        attach(fields, REPLACE, replacement, context);
     }
 
-    private static void attach(JSONArray fields, String key, JSONArray options) throws JSONException {
+    private static void attach(JSONArray fields, String key, JSONArray options, Context context) throws JSONException {
         JSONObject field = getFieldJSONObject(fields, key);
         if (field != null && options.length() > 0) {
-            options.put(option(NONE, "{{prep_crcl_no_specimen_action}}"));
+            // These options are added after the Screening form has been translated.
+            options.put(option(NONE, PrEPCreatinineCapture.translated(context, "prep_crcl_no_specimen_action")));
             field.put("options", options);
         }
     }

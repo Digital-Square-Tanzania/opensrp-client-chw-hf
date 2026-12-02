@@ -100,7 +100,7 @@ public final class PrEPCreatinineCapture {
         }
     }
 
-    private static String translated(Context context, String key) throws JSONException {
+    static String translated(Context context, String key) throws JSONException {
         JSONObject template = new JSONObject().put("properties_file_name", "prep_screening")
                 .put("text", "{{" + key + "}}");
         return new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context)).getString("text");

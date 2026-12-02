@@ -755,7 +755,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved, context);
             PrEPCreatinineLoss.prepare(launch, repository.getReadableDatabase(), clientId,
-                    PrEPScreeningHivHistory.clinicDay(now.getTime()));
+                    PrEPScreeningHivHistory.clinicDay(now.getTime()), context);
             JSONObject global = launch.getJSONObject("global");
             global.put("prep_part18_ordinary_screening",
                     selected != null && PrEPVisitsUtil.usesCondomCompletion(selected)
