@@ -298,7 +298,11 @@ public class PrEPDirectHivStopTest {
     }
 
     private static org.smartregister.domain.Event domainEvent(String type, String id) {
-        return GSON.fromJson(GSON.toJson(event(CLIENT, type, id, START)), org.smartregister.domain.Event.class);
+        org.smartregister.domain.Event event = new org.smartregister.domain.Event();
+        event.setBaseEntityId(CLIENT);
+        event.setEventType(type);
+        event.setFormSubmissionId(id);
+        return event;
     }
 
     private static Obs observation(String field, String value) {
