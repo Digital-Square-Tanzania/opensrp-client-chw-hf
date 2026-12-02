@@ -184,7 +184,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                 || !PrEPDirectHivStop.matchesSaved(visit, details, PrEPScreeningHivHistory.clinicDay())) {
             throw new IllegalStateException("Process requires the exact submitted PrEP stop");
         }
-        String closureId = UUID.nameUUIDFromBytes(("prep:" + PrEPVisitsUtil.CLOSURE + ":" + submission)
+        String closureId = UUID.nameUUIDFromBytes(("prep:closure:" + submission)
                 .getBytes(StandardCharsets.UTF_8)).toString();
         long closures = events.stream().filter(event -> PrEP_CLIENT_NOT_ELIGIBLE.equals(event.getEventType())).count();
         org.smartregister.clientandeventmodel.Event closure = events.get(events.size() - 1);
