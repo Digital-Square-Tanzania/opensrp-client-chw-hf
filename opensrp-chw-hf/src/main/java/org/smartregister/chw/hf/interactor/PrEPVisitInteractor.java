@@ -1142,6 +1142,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         Event savedScreening = null;
         JSONObject preparedScreening = null;
         JSONObject returnedScreening = null;
+        boolean historicalHivCorrection = false;
         Set<String> changedFields = new HashSet<>();
         Set<String> hiddenReferralAnswers = Collections.emptySet();
         if (PrEPDirectHivStop.isRecorded(event)) {
@@ -1175,6 +1176,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 JSONObject returned = new JSONObject(card.savedForm);
+                if (historyEdit) {
+                    JSONObject globals = prepared.optJSONObject("global");
+                    historicalHivCorrection = globals != null && globals.optBoolean("prep_hiv_historical_edit");
+                }
                 PrEPScreeningHtsPrefill.removeNewTestDeclaration(savedCard);
                 if (!historyEdit && PrEPScreeningHtsPrefill.hasMarpSuggestion(prepared)) {
                     if (!isExactSavedEvent(previous, event)) {
@@ -1420,6 +1425,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPScreeningInjectableRestriction.recordFollowUpHivEvidence(
                         replacement, savedScreening, preparedScreening,
                         verifiedDraftServiceDay(previous, now, zone, clinicDay), clinicDay);
+            } else if (historicalHivCorrection) {
+                PrEPInitialScreeningReasons.retainIneligibleHistoryDisposition(previous, retained, replacement, event);
             }
         }
         // Keep the explicit UTC offset understood by the prior-supply reader.

@@ -228,10 +228,30 @@ public final class PrEPInitialScreeningReasons {
         }
         Disposition disposition = completedDisposition(prepared.getJSONObject("global").getBoolean(UNDER_15), answers);
         if (disposition != null) {
-            // Local VisitDetails metadata travels with the Screening row, without adding an event observation.
-            weight.setPreProcessedType(DISPOSITION);
-            weight.setPreProcessedJson(new JSONObject().put("outcome", disposition.name()).toString());
+            writeDisposition(weight, disposition);
         }
+    }
+
+    /** Retains completion evidence for a dated correction to an already ineligible first Screening. */
+    public static void retainIneligibleHistoryDisposition(Visit previous, Map<String, List<VisitDetail>> previousDetails,
+                                                           Visit replacement, Event corrected) throws JSONException {
+        Map<String, String> answers = codedAnswers(corrected, true, SCREENING_ANSWERS);
+        if (answers == null || !"tested_received_results".equals(answers.get(TESTING))
+                || completedDisposition(false, answers) != Disposition.INELIGIBLE
+                || savedDisposition(previous, previousDetails) != Disposition.INELIGIBLE) {
+            return;
+        }
+        VisitDetail weight = exactDetail(replacement.getVisitDetails(), WEIGHT,
+                replacement.getBaseEntityId(), replacement.getVisitId());
+        if (hasLinkedAnswer(weight, WEIGHT, answers.get(WEIGHT), true)) {
+            writeDisposition(weight, Disposition.INELIGIBLE);
+        }
+    }
+
+    private static void writeDisposition(VisitDetail weight, Disposition disposition) throws JSONException {
+        // Local VisitDetails metadata travels with the Screening row, without adding an event observation.
+        weight.setPreProcessedType(DISPOSITION);
+        weight.setPreProcessedJson(new JSONObject().put("outcome", disposition.name()).toString());
     }
 
     @Nullable
