@@ -148,12 +148,13 @@ public class KvpHepatitisTestResultsFragmentTest {
 
     @Test
     public void failedDateBindingDoesNotRetainPreviousRowOrClickTarget() {
+        selectLanguage("en");
         try (Fixture fixture = new Fixture(false)) {
             fixture.bind("valid-hbv", "hep_b", "negative", 0);
             fixture.bind("bad-date", "hep_c", "positive", "invalid-date");
             assertNull(fixture.row.recordTestResults.getTag());
             assertEquals("", fixture.row.testType.getText().toString());
-            assertEquals("", fixture.row.testDate.getText().toString());
+            assertEquals("Collection date unverified", fixture.row.testDate.getText().toString());
             assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
             assertEquals(View.GONE, fixture.row.dueWrapper.getVisibility());
         }
@@ -216,14 +217,15 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
-    public void prepAndLegacyRoutesKeepInstantAndPreviouslyAcceptedDateHandling() {
+    public void ambiguousHepatitisRowsDifferFromDocumentedOffsetsAndDays() {
+        selectLanguage("en");
         inEastAfricaTime(() -> {
             try (Fixture prep = new Fixture(true); Fixture legacy = new Fixture(false)) {
                 prep.bind("projected-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
-                assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                assertEquals("Collection date unverified", prep.row.testDate.getText().toString());
                 Map<String, String> linked = prep.bind("linked-hep_b", PrepTestResults.HBV, null,
                         LATE_EAT_WALL_TIME, KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
-                assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                assertEquals("Collection date unverified", prep.row.testDate.getText().toString());
                 assertSame(linked, prep.clickPrepRow().getColumnmaps());
                 prep.bind("linked-hep_c", PrepTestResults.HCV, null, "2026-12-02T01:00:00.000+05:00",
                         KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
@@ -235,7 +237,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertEquals("01-12-2026", prep.row.testDate.getText().toString());
 
                 legacy.bind("marp-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME);
-                assertEquals("02-12-2026", legacy.row.testDate.getText().toString());
+                assertEquals("Collection date unverified", legacy.row.testDate.getText().toString());
                 legacy.bind("marp-hep_c", PrepTestResults.HCV, null, "2026-12-01T21:21:29.626+0000");
                 assertEquals("02-12-2026", legacy.row.testDate.getText().toString());
                 assertEquals(View.VISIBLE, legacy.row.dueWrapper.getVisibility());
@@ -244,8 +246,68 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
+    public void allHepatitisRoutesRebindTheUnverifiedLabelInTheSelectedLanguage() {
+        RuntimeEnvironment.setQualifiers("en");
+        inEastAfricaTime(() -> {
+            try (Fixture prep = new Fixture(true);
+                 Fixture combined = new Fixture(true, true);
+                 Fixture legacy = new Fixture(false)) {
+                for (String language : new String[]{"en", "sw", "en"}) {
+                    selectLanguage(language);
+                    String unverified = "sw".equals(language)
+                            ? "Tarehe ya ukusanyaji wa sampuli haijathibitishwa" : "Collection date unverified";
+                    for (Fixture route : new Fixture[]{prep, combined, legacy}) {
+                        for (String virus : new String[]{PrepTestResults.HBV, PrepTestResults.HCV}) {
+                            Map<String, String> selected = route.bind("historical-" + virus, virus, "positive",
+                                    LATE_EAT_WALL_TIME, "0", "imported-revision");
+                            assertEquals(unverified, route.row.testDate.getText().toString());
+                            assertEquals(View.VISIBLE, route.row.testResultsWrapper.getVisibility());
+                            assertSame(selected, ((CommonPersonObjectClient) route.row.recordTestResults.getTag())
+                                    .getColumnmaps());
+
+                            route.bind("missing-" + virus, virus, null, null, "0", "undated-revision");
+                            assertEquals(unverified, route.row.testDate.getText().toString());
+                            assertEquals(View.GONE, route.row.testResultsWrapper.getVisibility());
+                            assertEquals(route == legacy ? View.GONE : View.VISIBLE, route.row.dueWrapper.getVisibility());
+                            if (route == legacy) {
+                                assertNull(route.row.recordTestResults.getTag());
+                            } else {
+                                assertEquals("missing-" + virus,
+                                        route.clickPrepRow().getColumnmaps().get(DBConstants.KEY.ENTITY_ID));
+                            }
+
+                            route.bind("documented-" + virus, virus, null, "2026-12-01", "0", "dated-revision");
+                            assertEquals("01-12-2026", route.row.testDate.getText().toString());
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    public void unverifiedLabelKeepsTheOriginalEditBoundaryAndTarget() throws JSONException {
+        selectLanguage("en");
+        try (Fixture legacy = new Fixture(false)) {
+            LocalDate today = new DateTime(Calendar.getInstance().getTimeInMillis()).toLocalDate();
+            String editableDate = today.minusDays(29) + "T12:00:00.000Z";
+            Map<String, String> edited = legacy.bind("earlier-hbv", PrepTestResults.HBV, "negative", editableDate);
+            assertEquals("Collection date unverified", legacy.row.testDate.getText().toString());
+            assertEquals("Negative", legacy.row.testResult.getText().toString());
+            assertEquals(View.VISIBLE, legacy.row.dueWrapper.getVisibility());
+            assertSame(edited, legacy.click(true, "Hepatitis B").getColumnmaps());
+
+            legacy.bind("cutoff-hcv", PrepTestResults.HCV, "positive", today.minusDays(30) + "T12:00:00.000Z");
+            assertEquals("Collection date unverified", legacy.row.testDate.getText().toString());
+            assertEquals("Positive", legacy.row.testResult.getText().toString());
+            assertEquals(View.GONE, legacy.row.dueWrapper.getVisibility());
+        }
+    }
+
+    @Test
     @Config(shadows = AllClientsMarpRegisterRouteTest.CipherDatabase.class)
     public void processedHepatitisLabelRequiresTheExactSourceAndProjection() {
+        selectLanguage("en");
         inEastAfricaTime(() -> {
             KvpLibrary original = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
             try (SQLiteDatabase sqlite = SQLiteDatabase.create(null);
@@ -302,13 +364,27 @@ public class KvpHepatitisTestResultsFragmentTest {
                                 .getColumnmaps());
 
                         route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", "foreign-revision");
-                        assertEquals("02-12-2026", route.row.testDate.getText().toString());
+                        assertEquals("Collection date unverified", route.row.testDate.getText().toString());
                     }
 
                     sqlite.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?",
                             new Object[]{parentEvent.replace("21:21:", "20:21:"), parent});
-                    prep.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
-                    assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                    for (Fixture route : new Fixture[]{prep, combined, legacy}) {
+                        route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
+                        assertEquals("Collection date unverified", route.row.testDate.getText().toString());
+                    }
+
+                    // Same specimen and date bytes, but the retained visit and queued primary
+                    // now corroborate the UTC interpretation using the MARP serialization contract.
+                    String utcParent = parentEvent.replace(LATE_EAT_WALL_TIME, "2026-12-02T00:21:29.626Z");
+                    sqlite.execSQL("UPDATE visits SET visit_date = ?, visit_json = ? WHERE visit_id = ?",
+                            new Object[]{1796160089626L, utcParent, visit});
+                    sqlite.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?",
+                            new Object[]{utcParent.replace(".626Z", ".000Z"), parent});
+                    for (Fixture route : new Fixture[]{prep, combined, legacy}) {
+                        route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
+                        assertEquals("02-12-2026", route.row.testDate.getText().toString());
+                    }
                 }
             } finally {
                 ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", original);
@@ -323,6 +399,7 @@ public class KvpHepatitisTestResultsFragmentTest {
     @Test
     @Config(application = SpecimenApplication.class)
     public void prepCreatinineRecycledRowUsesTheExactSpecimenCollectionDayAndTag() {
+        selectLanguage("en");
         inEastAfricaTime(() -> {
             SpecimenApplication application = ApplicationProvider.getApplicationContext();
             PrepCreatinineResults.Selection first = creatinineSelection(
@@ -338,7 +415,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                 fixture.bind(second.row, PrepTestResults.CRCL, null, second.projectedDate, "1", second.projectionSubmission);
                 assertCreatinineRow(fixture, second, "01-12-2026");
                 fixture.bind("screening-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
-                assertEquals("02-12-2026", fixture.row.testDate.getText().toString());
+                assertEquals("Collection date unverified", fixture.row.testDate.getText().toString());
                 assertEquals(View.VISIBLE, fixture.row.itemView.findViewById(R.id.test_date_title).getVisibility());
                 assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
             }

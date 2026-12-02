@@ -31,7 +31,6 @@ import org.smartregister.chw.hf.sync.HepatitisCollectionDate;
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
-import org.smartregister.chw.kvp.util.PrEPHepatitisSpecimens;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
 import org.smartregister.cursoradapter.RecyclerViewPaginatedAdapter;
 import org.smartregister.util.JsonFormUtils;
@@ -125,22 +124,16 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } else {
             holder.testType.setText(type);
         }
-        LocalDate collectionDay;
+        boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
         boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
-        if (testDate != null && date.endsWith("Z")
-                && (PrepTestResults.HBV.equals(type) || PrepTestResults.HCV.equals(type))
-                && prepResult
-                && PrEPHepatitisSpecimens.isLocalSubmission(row.get(FORM_SUBMISSION_ID))) {
-            // Screening Card Save writes local clock fields with a literal Z. Keep those fields
-            // for the label and continue using testDate for the existing edit window.
-            collectionDay = testDate.withZone(DateTimeZone.UTC).toLocalDate();
+        LocalDate collectionDay = hepatitis ? HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult)
+                : testDate == null ? null : testDate.toLocalDate();
+        boolean unverifiedHepatitis = hepatitis && collectionDay == null;
+        if (unverifiedHepatitis) {
+            holder.testDate.setText(resultLabelContext(holder).getString(R.string.hepatitis_collection_date_unverified));
         } else {
-            collectionDay = HepatitisCollectionDate.correctedDay(baseEntityId, row, prepResult);
+            holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
         }
-        if (collectionDay == null && testDate != null) {
-            collectionDay = testDate.toLocalDate();
-        }
-        holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
         if ("negative".equalsIgnoreCase(result)) {
             holder.testResult.setText(R.string.prep_hepatitis_negative);
         } else if ("positive".equalsIgnoreCase(result)) {
@@ -183,8 +176,9 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         }
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title)
                 .setVisibility(showSpecimen ? View.GONE : View.VISIBLE);
-        holder.testDate.setSingleLine(!showSpecimen);
-        holder.testDate.setMaxLines(showSpecimen ? Integer.MAX_VALUE : 1);
+        boolean wrapDate = showSpecimen || unverifiedHepatitis;
+        holder.testDate.setSingleLine(!wrapDate);
+        holder.testDate.setMaxLines(wrapDate ? Integer.MAX_VALUE : 1);
         holder.testResult.setSingleLine(!showSpecimen);
         holder.testResult.setMaxLines(showSpecimen ? Integer.MAX_VALUE : 1);
         holder.testResultsWrapper.setVisibility(waiting ? View.GONE : View.VISIBLE);

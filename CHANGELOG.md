@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Label unverified HBV and HCV collection dates in the Kituoni PrEP and MARP Test Results lists (UCSW-79).
+
 - Persist the actual Tanzania clinic day for new ordinary Kituoni MARP enrollments (UCSW-44).
 
 - Show the corroborated collection day for processed HBV and HCV specimens in Kituoni PrEP and MARP Profiles (UCSW-79).

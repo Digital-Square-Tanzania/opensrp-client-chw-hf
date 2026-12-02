@@ -80,9 +80,13 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
                 }
                 // KVP sets the current client tag only after binding the date and row actions.
                 holder.recordTestResults.setTag(null);
+                holder.testDate.setSingleLine(true);
+                holder.testDate.setMaxLines(1);
                 super.getView(cursor, client, holder);
+                CommonPersonObjectClient result = (CommonPersonObjectClient) client;
+                Context localized = resultLabelContext(holder);
                 if (holder.recordTestResults.getTag() == client) {
-                    bindLocalizedLabels((CommonPersonObjectClient) client, holder);
+                    bindLocalizedLabels(result, holder, localized);
                 } else {
                     holder.testType.setText(null);
                     holder.testDate.setText(null);
@@ -90,6 +94,7 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
                     holder.testResultsWrapper.setVisibility(View.GONE);
                     holder.dueWrapper.setVisibility(View.GONE);
                 }
+                bindCollectionDay(result, holder, localized);
             }
         };
         clientAdapter = new RecyclerViewPaginatedAdapter(null, provider, context().commonrepository(tablename));
@@ -97,23 +102,36 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
         clientsView.setAdapter(clientAdapter);
     }
 
-    private void bindLocalizedLabels(CommonPersonObjectClient client, TestResultsViewProvider.RegisterViewHolder holder) {
+    protected static Context resultLabelContext(TestResultsViewProvider.RegisterViewHolder holder) {
         Context context = holder.itemView.getContext();
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ENGLISH;
         configuration.setLocale(locale);
-        Context localized = context.createConfigurationContext(configuration);
+        return context.createConfigurationContext(configuration);
+    }
 
+    private void bindCollectionDay(CommonPersonObjectClient client, TestResultsViewProvider.RegisterViewHolder holder,
+                                   Context localized) {
+        if (!HepatitisCollectionDate.isHepatitis(client.getColumnmaps().get(DBConstants.KEY.HEPATITIS_TEST_TYPE))) {
+            return;
+        }
+        LocalDate collectionDay = HepatitisCollectionDate.verifiedDay(baseEntityId, client.getColumnmaps(), false);
+        if (collectionDay == null) {
+            holder.testDate.setSingleLine(false);
+            holder.testDate.setMaxLines(Integer.MAX_VALUE);
+            holder.testDate.setText(localized.getString(R.string.hepatitis_collection_date_unverified));
+        } else {
+            holder.testDate.setText(collectionDay.toString("dd-MM-yyyy"));
+        }
+    }
+
+    private void bindLocalizedLabels(CommonPersonObjectClient client, TestResultsViewProvider.RegisterViewHolder holder,
+                                     Context localized) {
         String type = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEPATITIS_TEST_TYPE, false);
         if (type.contains("hep_b")) {
             holder.testType.setText(localized.getString(R.string.marp_hepatitis_result_type_b));
         } else if (type.contains("hep_c")) {
             holder.testType.setText(localized.getString(R.string.marp_hepatitis_result_type_c));
-        }
-
-        LocalDate collectionDay = HepatitisCollectionDate.correctedDay(baseEntityId, client.getColumnmaps(), false);
-        if (collectionDay != null) {
-            holder.testDate.setText(collectionDay.toString("dd-MM-yyyy"));
         }
 
         String result = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEP_TEST_RESULTS, false);

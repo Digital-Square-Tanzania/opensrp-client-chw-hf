@@ -30,9 +30,13 @@ import java.util.regex.Pattern;
 
 import timber.log.Timber;
 
-/** Read-only corroboration for the Profile collection-day label. */
+/** Read-only evidence for the hepatitis collection-day label. */
 public final class HepatitisCollectionDate {
     private static final DateTimeZone CLINIC_ZONE = DateTimeZone.forID("Africa/Dar_es_Salaam");
+    private static final String ISO_DAY = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+    private static final Pattern DATE_ONLY = Pattern.compile(ISO_DAY);
+    private static final Pattern EXPLICIT_OFFSET = Pattern.compile(
+            ISO_DAY + "T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,3})?[+-][0-9]{2}:?[0-9]{2}");
     private static final Pattern MILLIS_Z = Pattern.compile(
             "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z");
     private static final String RECEIPT = "prep_processing_receipt";
@@ -41,21 +45,38 @@ public final class HepatitisCollectionDate {
     private HepatitisCollectionDate() {
     }
 
-    public static LocalDate correctedDay(String profileClient, Map<String, String> row, boolean prep) {
+    public static boolean isHepatitis(String type) {
+        return PrepTestResults.HBV.equals(type) || PrepTestResults.HCV.equals(type);
+    }
+
+    /** Returns the proven day for a hepatitis row, or null when the evidence is insufficient. */
+    public static LocalDate verifiedDay(String profileClient, Map<String, String> row, boolean prep) {
         // The register query aliases the client and specimen columns in this order.
         String specimen = row.get(DBConstants.KEY.ENTITY_ID);
         String type = row.get(DBConstants.KEY.HEPATITIS_TEST_TYPE);
         String revision = row.get("form_submission_id");
         String raw = row.get(DBConstants.KEY.TEST_DATE);
-        if (StringUtils.isAnyBlank(profileClient, specimen, revision, raw)
-                || !profileClient.equals(row.get(DBConstants.KEY.BASE_ENTITY_ID))
-                || !(PrepTestResults.HBV.equals(type) || PrepTestResults.HCV.equals(type))
-                || !specimen.endsWith("-" + type) || specimen.length() <= type.length() + 1
-                || !MILLIS_Z.matcher(raw).matches() || PrEPHepatitisSpecimens.isLocalSubmission(revision)) {
+        if (StringUtils.isAnyBlank(profileClient, raw)
+                || !profileClient.equals(row.get(DBConstants.KEY.BASE_ENTITY_ID)) || !isHepatitis(type)) {
             return null;
         }
 
         try {
+            if (DATE_ONLY.matcher(raw).matches()) {
+                return LocalDate.parse(raw);
+            }
+            if (EXPLICIT_OFFSET.matcher(raw).matches()) {
+                return DateTime.parse(raw).withZone(DateTimeZone.getDefault()).toLocalDate();
+            }
+            if (prep && PrEPHepatitisSpecimens.isLocalSubmission(revision) && raw.endsWith("Z")) {
+                // Screening Card Save serializes the local clock fields with a literal Z.
+                return DateTime.parse(raw).withZone(DateTimeZone.UTC).toLocalDate();
+            }
+            if (StringUtils.isAnyBlank(specimen, revision) || !specimen.endsWith("-" + type)
+                    || specimen.length() <= type.length() + 1 || !MILLIS_Z.matcher(raw).matches()
+                    || PrEPHepatitisSpecimens.isLocalSubmission(revision)) {
+                return null;
+            }
             SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getReadableDatabase();
             String visit = specimen.substring(0, specimen.length() - type.length() - 1);
             String encounter = prep ? PrEP_FOLLOWUP_VISIT : KVP_BIO_MEDICAL_SERVICE_VISIT;
@@ -83,7 +104,9 @@ public final class HepatitisCollectionDate {
             }
             DateTime utc = DateTime.parse(raw).withZone(DateTimeZone.UTC);
             DateTime wall = utc.withZoneRetainFields(CLINIC_ZONE);
-            if (wall.getMillis() != epoch || utc.getMillis() == epoch) {
+            boolean clinicWallTime = wall.getMillis() == epoch;
+            boolean utcInstant = utc.getMillis() == epoch;
+            if (clinicWallTime == utcInstant) {
                 return null;
             }
 
@@ -110,8 +133,7 @@ public final class HepatitisCollectionDate {
                     return null;
                 }
             } else {
-                // The one verified editor edge preserves the original date. Older/random revisions
-                // and further edits without a verified chain retain their current label.
+                // Only the verified editor edge attests to the original date for a result revision.
                 String key = (prep ? "prep-test-result:" : "prep-marp-test-result:")
                         + profileClient + ":" + specimen + ":" + type + ":" + registrationId;
                 if (!derivedId(key).equals(revision) || !("negative".equals(result) || "positive".equals(result))) {
@@ -125,8 +147,10 @@ public final class HepatitisCollectionDate {
                     return null;
                 }
             }
-            return matchesProjection(db, table, profileClient, specimen, type, revision, raw, result)
-                    ? wall.toLocalDate() : null;
+            if (!matchesProjection(db, table, profileClient, specimen, type, revision, raw, result)) {
+                return null;
+            }
+            return clinicWallTime ? wall.toLocalDate() : utc.withZone(CLINIC_ZONE).toLocalDate();
         } catch (JSONException | IllegalArgumentException | IllegalStateException
                  | android.database.SQLException e) {
             Timber.d("No corroborated hepatitis collection date for the displayed row");
