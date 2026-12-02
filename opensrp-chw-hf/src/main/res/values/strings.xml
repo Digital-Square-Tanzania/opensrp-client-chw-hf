@@ -841,8 +841,8 @@
     <string name="cdp_issuing_at_the_facility_report">CDP Issuing at the facility Report</string>
     <string name="cdp_issuing_from_the_facility_report">CDP Issuing from the facility Report</string>
     <string name="cdp_receiving_report">CDP Receiving Report</string>
-    <string name="kvp_reports">KVP REPORTS</string>
-    <string name="kvp_reports_subtitle">View Reports For KVP</string>
+    <string name="kvp_reports">MARP REPORTS</string>
+    <string name="kvp_reports_subtitle">View Reports For MARP</string>
     <string name="kvp_prep_missap_reports_subtitle">View Missed Appointments Clients List</string>
     <string name="vmmc_reports">VMMC REPORTS</string>
     <string name="vmmc_service_register">VMMC Monthly Service Register</string>

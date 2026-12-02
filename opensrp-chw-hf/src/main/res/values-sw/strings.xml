@@ -488,8 +488,8 @@
     <string name="cdp_issuing_at_the_facility_report">Kondomu kwenda kwanye kituo</string>
     <string name="cdp_issuing_from_the_facility_report">Kondomu kutoka ndani ya kituo</string>
     <string name="cdp_receiving_report">Taarifa ya kondomu zilizopokelewa</string>
-    <string name="kvp_reports">Ripoti za KVP</string>
-    <string name="kvp_reports_subtitle">Tazama Ripoti za KVP</string>
+    <string name="kvp_reports">Ripoti za MARP</string>
+    <string name="kvp_reports_subtitle">Tazama Ripoti za MARP</string>
     <string name="kvp_prep_missap_reports_subtitle">View Missed Appointments Clients List</string>
     <string name="global_search_description"><![CDATA[Jaza jina la mteja kisha Tafuta kwenye kanzi data ya kitaifa ya UCS]]></string>
     <string name="select_issued_condoms">Chagua taarifa ya kondomu zilizotolewa</string>
