@@ -8,6 +8,7 @@ import org.joda.time.LocalDate;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPLenStockOut;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPMedicineAdmission;
@@ -18,14 +19,26 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
+import org.smartregister.chw.kvp.util.NCUtil;
+import org.smartregister.chw.kvp.util.TimeUtils;
+import org.smartregister.domain.db.EventClient;
+import org.smartregister.repository.BaseRepository;
+import org.smartregister.sync.ClientProcessorForJava;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 
+import timber.log.Timber;
+
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_CLIENT_NOT_ELIGIBLE;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
 public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingReceipt {
@@ -35,6 +48,82 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     private static final String CURRENT = "EXISTS (SELECT 1 FROM " + VisitRepository.VISIT_TABLE
             + " v WHERE " + EXACT_VISIT + ")";
     private static final String SCOPE = "r.client_id = ? AND r.encounter = ? AND r.visit_id = ? AND r.primary_id = ?";
+
+    private static final ThreadLocal<String> EXPLICIT_PROCESS = new ThreadLocal<>();
+
+    public static void processSelectedVisit(Visit selected) throws Exception {
+        EXPLICIT_PROCESS.set(selected.getFormSubmissionId());
+        try {
+            PrEPVisitsUtil.manualProcessVisit(selected);
+        } finally {
+            EXPLICIT_PROCESS.remove();
+        }
+    }
+
+    public static void processScheduledVisits() throws Exception {
+        VisitRepository repository = KvpLibrary.getInstance().visitRepository();
+        List<Visit> overdue = new ArrayList<>();
+        boolean explicitStopWaiting = false;
+        for (Visit visit : repository.getAllUnSynced()) {
+            if (PrEP_FOLLOWUP_VISIT.equalsIgnoreCase(visit.getVisitType()) && TimeUtils.getElapsedDays(visit.getUpdatedAt()) > 1
+                    && repository.canProcessPrEPVisit(visit)) {
+                if (PrEPDirectHivStop.isRecorded(visit)) {
+                    explicitStopWaiting = true;
+                } else {
+                    overdue.add(visit);
+                }
+            }
+        }
+        if (!explicitStopWaiting) {
+            PrEPVisitsUtil.processVisits();
+            return;
+        }
+        // Keep scheduled processing and recovery available to ordinary visits while an
+        // overdue direct stop waits for the provider to press Process.
+        for (Visit visit : overdue) {
+            if (PrEPVisitsUtil.Complete.equals(PrEPVisitsUtil.getPrEPVisitStatus(visit, repository))) {
+                try {
+                    PrEPVisitsUtil.manualProcessVisit(visit);
+                } catch (Exception retryLater) {
+                    Timber.w(retryLater);
+                }
+            }
+        }
+        recoverQueuedVisits(repository.getReadableDatabase());
+    }
+
+    private static void recoverQueuedVisits(SQLiteDatabase db) throws Exception {
+        ClientProcessorForJava processor = NCUtil.getClientProcessorForJava();
+        synchronized (processor) {
+            Set<String> pending = new LinkedHashSet<>(unfinishedItems(db));
+            try (Cursor rows = db.rawQuery("SELECT formSubmissionId FROM event WHERE syncStatus = ?"
+                    + " AND eventType IN (?, ?, ?) AND formSubmissionId <> '' ORDER BY rowid",
+                    new String[]{BaseRepository.TYPE_Unprocessed, PrEP_FOLLOWUP_VISIT,
+                            PrEPVisitsUtil.TEST_RESULTS_EVENT, PrEP_CLIENT_NOT_ELIGIBLE})) {
+                while (rows.moveToNext()) {
+                    pending.add(rows.getString(0));
+                }
+            }
+            List<String> submissions = new ArrayList<>(pending);
+            for (int offset = 0; offset < submissions.size(); offset += 100) {
+                List<String> batch = submissions.subList(offset, Math.min(offset + 100, submissions.size()));
+                Map<String, EventClient> events = new HashMap<>();
+                for (EventClient event : NCUtil.getSyncHelper().getEvents(batch)) {
+                    if (event.getEvent() != null) {
+                        events.put(event.getEvent().getFormSubmissionId(), event);
+                    }
+                }
+                List<EventClient> ordered = new ArrayList<>();
+                for (String id : batch) {
+                    if (!events.containsKey(id)) {
+                        throw new IllegalStateException("Could not load the queued PrEP event");
+                    }
+                    ordered.add(events.get(id));
+                }
+                processor.processClient(ordered);
+            }
+        }
+    }
 
     @Override
     public void record(SQLiteDatabase db, Visit visit, List<org.smartregister.clientandeventmodel.Event> events) {
@@ -47,6 +136,9 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         Map<String, List<VisitDetail>> details = KvpLibrary.getInstance().visitDetailsRepository()
                 .getPrEPVisitDetails(visit.getVisitId()).stream().collect(java.util.stream.Collectors.groupingBy(
                         VisitDetail::getVisitKey));
+        if (PrEPDirectHivStop.isRecorded(visit) || PrEPDirectHivStop.isRecorded(primary)) {
+            verifyDirectStop(visit, events, details, EXPLICIT_PROCESS.get());
+        }
         PrEPMedicineAdmission admission = PrEPMedicineAdmission.read(visit, primary, details);
         if (elapsed) {
             PrEPSuppliedAppointment.verifyElapsedProcessing(visit, details, primary);
@@ -85,6 +177,24 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         }
     }
 
+    static void verifyDirectStop(Visit visit, List<org.smartregister.clientandeventmodel.Event> events,
+                                 Map<String, List<VisitDetail>> details, String explicitSubmission) {
+        String submission = visit.getFormSubmissionId();
+        if (!submission.equals(explicitSubmission)
+                || !PrEPDirectHivStop.matchesSaved(visit, details, PrEPScreeningHivHistory.clinicDay())) {
+            throw new IllegalStateException("Process requires the exact submitted PrEP stop");
+        }
+        String closureId = UUID.nameUUIDFromBytes(("prep:" + PrEPVisitsUtil.CLOSURE + ":" + submission)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        long closures = events.stream().filter(event -> PrEP_CLIENT_NOT_ELIGIBLE.equals(event.getEventType())).count();
+        org.smartregister.clientandeventmodel.Event closure = events.get(events.size() - 1);
+        if (closures != 1 || !PrEP_CLIENT_NOT_ELIGIBLE.equals(closure.getEventType())
+                || !closureId.equals(closure.getFormSubmissionId())
+                || !visit.getBaseEntityId().equals(closure.getBaseEntityId())) {
+            throw new IllegalStateException("The PrEP stop closure does not match its primary submission");
+        }
+    }
+
     @Override
     public boolean hasCreatinineTransition(Visit visit) {
         try {
@@ -102,6 +212,10 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
 
     @Override
     public List<String> unfinished(SQLiteDatabase db) {
+        return unfinishedItems(db);
+    }
+
+    private static List<String> unfinishedItems(SQLiteDatabase db) {
         List<String> ids = new ArrayList<>();
         if (hasTable(db)) {
             try (Cursor rows = db.rawQuery("SELECT item_id FROM " + TABLE

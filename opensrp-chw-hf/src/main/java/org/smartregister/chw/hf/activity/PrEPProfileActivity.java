@@ -22,6 +22,7 @@ import org.smartregister.chw.core.utils.UpdateDetailsUtil;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.dao.PrepTestResults;
+import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
 import org.smartregister.chw.hf.utils.LFTUFormUtils;
 import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
 import org.smartregister.chw.hf.utils.PrEPProfileVisitState.Action;
@@ -32,7 +33,6 @@ import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.listener.OnClickFloatingMenu;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
-import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.commonregistry.CommonPersonObject;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
 import org.smartregister.commonregistry.CommonRepository;
@@ -83,7 +83,7 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
     protected void setupPrEPProfile() {
         // Keep scheduled processing on entry and resume. Facility owns all three action views.
         try {
-            PrEPVisitsUtil.processVisits();
+            PrEPProcessingReceipt.processScheduledVisits();
         } catch (Exception e) {
             Timber.e(e);
         }
@@ -144,7 +144,7 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
                     current.visit.getFormSubmissionId());
         } else if (requested == Action.PROCESS) {
             try {
-                PrEPVisitsUtil.manualProcessVisit(current.visit);
+                PrEPProcessingReceipt.processSelectedVisit(current.visit);
                 displayToast(org.smartregister.chw.kvp.R.string.prep_visit_conducted);
             } catch (Exception e) {
                 Timber.e(e);

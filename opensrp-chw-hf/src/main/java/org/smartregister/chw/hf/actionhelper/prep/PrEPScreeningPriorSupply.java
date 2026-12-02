@@ -122,6 +122,40 @@ final class PrEPScreeningPriorSupply {
         return unknownOrder ? Result.UNRESOLVED : latest;
     }
 
+    /** The last completed PrEP decision before this visit must establish actual dispensing. */
+    static boolean hasPriorUse(SQLiteDatabase database, String clientId, String visitId, long visitStart) {
+        if (!hasLocalState(database)) {
+            return false;
+        }
+        long latest = Long.MIN_VALUE;
+        boolean supplied = false;
+        try (Cursor cursor = readEvidence(database, clientId)) {
+            boolean hasRow = cursor.moveToFirst();
+            while (hasRow) {
+                long rowId = cursor.getLong(0);
+                VisitEvidence visit = new VisitEvidence(cursor, visitId);
+                do {
+                    visit.addDetail(cursor);
+                    hasRow = cursor.moveToNext();
+                } while (hasRow && rowId == cursor.getLong(0));
+
+                long submitted = visit.state == null ? visit.visitDate : visit.savedAt;
+                if (visit.selection || "0".equals(visit.state) || submitted >= visitStart || submitted < latest) {
+                    continue;
+                }
+                Result result = visit.supplyResult(clientId, submitted <= 0 ? null
+                        : PrEPScreeningHivHistory.clinicDay(submitted));
+                if (result == Result.NO_VERIFIED_SUPPLY) {
+                    continue;
+                }
+                supplied = submitted > latest && submitted > 0 && visit.processed
+                        && (result.dueDate != null || result == Result.MISSING_DURATION) && visit.hasCodedSupply();
+                latest = submitted;
+            }
+        }
+        return supplied;
+    }
+
     private static boolean hasLocalState(SQLiteDatabase database) {
         try (Cursor cursor = database.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
                 new String[]{"prep_visit_state"})) {

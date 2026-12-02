@@ -212,6 +212,48 @@ public final class PrEPScreeningInjectableRestriction {
         }
     }
 
+    /** Binds an explicit stop to the saved Returning type and the actual Positive Screening. */
+    static String positiveReturningScreening(Visit visit, Map<String, List<VisitDetail>> details,
+                                             LocalDate latestDay, boolean staged) {
+        if (visit == null || visit.getDate() == null || StringUtils.isNotBlank(visit.getParentVisitID())) {
+            return null;
+        }
+        try {
+            Event event = PrEPInitialScreeningReasons.selectedEvent(visit);
+            if (event == null || staged && !PrEPInitialScreeningReasons.matchesStagedEvent(visit)) {
+                return null;
+            }
+            LocalDate serviceDay = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime());
+            LocalDate screeningDay = detailDay(details, ELIGIBILITY);
+            if (screeningDay == null || screeningDay.isBefore(serviceDay) || screeningDay.isAfter(latestDay)) {
+                return null;
+            }
+            VisitDetail type = linkedVisitType(visit, details, event, RETURN, serviceDay, screeningDay);
+            VisitDetail eligibility = linkedDetail(visit, details, event, ELIGIBILITY, "no", screeningDay);
+            VisitDetail testing = linkedDetail(visit, details, event, TESTING, "tested_received_results", screeningDay);
+            VisitDetail result = linkedDetail(visit, details, event, RESULT, "positive", screeningDay);
+            String dateField = PrEPScreeningHivHistory.TEST_DATE;
+            String answer = singleCodedAnswer(event, dateField);
+            LocalDate testDay = PrEPScreeningHivHistory.parseFormDate(answer);
+            List<VisitDetail> dates = details.getOrDefault(dateField, Collections.emptyList());
+            if (type == null || eligibility == null || testing == null || result == null
+                    || testDay == null || testDay.isAfter(screeningDay) || dates.size() != 1
+                    || !sameDayDetail(details, dateField, visit, screeningDay)
+                    || !testDay.toString().equals(dates.get(0).getDetails())
+                    || !answer.equals(codedAnswer(GSON.fromJson(dates.get(0).getJsonDetails(), Obs.class), dateField))
+                    || eligibility.getCreatedAt().before(type.getUpdatedAt())
+                    || testing.getCreatedAt().before(type.getUpdatedAt())
+                    || result.getCreatedAt().before(type.getUpdatedAt())
+                    || dates.get(0).getCreatedAt().before(type.getUpdatedAt())) {
+                return null;
+            }
+            return GSON.toJson(Arrays.asList(type.getVisitDetailsId(), eligibility.getVisitDetailsId(),
+                    testing.getVisitDetailsId(), result.getVisitDetailsId(), dates.get(0).getVisitDetailsId(), answer));
+        } catch (RuntimeException invalidSnapshot) {
+            return null;
+        }
+    }
+
     private static LocalDate acceptedFollowUpDay(Visit draft, Map<String, List<VisitDetail>> details, Event event,
                                                   LocalDate serviceDay, LocalDate latestDay) {
         LocalDate screeningDay = detailDay(details, ELIGIBILITY);

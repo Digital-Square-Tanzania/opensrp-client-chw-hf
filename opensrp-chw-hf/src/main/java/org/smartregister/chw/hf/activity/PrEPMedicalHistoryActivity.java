@@ -25,6 +25,8 @@ import org.smartregister.chw.anc.presenter.BaseAncMedicalHistoryPresenter;
 import org.smartregister.chw.core.activity.CoreAncMedicalHistoryActivity;
 import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
@@ -420,7 +422,8 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     tvTitle.setText(visits.get(x).getVisitType() + " " + visits.get(x).getDate());
 
-                    if (x == latestPrEP) {
+                    org.smartregister.chw.kvp.domain.Visit directStop = selectedDirectStop(visits.get(x));
+                    if (x == latestPrEP && directStop == null) {
                         edit.setVisibility(View.VISIBLE);
                         Visit selected = visits.get(x);
                         edit.setOnClickListener(view1 -> PrEPVisitActivity.editHistoryVisit((Activity) context,
@@ -431,6 +434,13 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
                     renderExactPrEPDetails(visits.get(x), context, visitDetailsLayout);
                     renderRecordedCreatinine(visits.get(x), context, visitDetailsLayout);
+                    if (directStop != null && PrEPDirectHivStop.matchesSaved(directStop, directStop.getVisitDetails(),
+                            PrEPScreeningHivHistory.clinicDay())) {
+                        addLiteralRow(context, visitDetailsLayout, R.string.prep_prep_status,
+                                context.getString(R.string.prep_direct_hiv_stop));
+                        vals.remove(PrEPDirectHivStop.STATUS);
+                        vals.remove(PrEPDirectHivStop.REASON);
+                    }
 
                     for (LinkedHashMap.Entry<String, String> entry : vals.entrySet()) {
                         TextView visitDetailTv = new TextView(context);
@@ -461,6 +471,21 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     x++;
                 }
             }
+        }
+
+        private org.smartregister.chw.kvp.domain.Visit selectedDirectStop(Visit displayed) {
+            if (!isClientPrEPVisit(displayed) || !PrEPDirectHivStop.hasMarker(displayed.getJson())) {
+                return null;
+            }
+            org.smartregister.chw.kvp.KvpLibrary library = org.smartregister.chw.kvp.KvpLibrary.getInstance();
+            org.smartregister.chw.kvp.domain.Visit exact = library.visitRepository().getPrEPVisit(
+                    memberId, displayed.getVisitId(), displayed.getFormSubmissionId());
+            if (!PrEPDirectHivStop.isRecorded(exact)) {
+                return null;
+            }
+            exact.setVisitDetails(org.smartregister.chw.kvp.util.VisitUtils.getVisitGroups(
+                    library.visitDetailsRepository().getPrEPVisitDetails(exact.getVisitId())));
+            return exact;
         }
 
         private void renderRecordedCreatinine(Visit selected, Context context, LinearLayout layout) {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Let providers record a sole HIV-positive PrEP stop from a Returning visit after verified Positive Screening, with closure through Process (UCSW-80).
+
 - Localize the no-specimen-action choice in both PrEP Screening creatinine selectors (UCSW-77).
 
 - Label unverified HBV and HCV collection dates in the Kituoni PrEP and MARP Test Results lists (UCSW-79).

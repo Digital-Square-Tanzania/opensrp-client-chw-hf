@@ -452,6 +452,9 @@
     <string name="kvp_other_services_referrals">Huduma nyingine na Rufaa</string>
     <string name="covid_vaccination">Chanjo ya UVIKO</string>
     <string name="vaccine_type">Chanjo ya awali</string>
+    <string name="prep_direct_hiv_stop">Ameacha PrEP — Ameambukizwa VVU</string>
+    <string name="prep_direct_hiv_stop_confirmation">Uhifadhi VVU kama sababu pekee ya kuacha PrEP? Rejesta ya PrEP itafungwa baada ya kuchakata hudhurio hili.</string>
+    <string name="prep_direct_hiv_stop_save">Hifadhi</string>
     <string name="prep_visit_type">Aina ya Hudhurio</string>
     <string name="prep_initiation">Kuanzisha dawa kinga (PrEP)</string>
     <string name="prep_save_initiation_before_submit">Hifadhi taarifa za kuanzisha dawa kinga (PrEP) kabla ya kuwasilisha ziara hii.</string>

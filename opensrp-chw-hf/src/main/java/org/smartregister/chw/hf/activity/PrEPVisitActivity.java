@@ -19,6 +19,7 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 import org.smartregister.chw.core.task.RunnableTask;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
 import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
@@ -144,6 +145,10 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         pendingPreparedForm = null;
         stoppingReasonLaunch = null;
         String formName = action.getFormName();
+        if (PrEPDirectHivStop.CARD.equals(formName)) {
+            confirmDirectHivStop(action);
+            return;
+        }
         boolean screening = Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName);
         boolean otherServices = Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName);
         boolean requiresStiPreparation = screening || otherServices;
@@ -226,6 +231,35 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         } catch (JSONException | RuntimeException e) {
             reportPreparedFormError(formName, e);
         }
+    }
+
+    private void confirmDirectHivStop(BaseKvpVisitAction action) {
+        String visitId = getIntent().getStringExtra(VISIT_ID);
+        String submissionId = getIntent().getStringExtra(SUBMISSION_ID);
+        if (actionList.get(action.getTitle()) != action || visitId == null || submissionId == null) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.prep_direct_hiv_stop)
+                .setMessage(R.string.prep_direct_hiv_stop_confirmation)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.prep_direct_hiv_stop_save, (dialog, which) -> {
+                    if (saving || actionList.get(action.getTitle()) != action) {
+                        return;
+                    }
+                    saving = true;
+                    redrawVisitUI();
+                    displayProgressBar(true);
+                    visitInteractor.saveDirectHivStop(action, visitId, submissionId, (outcome, savedId, savedSubmission) -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            if (outcome == SaveOutcome.SAVED) {
+                                getIntent().putExtra(VISIT_ID, savedId);
+                                getIntent().putExtra(SUBMISSION_ID, savedSubmission);
+                            }
+                            finishSave(outcome);
+                        }
+                    });
+                }).show();
     }
 
     private void startPreparedScreening(BaseKvpVisitAction action, JSONObject prepared) {
