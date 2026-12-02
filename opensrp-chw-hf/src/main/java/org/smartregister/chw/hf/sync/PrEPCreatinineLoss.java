@@ -42,14 +42,14 @@ public final class PrEPCreatinineLoss {
         JSONArray replacement = new JSONArray();
         for (PrEPCreatinineSpecimens.State state : PrEPCreatinineSpecimens.pending(db, client)) {
             if (before(db, state, today)) {
-                JSONObject option = option(state.selection.revision, caption(state));
+                JSONObject option = specimenOption(state, context);
                 lost.put(option);
                 replacement.put(option);
             }
         }
         for (PrEPCreatinineSpecimens.State state : PrEPCreatinineSpecimens.unreplacedLosses(db, client)) {
             if (before(db, state, today)) {
-                replacement.put(option(state.selection.revision, caption(state)));
+                replacement.put(specimenOption(state, context));
             }
         }
         form.getJSONObject("global").put("prep_crcl_loss_options", lost.length() > 0)
@@ -72,10 +72,22 @@ public final class PrEPCreatinineLoss {
                 .put("openmrs_entity", "concept").put("openmrs_entity_id", key);
     }
 
+    private static JSONObject specimenOption(PrEPCreatinineSpecimens.State state, Context context)
+            throws JSONException {
+        String text = state.collectionDay == null
+                ? PrEPCreatinineCapture.translated(context, "prep_crcl_collection_unknown_short")
+                : formatCollectionDay(state.collectionDay);
+        return option(state.selection.revision, text);
+    }
+
     private static String caption(PrEPCreatinineSpecimens.State state) {
         String day = state.collectionDay == null ? "{{prep_crcl_collection_unknown_short}}"
-                : DateTimeFormat.forPattern("dd-MM-yyyy").print(LocalDate.parse(state.collectionDay));
+                : formatCollectionDay(state.collectionDay);
         return day + " · " + state.selection.specimenId;
+    }
+
+    private static String formatCollectionDay(String day) {
+        return DateTimeFormat.forPattern("dd-MM-yyyy").print(LocalDate.parse(day));
     }
 
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, SQLiteDatabase db,
