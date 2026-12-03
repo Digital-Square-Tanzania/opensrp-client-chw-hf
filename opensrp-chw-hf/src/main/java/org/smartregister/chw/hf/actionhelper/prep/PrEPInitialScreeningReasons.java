@@ -63,6 +63,8 @@ public final class PrEPInitialScreeningReasons {
 
     public enum Disposition { ELIGIBLE, INELIGIBLE }
 
+    private enum Evidence { CHECKLIST, DRAFT, COMPLETED_HISTORY }
+
     private PrEPInitialScreeningReasons() {
     }
 
@@ -276,20 +278,26 @@ public final class PrEPInitialScreeningReasons {
 
     @Nullable
     public static Disposition savedDisposition(Visit visit, Map<String, List<VisitDetail>> details) {
-        return savedDisposition(visit, details, false);
+        return savedDisposition(visit, details, Evidence.CHECKLIST);
+    }
+
+    /** Checks the saved first-Screening evidence after local processing has cleared the staged event. */
+    public static boolean hasCompletedFirstScreening(Visit visit, Map<String, List<VisitDetail>> details) {
+        return Boolean.TRUE.equals(visit.getProcessed()) && "".equals(visit.getPreProcessedJson())
+                && savedDisposition(visit, details, Evidence.COMPLETED_HISTORY) != null;
     }
 
     public static boolean draftHasIneligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {
-        return savedDisposition(draft, details, true) == Disposition.INELIGIBLE;
+        return savedDisposition(draft, details, Evidence.DRAFT) == Disposition.INELIGIBLE;
     }
 
     static boolean draftHasEligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {
-        return savedDisposition(draft, details, true) == Disposition.ELIGIBLE;
+        return savedDisposition(draft, details, Evidence.DRAFT) == Disposition.ELIGIBLE;
     }
 
     /** Checks saved evidence for the already selected local draft before provider Submit. */
     public static boolean draftNeedsInitiation(Visit draft, Map<String, List<VisitDetail>> details) {
-        if (savedDisposition(draft, details, true) != Disposition.ELIGIBLE) {
+        if (savedDisposition(draft, details, Evidence.DRAFT) != Disposition.ELIGIBLE) {
             return false;
         }
         Map<String, String> initiation = codedAnswers(selectedEvent(draft), true, INITIATION_STATUS);
@@ -300,7 +308,8 @@ public final class PrEPInitialScreeningReasons {
 
     @Nullable
     private static Disposition savedDisposition(Visit visit, Map<String, List<VisitDetail>> details,
-                                                boolean verifyDraft) {
+                                                Evidence evidence) {
+        boolean verifyLinks = evidence != Evidence.CHECKLIST;
         String clientId = visit.getBaseEntityId();
         String visitId = visit.getVisitId();
         VisitDetail weight = exactDetail(details, WEIGHT, clientId, visitId);
@@ -309,34 +318,34 @@ public final class PrEPInitialScreeningReasons {
         }
         try {
             VisitDetail type = exactDetail(details, VISIT_TYPE, clientId, visitId);
-            if (!hasLinkedAnswer(type, VISIT_TYPE, "new_client", verifyDraft)) {
+            if (!hasLinkedAnswer(type, VISIT_TYPE, "new_client", verifyLinks)) {
                 return null;
             }
             Event event = selectedEvent(visit);
-            Map<String, String> types = codedAnswers(event, verifyDraft, VISIT_TYPE);
-            Map<String, String> answers = codedAnswers(event, verifyDraft, SCREENING_ANSWERS);
+            Map<String, String> types = codedAnswers(event, verifyLinks, VISIT_TYPE);
+            Map<String, String> answers = codedAnswers(event, verifyLinks, SCREENING_ANSWERS);
             if (types == null || !"new_client".equals(types.get(VISIT_TYPE)) || answers == null) {
                 return null;
             }
             for (String field : SCREENING_ANSWERS) {
                 VisitDetail detail = exactDetail(details, field, clientId, visitId);
                 String answer = answers.get(field);
-                if (answer == null ? details.containsKey(field) : !hasLinkedAnswer(detail, field, answer, verifyDraft)) {
+                if (answer == null ? details.containsKey(field) : !hasLinkedAnswer(detail, field, answer, verifyLinks)) {
                     return null;
                 }
             }
             String marker = weight.getPreProcessedJson();
-            if (verifyDraft) {
+            if (verifyLinks) {
                 // Age at Screening Save is included in the stored outcome. Check that the
                 // remaining answers are complete and consistent without recalculating age.
                 if ("{\"outcome\":\"ELIGIBLE\"}".equals(marker)
                         && completedDisposition(false, answers) == Disposition.ELIGIBLE
-                        && matchesStagedEvent(visit)) {
+                        && (evidence == Evidence.COMPLETED_HISTORY || matchesStagedEvent(visit))) {
                     return Disposition.ELIGIBLE;
                 }
                 if ("{\"outcome\":\"INELIGIBLE\"}".equals(marker)
                         && completedDisposition(true, answers) == Disposition.INELIGIBLE
-                        && matchesStagedEvent(visit)) {
+                        && (evidence == Evidence.COMPLETED_HISTORY || matchesStagedEvent(visit))) {
                     return Disposition.INELIGIBLE;
                 }
                 return null;

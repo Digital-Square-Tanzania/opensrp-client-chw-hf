@@ -517,10 +517,14 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 || !Objects.equals(draft.getPreProcessedJson(), current.getPreProcessedJson())) {
             return false;
         }
+        return hasUniquePrEPSubmission(draft);
+    }
+
+    private boolean hasUniquePrEPSubmission(Visit visit) {
         // The visit lookup enforces a unique visit ID. A reused submission is also ambiguous.
         try (Cursor cursor = visitRepository().getReadableDatabase().rawQuery(
                 "SELECT 1 FROM " + VisitRepository.VISIT_TABLE + " WHERE form_submission_id = ? LIMIT 2",
-                new String[]{draft.getFormSubmissionId()})) {
+                new String[]{visit.getFormSubmissionId()})) {
             return cursor.getCount() == 1;
         }
     }
@@ -742,10 +746,16 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
         LocalDate visitDay = PrEPScreeningHivHistory.clinicDay(selected.getDate().getTime());
         JSONObject history = PrEPScreeningHivHistory.prepareHistoricalEdit(prepared, saved, visitDay, clinicDay);
+        boolean datedCorrection = history.getJSONObject("global").optBoolean("prep_hiv_historical_edit");
         String symptoms = singleAnswer(saved, "acute_hiv");
-        if (history.getJSONObject("global").optBoolean("prep_hiv_historical_edit")
-                && ("yes".equals(symptoms) || "no".equals(symptoms))
-                && PrEPInitialScreeningReasons.savedDisposition(selected, loadDetails(selected)) == Disposition.INELIGIBLE) {
+        if (("yes".equals(symptoms) || "no".equals(symptoms)) && (datedCorrection
+                ? PrEPInitialScreeningReasons.savedDisposition(selected, loadDetails(selected)) == Disposition.INELIGIBLE
+                : visitDay.equals(clinicDay) && Boolean.TRUE.equals(selected.getProcessed())
+                        && hasUniquePrEPSubmission(selected)
+                        && PrEPInitialScreeningReasons.hasCompletedFirstScreening(selected, loadDetails(selected)))) {
+            if (!datedCorrection) {
+                history = new JSONObject(history.toString());
+            }
             JSONObject field = org.smartregister.util.JsonFormUtils.getFieldJSONObject(
                     history.getJSONObject(STEP1).getJSONArray(FIELDS), "acute_hiv");
             if (field != null) {

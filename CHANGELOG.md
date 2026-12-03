@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Keep the recorded acute HIV symptom answer editable in dated corrections to a verified ineligible first PrEP Screening, so History Save preserves the provider's answer (UCSW-327).
 
+- Keep the saved acute HIV symptom answer visible and editable in same-day History for the exact completed first PrEP Screening (UCSW-262).
+
 - Guard ordinary PrEP Screening against distinct creatinine collections on an already documented clinic day and replacement dates before the original specimen (UCSW-77).
 
 - Let providers record a sole HIV-positive PrEP stop from a Returning visit after verified Positive Screening, with closure through Process (UCSW-80).
