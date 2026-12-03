@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Show the latest PrEP visit first in History across long gaps so its Edit action stays on the correct visit (UCSW-343).
+
 - Show the MARP monthly report title and Reports icon accessibility label in the selected app language (UCSW-24, #222).
 
 - Refresh MARP Monthly Question 1 from committed enrollment data when an older tally is stale (UCSW-44).

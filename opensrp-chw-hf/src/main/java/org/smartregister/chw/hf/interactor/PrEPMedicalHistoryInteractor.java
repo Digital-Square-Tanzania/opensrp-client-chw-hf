@@ -17,7 +17,7 @@ import org.smartregister.chw.hf.domain.SortableVisit;
 import org.smartregister.chw.kvp.KvpLibrary;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 
@@ -53,7 +53,7 @@ public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInter
             sortableVisits.add(sortableVisit);
         }
 
-        Collections.sort(sortableVisits);
+        sortableVisits.sort(Comparator.comparingLong(visit -> visit.getDate().getTime()));
 
         return sortableVisits;
     }
