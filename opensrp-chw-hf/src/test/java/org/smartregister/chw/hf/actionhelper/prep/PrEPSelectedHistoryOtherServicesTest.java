@@ -407,10 +407,11 @@ public class PrEPSelectedHistoryOtherServicesTest {
             return null;
         }
         var build = PrEPVisitInteractor.class.getDeclaredMethod("prepareReplacement", Visit.class,
-                Map.class, PrEPVisitWrite.class, Date.class, TimeZone.class);
+                Map.class, PrEPVisitWrite.class, Date.class, TimeZone.class, boolean.class);
         build.setAccessible(true);
+        // Ordinary History Submit has no direct HIV stop confirmation.
         return (Visit) build.invoke(interactor, selected, staged, PrEPVisitWrite.SUBMIT, new Date(),
-                TimeZone.getDefault());
+                TimeZone.getDefault(), false);
     }
 
     private static Obs answer(String key, List<String> values, List<String> captions) {
