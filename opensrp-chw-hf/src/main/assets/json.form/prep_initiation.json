@@ -769,7 +769,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select at least one"
+          "err": "{{poor_prep_adherence_reason_required}}"
         },
         "relevance": {
           "step2:prep_adherence": {
@@ -787,7 +787,7 @@
         "hint": "{{other_poor_prep_adherence_reason_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{other_poor_prep_adherence_reason_required}}"
         },
         "relevance": {
           "step2:poor_prep_adherence_reason": {
@@ -886,7 +886,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select at least one"
+          "err": "{{prep_side_effects_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -905,7 +905,7 @@
         "hint": "{{other_prep_side_effects_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{other_prep_side_effects_required}}"
         },
         "relevance": {
           "step2:prep_side_effects": {
