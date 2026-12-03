@@ -305,7 +305,10 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         preparedCard = null;
         stoppingReasonLaunch = null;
         Timber.e("Could not launch prepared PrEP form %s (%s)", formName, error.getClass().getSimpleName());
-        displayToast(getString(org.smartregister.chw.kvp.R.string.error_unable_save_visit));
+        int message = Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
+                ? R.string.prep_initiation_launch_error
+                : org.smartregister.chw.kvp.R.string.error_unable_save_visit;
+        displayToast(getString(message));
     }
 
     @Override

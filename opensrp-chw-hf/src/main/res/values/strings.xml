@@ -546,6 +546,7 @@
     <string name="kvp_other_services_referrals">Other Services and Referrals</string>
     <string name="covid_vaccination">COVID vaccination</string>
     <string name="vaccine_type">Previous vaccination</string>
+    <string name="prep_initiation_launch_error">unable to save visit</string>
     <string name="prep_direct_hiv_stop">Stopped PrEP — HIV positive</string>
     <string name="prep_direct_hiv_stop_confirmation">Save HIV positive as the sole reason for stopping PrEP? The PrEP register will close when this visit is processed.</string>
     <string name="prep_direct_hiv_stop_save">Save</string>
