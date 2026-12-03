@@ -1568,8 +1568,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (obs == null || !hasAnswer(obs.getValues())) {
                     continue;
                 }
+                // Native Form regenerates these timestamps whenever the card is saved.
+                String field = obs.getFormSubmissionField();
+                if ("start".equals(field) || "end".equals(field)) {
+                    continue;
+                }
                 JsonArray answer = new JsonArray();
-                answer.add(obs.getFormSubmissionField());
+                answer.add(field);
                 answer.add(obs.getFieldCode());
                 answer.add(obs.getParentCode());
                 answer.add(gson.toJsonTree(obs.getValues()));
