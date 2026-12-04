@@ -51,4 +51,24 @@ public class PrEPVisitRevisionsTest {
         PrEPVisitRevisions.linkReplacement(event, "original");
         PrEPVisitRevisions.ancestors(event.getDetails(), "original");
     }
+
+    @Test
+    public void ordinaryDraftSubmitLeavesUnrelatedEventDetailsAlone() {
+        Event event = new Event();
+        event.addDetails("other", "retained");
+
+        PrEPVisitRevisions.restoreReopenedAncestry(null, event);
+
+        assertEquals("retained", event.getDetails().get("other"));
+        assertEquals(1, event.getDetails().size());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void reopenedDraftCannotRestoreItselfAsAnAncestor() {
+        Event event = new Event();
+        event.setFormSubmissionId("current-draft");
+        event.addDetails("kituoniPrepReopenedScreeningAncestors", "[\"current-draft\"]");
+
+        PrEPVisitRevisions.restoreReopenedAncestry(null, event);
+    }
 }

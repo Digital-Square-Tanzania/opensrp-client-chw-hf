@@ -2,6 +2,7 @@ package org.smartregister.chw.hf.sync;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
+import android.content.ContentValues;
 import android.database.Cursor;
 
 import com.google.gson.Gson;
@@ -12,21 +13,29 @@ import com.google.gson.JsonParser;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.apache.commons.lang3.StringUtils;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.smartregister.chw.anc.util.NCUtils;
+import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
 import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.repository.PrEPSubmitProof;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.domain.db.EventClient;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
+import java.util.function.Consumer;
 
 public final class PrEPVisitRevisions {
     private static final String ANCESTORS = "kituoniPrepSupersededSubmissions";
+    private static final String REOPENED_ANCESTORS = "kituoniPrepReopenedScreeningAncestors";
     private static final String RETIRED = "prep_superseded_submission";
     private static final String EXACT_VISIT = "base_entity_id = ? AND visit_type = ? AND form_submission_id = ?";
     private static final Gson GSON = new Gson();
@@ -67,12 +76,79 @@ public final class PrEPVisitRevisions {
     }
 
     public static void replace(VisitRepository repository, Visit previous, Visit replacement) {
+        replace(repository, previous, replacement, false, db -> { });
+    }
+
+    public static void reopenForInitiation(VisitRepository repository, Visit previous, Visit replacement,
+                                           Date now, TimeZone zone) {
+        if (!Boolean.TRUE.equals(previous.getProcessed()) || !Boolean.FALSE.equals(replacement.getProcessed())) {
+            throw new IllegalArgumentException("A PrEP correction must reopen a completed visit as a draft");
+        }
+        replace(repository, previous, replacement, true, db -> {
+            ContentValues draft = new ContentValues();
+            draft.put("submitted", 0);
+            if (PrEPSubmitProof.hasStateMarker(db)) {
+                draft.putNull(PrEPSubmitProof.STATE_MARKER);
+            }
+            if (db.update("prep_visit_state", draft, "visit_id = ? AND submitted <> 0",
+                    new String[]{replacement.getVisitId()}) != 1) {
+                throw new IllegalStateException("Could not reopen the corrected PrEP visit");
+            }
+            PrEPProfileVisitState profile = PrEPProfileVisitState.read(
+                    repository, replacement.getBaseEntityId(), now, zone, true);
+            if (profile.action != PrEPProfileVisitState.Action.CONTINUE || profile.visit == null
+                    || !replacement.getVisitId().equals(profile.visit.getVisitId())
+                    || !replacement.getFormSubmissionId().equals(profile.visit.getFormSubmissionId())) {
+                throw new IllegalStateException("The corrected PrEP draft is not the current visit");
+            }
+        });
+    }
+
+    public static boolean isReopenedScreening(Event event) {
+        return event != null && event.getDetails() != null && event.getDetails().containsKey(REOPENED_ANCESTORS);
+    }
+
+    public static void restoreReopenedAncestry(VisitRepository repository, Event event) {
+        if (!isReopenedScreening(event)) {
+            return;
+        }
+        Map<String, String> details = event.getDetails();
+        String lineage = details.get(REOPENED_ANCESTORS);
+        List<String> chain = ancestors(Collections.singletonMap(ANCESTORS, lineage), event.getFormSubmissionId());
+        if (details.containsKey(ANCESTORS) || chain.isEmpty()
+                || chain.stream().anyMatch(id -> !isRetired(repository.getReadableDatabase(), event.getBaseEntityId(), id))) {
+            throw new IllegalStateException("The reopened PrEP visit has unverified revision history");
+        }
+        details.remove(REOPENED_ANCESTORS);
+        event.addDetails(ANCESTORS, lineage);
+    }
+
+    private static String reopenSnapshot(String payload) {
+        try {
+            JSONObject event = new JSONObject(payload);
+            JSONObject details = event.getJSONObject("details");
+            details.put(REOPENED_ANCESTORS, details.getString(ANCESTORS));
+            details.remove(ANCESTORS);
+            return event.toString();
+        } catch (JSONException e) {
+            throw new IllegalArgumentException("The reopened PrEP visit has invalid revision history", e);
+        }
+    }
+
+    private static void replace(VisitRepository repository, Visit previous, Visit replacement,
+                                boolean reopen, Consumer<SQLiteDatabase> afterReplacement) {
         Event event = GSON.fromJson(replacement.getJson(), Event.class);
         List<String> chain = ancestors(event.getDetails(), replacement.getFormSubmissionId());
         if (chain.isEmpty() || !chain.get(chain.size() - 1).equals(previous.getFormSubmissionId())
                 || !previous.getBaseEntityId().equals(replacement.getBaseEntityId())
                 || !previous.getDate().equals(replacement.getDate())) {
             throw new IllegalArgumentException("The PrEP replacement does not match its predecessor");
+        }
+        if (reopen) {
+            // The shared draft readers reserve the submitted-revision key for submitted rows.
+            // Retain the ancestry in the local draft and restore its wire key at final Submit.
+            replacement.setJson(reopenSnapshot(replacement.getJson()));
+            replacement.setPreProcessedJson(reopenSnapshot(replacement.getPreProcessedJson()));
         }
         SQLiteDatabase database = repository.getWritableDatabase();
         database.beginTransactionNonExclusive();
@@ -87,7 +163,7 @@ public final class PrEPVisitRevisions {
             }
             // The KVP writer checks the previous client, visit and submission again in the
             // transaction. The revision chain now replaces its target-only Delete Event.
-            repository.replacePrEPHistoryVisit(previous, replacement, () -> { });
+            repository.replacePrEPHistoryVisit(previous, replacement, () -> afterReplacement.accept(database));
             database.setTransactionSuccessful();
         } finally {
             database.endTransaction();

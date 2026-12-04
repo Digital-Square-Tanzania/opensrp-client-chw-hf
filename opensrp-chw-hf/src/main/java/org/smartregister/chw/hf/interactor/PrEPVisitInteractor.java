@@ -260,6 +260,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             Date now = new Date(DateTimeUtils.currentTimeMillis());
             TimeZone zone = TimeZone.getDefault();
             boolean success = false;
+            boolean reopened = false;
             try {
                 Visit previous = resolveSelection(now, zone);
                 if (action == PrEPVisitWrite.SUBMIT && !historyEdit) {
@@ -273,8 +274,25 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (confirmStop != null && !confirmStop.getAsBoolean()) {
                     throw new IllegalStateException("The selected PrEP stop card changed");
                 }
-                Visit replacement = prepareReplacement(previous, cards, action, now, zone, confirmStop != null);
-                if (historyEdit && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.INITIATION)) {
+                Map<String, List<VisitDetail>> retained = previous == null
+                        ? Collections.emptyMap() : loadDetails(previous);
+                boolean screeningCorrection = historyEdit && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.SCREENING)
+                        && PrEPVisitsUtil.usesCondomCompletion(previous) && hasUniquePrEPSubmission(previous)
+                        && PrEPInitialScreeningReasons.completedHistoryDisposition(previous, retained)
+                                == Disposition.INELIGIBLE;
+                Visit replacement = prepareReplacement(previous, retained, cards, action, now, zone,
+                        confirmStop != null, screeningCorrection);
+                if (screeningCorrection && replacement != null
+                        && PrEPInitialScreeningReasons.draftHasEligibleScreening(replacement, replacement.getVisitDetails())) {
+                    Event corrected = MarpPepVisitInteractor.readEvent(replacement);
+                    if (!isEligible() || corrected.getObs().stream()
+                            .anyMatch(obs -> isInitiationOrSupplyField(obs.getFormSubmissionField())
+                                    || isInitiationOrSupplyField(obs.getFieldCode()))) {
+                        throw new IllegalStateException("This PrEP correction cannot reopen a visit with existing Initiation or supply");
+                    }
+                    PrEPVisitRevisions.reopenForInitiation(visitRepository(), previous, replacement, now, zone);
+                    reopened = true;
+                } else if (historyEdit && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.INITIATION)) {
                     replaceInitiationHistory(previous, replacement, now, zone);
                 } else if (replacement == null) {
                     // A History Submit with unchanged clinical answers keeps the selected revision.
@@ -336,7 +354,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     publishActions();
                 }
             }
-            SaveOutcome outcome = success ? SaveOutcome.SAVED : SaveOutcome.FAILED;
+            SaveOutcome outcome = reopened ? SaveOutcome.REOPENED_FOR_INITIATION
+                    : success ? SaveOutcome.SAVED : SaveOutcome.FAILED;
             String savedVisitId = visitId;
             String savedSubmissionId = expectedSubmissionId;
             appExecutors.mainThread().execute(() -> callback.complete(outcome, savedVisitId, savedSubmissionId));
@@ -1137,8 +1156,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 value -> value != null && StringUtils.isNotBlank(value.toString()));
     }
 
-    private Visit prepareReplacement(Visit previous, Map<String, CardSave> cards, PrEPVisitWrite action,
-                                     Date now, TimeZone zone, boolean confirmStop) throws Exception {
+    private Visit prepareReplacement(Visit previous, Map<String, List<VisitDetail>> retained,
+                                     Map<String, CardSave> cards, PrEPVisitWrite action,
+                                     Date now, TimeZone zone, boolean confirmStop,
+                                     boolean screeningCorrection) throws Exception {
         Event event = previous == null ? null : new Gson().fromJson(previous.getJson(), Event.class);
         if (historyEdit && !isExactSavedEvent(previous, event)) {
             throw new IllegalStateException("The saved PrEP event does not match the selected History visit");
@@ -1150,7 +1171,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
         boolean legacyDispensing = historyEdit && PrEPDispensing.needsHistoryCapture(event);
         boolean condomRule = previous == null || PrEPVisitsUtil.usesCondomCompletion(previous);
-        Map<String, List<VisitDetail>> retained = previous == null ? Collections.emptyMap() : loadDetails(previous);
         boolean submitting = !historyEdit && action == PrEPVisitWrite.SUBMIT;
         boolean submitInjectableOnly = submitting && !initiationRestrictions(previous, retained, now, zone).isEmpty();
         PrEPSuppliedAppointment savedSupply = submitting
@@ -1220,6 +1240,17 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
             Set<String> cardFields = card.changedFields(savedCard);
+            if (screeningCorrection && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+                // Native Form clears these hidden controls in the History editor.
+                JSONArray fields = new JSONObject(card.savedForm).getJSONObject(STEP1).getJSONArray(FIELDS);
+                for (String field : new String[]{"weight_35_or_above", "tested_crcl"}) {
+                    JSONObject returned = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, field);
+                    if ((returned == null || !returned.optBoolean("is_visible", true))
+                            && StringUtils.isBlank(singleAnswer(savedCard, field))) {
+                        cardFields.remove(field);
+                    }
+                }
+            }
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 PrEPCreatinineFollowUp.verifySave(savedCard, new JSONObject(card.preparedForm), visitRepository(),
                         visitId, now.getTime());
@@ -1417,6 +1448,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 throw new DispensingDetailsRequired();
             }
             PrEPVisitRevisions.linkReplacement(event, previous.getFormSubmissionId());
+        } else if (submitting) {
+            PrEPVisitRevisions.restoreReopenedAncestry(visitRepository(), event);
         }
         event.setFormSubmissionId(KvpJsonFormUtils.generateRandomUUIDString());
         event.setEventId(null);
@@ -1447,6 +1480,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPScreeningInjectableRestriction.recordFollowUpHivEvidence(
                         replacement, savedScreening, preparedScreening,
                         verifiedDraftServiceDay(previous, now, zone, clinicDay), clinicDay);
+            } else if (screeningCorrection) {
+                PrEPInitialScreeningReasons.recordCorrectedHistoryDisposition(visitRepository(), previous, replacement, event);
             } else if (historicalHivCorrection) {
                 PrEPInitialScreeningReasons.retainIneligibleHistoryDisposition(previous, retained, replacement, event);
             }
@@ -1657,7 +1692,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     public enum SaveOutcome {
-        SAVED, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
+        SAVED, REOPENED_FOR_INITIATION, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED,
         SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
         STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED,

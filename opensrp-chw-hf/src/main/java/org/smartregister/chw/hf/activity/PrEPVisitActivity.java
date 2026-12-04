@@ -457,7 +457,10 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         visitInteractor.submitSelectedVisit((outcome, visitId, submissionId) -> {
             if (!isFinishing() && !isDestroyed()) {
                 finishSave(outcome);
-                if (outcome == SaveOutcome.SAVED) {
+                if (outcome == SaveOutcome.REOPENED_FOR_INITIATION) {
+                    continuePrEPVisitActivity(this, memberObject.getBaseEntityId(), visitId, submissionId);
+                    finish();
+                } else if (outcome == SaveOutcome.SAVED) {
                     submittedAndClose();
                 }
             }

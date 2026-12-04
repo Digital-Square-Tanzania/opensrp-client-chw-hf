@@ -23,6 +23,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
+import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
@@ -99,10 +100,13 @@ public final class PrEPInitialScreeningReasons {
                 return;
             }
 
-            LocalDate birthDate = registeredBirthDateWithoutPriorVisit(visits, clientId);
-            LocalDate today = new LocalDate(now.getTime(), DateTimeZone.forTimeZone(zone));
-            if (birthDate != null && !birthDate.isAfter(today)) {
-                global.put(UNDER_15, Years.yearsBetween(birthDate, today).getYears() < 15);
+            boolean reopened = PrEPVisitRevisions.isReopenedScreening(selectedEvent(draft))
+                    && savedDisposition(draft, details, Evidence.DRAFT) != null;
+            LocalDate birthDate = registeredBirthDate(visits, clientId, !reopened);
+            LocalDate screeningDay = reopened ? PrEPScreeningHivHistory.clinicDay(draft.getDate().getTime())
+                    : new LocalDate(now.getTime(), DateTimeZone.forTimeZone(zone));
+            if (birthDate != null && !birthDate.isAfter(screeningDay)) {
+                global.put(UNDER_15, Years.yearsBetween(birthDate, screeningDay).getYears() < 15);
                 global.put(SELECTED_VISIT, visitId);
                 global.put(SELECTED_SUBMISSION, submissionId);
                 global.put(INITIAL, true);
@@ -123,16 +127,17 @@ public final class PrEPInitialScreeningReasons {
     }
 
     @Nullable
-    private static LocalDate registeredBirthDateWithoutPriorVisit(VisitRepository visits, String clientId) {
+    private static LocalDate registeredBirthDate(VisitRepository visits, String clientId, boolean requireFirstVisit) {
         // The visit repository covers local and retained visits. The projection also catches a
         // prior processed follow-up that is absent from the local visit list.
         String query = "SELECT m.dob FROM ec_family_member m JOIN ec_prep_register r"
                 + " ON r.base_entity_id = m.base_entity_id WHERE m.base_entity_id = ?"
-                + " AND (SELECT COUNT(*) FROM " + VisitRepository.VISIT_TABLE
+                + (requireFirstVisit ? " AND (SELECT COUNT(*) FROM " + VisitRepository.VISIT_TABLE
                 + " v WHERE v.base_entity_id = m.base_entity_id AND v.visit_type = ?) = 1"
-                + " AND NOT EXISTS (SELECT 1 FROM ec_prep_followup f WHERE f.entity_id = m.base_entity_id)";
+                + " AND NOT EXISTS (SELECT 1 FROM ec_prep_followup f WHERE f.entity_id = m.base_entity_id)" : "");
         try (Cursor cursor = visits.getReadableDatabase().rawQuery(query,
-                new String[]{clientId, Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT})) {
+                requireFirstVisit ? new String[]{clientId, Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT}
+                        : new String[]{clientId})) {
             if (!cursor.moveToFirst()) {
                 return null;
             }
@@ -283,15 +288,49 @@ public final class PrEPInitialScreeningReasons {
 
     /** Checks the saved first-Screening evidence after local processing has cleared the staged event. */
     public static boolean hasCompletedFirstScreening(Visit visit, Map<String, List<VisitDetail>> details) {
+        return completedHistoryDisposition(visit, details) != null;
+    }
+
+    @Nullable
+    public static Disposition completedHistoryDisposition(Visit visit, Map<String, List<VisitDetail>> details) {
         return Boolean.TRUE.equals(visit.getProcessed()) && "".equals(visit.getPreProcessedJson())
-                && savedDisposition(visit, details, Evidence.COMPLETED_HISTORY) != null;
+                ? savedDisposition(visit, details, Evidence.COMPLETED_HISTORY) : null;
+    }
+
+    /** Attests a corrected first Screening using the age at the original encounter. */
+    public static void recordCorrectedHistoryDisposition(VisitRepository repository, Visit previous,
+                                                         Visit replacement, Event corrected) throws JSONException {
+        Map<String, String> answers = codedAnswers(corrected, true, SCREENING_ANSWERS);
+        Map<String, String> types = codedAnswers(corrected, true, VISIT_TYPE);
+        if (answers == null || types == null || !"new_client".equals(types.get(VISIT_TYPE))) {
+            return;
+        }
+        Disposition disposition = completedDisposition(false, answers);
+        if (disposition == Disposition.ELIGIBLE) {
+            Map<String, String> original = codedAnswers(selectedEvent(previous), true, SCREENING_ANSWERS);
+            LocalDate serviceDay = PrEPScreeningHivHistory.clinicDay(replacement.getDate().getTime());
+            LocalDate birthDate = registeredBirthDate(repository, replacement.getBaseEntityId(), false);
+            if (birthDate == null || birthDate.isAfter(serviceDay)) {
+                throw new IllegalStateException("Could not verify age on the original PrEP visit date");
+            }
+            boolean under15 = Years.yearsBetween(birthDate, serviceDay).getYears() < 15;
+            if (original == null || completedDisposition(under15, original) != Disposition.INELIGIBLE) {
+                throw new IllegalStateException("The original PrEP Screening outcome is inconsistent");
+            }
+            disposition = completedDisposition(under15, answers);
+        }
+        VisitDetail weight = exactDetail(replacement.getVisitDetails(), WEIGHT,
+                replacement.getBaseEntityId(), replacement.getVisitId());
+        if (disposition != null && hasLinkedAnswer(weight, WEIGHT, answers.get(WEIGHT), true)) {
+            writeDisposition(weight, disposition);
+        }
     }
 
     public static boolean draftHasIneligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {
         return savedDisposition(draft, details, Evidence.DRAFT) == Disposition.INELIGIBLE;
     }
 
-    static boolean draftHasEligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {
+    public static boolean draftHasEligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {
         return savedDisposition(draft, details, Evidence.DRAFT) == Disposition.ELIGIBLE;
     }
 
