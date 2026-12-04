@@ -11,6 +11,7 @@ import android.app.ProgressDialog;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -27,6 +28,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationDate;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
@@ -51,6 +53,8 @@ import timber.log.Timber;
 public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmentPresenter {
     private static final List<String> CLEARANCE_INPUTS = Arrays.asList(PrEPScreeningWeightCriterion.FIELD,
             "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl", "prep_crcl_lab_ml_min");
+    private static final List<String> PREP_INITIATION_CHECKLISTS =
+            Arrays.asList("poor_prep_adherence_reason", PrEPInitiationActionHelper.SIDE_EFFECTS);
     private final KvpScreeningJsonFormFragment formFragment;
     private boolean cleanupAndExit = false;
 
@@ -78,6 +82,32 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         clearNotScreenedCreatinineDate(api);
         PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
         super.validateAndWriteValues();
+    }
+
+    @Override
+    public void onSaveClick(LinearLayout mainView) {
+        super.onSaveClick(mainView);
+        if (formFragment.getView() == null || !isPrEPInitiationChecklistStep()
+                || Boolean.TRUE.equals(mainView.getTag(com.vijay.jsonwizard.R.id.skip_validation))) {
+            return;
+        }
+        String prefix = Utils.getFieldKeyPrefix(mStepName, getStepTitle());
+        for (String field : PREP_INITIATION_CHECKLISTS) {
+            ValidationStatus status = getInvalidFields().get(prefix + field);
+            updatePrEPChecklistError(field, status == null ? null : status.getErrorMessage());
+        }
+    }
+
+    private boolean isPrEPInitiationChecklistStep() {
+        return "step2".equals(mStepName)
+                && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(formFragment.getJsonApi().getmJSONObject());
+    }
+
+    private void updatePrEPChecklistError(String field, String message) {
+        View view = formFragment.getJsonApi().getFormDataView(mStepName + ":" + field);
+        if (view instanceof LinearLayout) {
+            formFragment.updatePrEPChecklistError((LinearLayout) view, message);
+        }
     }
 
     @Override
@@ -340,6 +370,10 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         super.onCheckedChanged(button, isChecked);
         String checklistKey = getRequiredChecklistKey();
         Object changedKey = button.getTag(com.vijay.jsonwizard.R.id.key);
+        if (isChecked && button instanceof CheckBox && PREP_INITIATION_CHECKLISTS.contains(changedKey)
+                && isPrEPInitiationChecklistStep()) {
+            updatePrEPChecklistError((String) changedKey, null);
+        }
         if (isChecked && PrEPDispensing.DRUG.equals(changedKey)) {
             formFragment.refreshPrEPInjectionSiteOptions(mStepName);
         }

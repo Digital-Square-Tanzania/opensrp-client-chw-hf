@@ -42,6 +42,7 @@ import java.util.List;
 import timber.log.Timber;
 
 public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
+    private static final Object PREP_CHECKLIST_ERROR_TAG = new Object();
     private Snackbar highRiskChecklistError;
     private TextView checklistError;
     private View restoringStoppingReasons;
@@ -253,20 +254,54 @@ public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
             ConstraintLayout heading = (ConstraintLayout) checklist.getChildAt(0);
             if (checklistError == null || checklistError.getParent() != heading) {
                 checklistError = new TextView(heading.getContext());
-                checklistError.setTextColor(ContextCompat.getColor(heading.getContext(),
-                        com.vijay.jsonwizard.R.color.toaster_note_red_icon));
-                checklistError.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-                ConstraintLayout.LayoutParams params = new ConstraintLayout.LayoutParams(0,
-                        ConstraintLayout.LayoutParams.WRAP_CONTENT);
-                params.topToBottom = com.vijay.jsonwizard.R.id.label_text;
-                params.startToStart = com.vijay.jsonwizard.R.id.label_text;
-                params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID;
-                heading.addView(checklistError, params);
+                addChecklistErrorLabel(heading, checklistError);
             }
             checklistError.setText(message);
             checklistError.setVisibility(View.VISIBLE);
             scrollToView(checklist);
         });
+    }
+
+    public void updatePrEPChecklistError(LinearLayout checklist, @Nullable String message) {
+        if (!(checklist.getChildAt(0) instanceof ConstraintLayout)) {
+            return;
+        }
+        ConstraintLayout heading = (ConstraintLayout) checklist.getChildAt(0);
+        TextView error = heading.findViewWithTag(PREP_CHECKLIST_ERROR_TAG);
+        if (message == null || !checklist.isShown()) {
+            if (error != null) {
+                error.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (error == null) {
+            error = new TextView(heading.getContext()) {
+                @Override
+                protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+                    super.onVisibilityChanged(changedView, visibility);
+                    // Relevance can hide the group after the answer callback returns.
+                    if (changedView != this && visibility != View.VISIBLE) {
+                        setVisibility(View.GONE);
+                    }
+                }
+            };
+            error.setTag(PREP_CHECKLIST_ERROR_TAG);
+            addChecklistErrorLabel(heading, error);
+        }
+        error.setText(message);
+        error.setVisibility(View.VISIBLE);
+    }
+
+    private static void addChecklistErrorLabel(ConstraintLayout heading, TextView error) {
+        error.setTextColor(ContextCompat.getColor(heading.getContext(),
+                com.vijay.jsonwizard.R.color.toaster_note_red_icon));
+        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ConstraintLayout.LayoutParams params = new ConstraintLayout.LayoutParams(0,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT);
+        params.topToBottom = com.vijay.jsonwizard.R.id.label_text;
+        params.startToStart = com.vijay.jsonwizard.R.id.label_text;
+        params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID;
+        heading.addView(error, params);
     }
 
     public void dismissChecklistError() {
