@@ -63,12 +63,12 @@ public class PrEPEligibilityWarningBindingTest {
     private static final String ACUTE = "prompt_for_prep_ineligibility_acute_hiv";
     private static final String ELIGIBLE = "prompt_for_prep_eligibility";
     private static final String SYNTHETIC_REASONS = "synthetic_reasons";
-    private static final String STATIC_WARNING = "This client is ineligible for PrEP";
+    private static final List<String> LANGUAGES = List.of("en", "sw");
     private static final String INITIAL_SCREENING = "prep_part17_initial_screening";
 
     @Test
     public void localizesPrefilledReasonsAndUpdatesTheSameNoteAfterWrites() throws Exception {
-        for (String language : List.of("en", "sw")) {
+        for (String language : LANGUAGES) {
             Fixture fixture = new Fixture(language, SCREENING);
             fixture.supply();
             Page page = fixture.mount();
@@ -89,7 +89,7 @@ public class PrEPEligibilityWarningBindingTest {
             fixture.drain();
             assertNote(page.warning, View.GONE, "");
             assertEquals(false, page.warning.getTag(R.id.relevance_decided));
-            assertEquals(swahili ? "Mteja huyu hastahili kupewa PrEP." : STATIC_WARNING, fixture.activity.getFormFieldsMap()
+            assertEquals(legacyWarning(language), fixture.activity.getFormFieldsMap()
                     .get(STEP + "_" + WARNING).getString("text"));
         }
     }
@@ -132,89 +132,114 @@ public class PrEPEligibilityWarningBindingTest {
 
     @Test
     public void physicalAttachmentRendersTheCurrentPrefillAfterAnEarlierCallbackWasSkipped() throws Exception {
-        Fixture fixture = new Fixture("sw", SCREENING);
-        fixture.supply();
-        Page page = fixture.mount(false);
-        fixture.drain();
-        assertEquals(STATIC_WARNING, page.warning.getText().toString());
-        fixture.write(SYNTHETIC_REASONS, "one");
-        fixture.container.addView(page.root);
-        fixture.drain();
-        assertNote(page.warning, View.VISIBLE, "Hastahili: dalili za maambukizi mapya ya VVU");
+        for (String language : LANGUAGES) {
+            Fixture fixture = new Fixture(language, SCREENING);
+            fixture.supply();
+            Page page = fixture.mount(false);
+            fixture.drain();
+            assertEquals(legacyWarning(language), page.warning.getText().toString());
+            fixture.write(SYNTHETIC_REASONS, "one");
+            fixture.container.addView(page.root);
+            fixture.drain();
+            assertNote(page.warning, View.VISIBLE, acuteWarning(language));
+            assertEquals(View.GONE, page.acute.getVisibility());
+            assertEquals(View.GONE, page.eligible.getVisibility());
+        }
     }
 
     @Test
     public void otherPagesAndReplacedVisitsRejectDelayedCallbacksAndSources() throws Exception {
-        Fixture fixture = new Fixture("en", SCREENING);
-        fixture.supply();
-        Page oldPage = fixture.mount();
-        fixture.drain();
-        String previousMessage = oldPage.warning.getText().toString();
-        fixture.write(SYNTHETIC_REASONS, "zero");
-        Runnable earlierPage = fixture.ui.removeLast();
-        fixture.activity.onPrEPScreeningPageCreated(fixture.form, new LinearLayout(fixture.window), "step2");
-        fixture.activity.attachPrEPScreeningWarning(oldPage.root, oldPage.notes());
-        earlierPage.run();
-        assertNote(oldPage.warning, View.VISIBLE, previousMessage);
+        for (String language : LANGUAGES) {
+            Fixture fixture = new Fixture(language, SCREENING);
+            fixture.supply();
+            Page oldPage = fixture.mount();
+            fixture.drain();
+            String previousMessage = "sw".equals(language)
+                    ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
+                    : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection";
+            assertNote(oldPage.warning, View.VISIBLE, previousMessage);
 
-        JSONObject previousForm = fixture.form;
-        fixture.activity.onPrEPScreeningPageCreated(previousForm, oldPage.root, STEP);
-        fixture.activity.attachPrEPScreeningWarning(oldPage.root, oldPage.notes());
-        Runnable earlierVisit = fixture.ui.removeLast();
-        fixture.container.removeView(oldPage.root);
-        fixture.replaceForm(SCREENING);
-        Page newPage = fixture.mount();
-        fixture.activity.setPrEPScreeningReasonSource(previousForm, Collections::emptySet);
-        fixture.activity.onPrEPScreeningPageCreated(previousForm, oldPage.root, STEP);
-        fixture.activity.attachPrEPScreeningWarning(oldPage.root, oldPage.notes());
-        earlierVisit.run();
-        fixture.drain();
-        assertNote(newPage.warning, View.VISIBLE, STATIC_WARNING);
-        assertNote(oldPage.warning, View.VISIBLE, previousMessage);
+            fixture.write(SYNTHETIC_REASONS, "zero");
+            Runnable earlierPage = fixture.ui.removeLast();
+            fixture.activity.onPrEPScreeningPageCreated(fixture.form, new LinearLayout(fixture.window), "step2");
+            fixture.activity.attachPrEPScreeningWarning(oldPage.root, oldPage.notes());
+            earlierPage.run();
+            assertNote(oldPage.warning, View.VISIBLE, previousMessage);
+
+            JSONObject previousForm = fixture.form;
+            fixture.activity.onPrEPScreeningPageCreated(previousForm, oldPage.root, STEP);
+            fixture.activity.attachPrEPScreeningWarning(oldPage.root, oldPage.notes());
+            Runnable earlierVisit = fixture.ui.removeLast();
+            fixture.container.removeView(oldPage.root);
+            fixture.replaceForm(SCREENING);
+            Page newPage = fixture.mount();
+            fixture.activity.setPrEPScreeningReasonSource(previousForm, Collections::emptySet);
+            fixture.activity.onPrEPScreeningPageCreated(previousForm, oldPage.root, STEP);
+            fixture.activity.attachPrEPScreeningWarning(oldPage.root, oldPage.notes());
+            earlierVisit.run();
+            fixture.drain();
+            assertNote(newPage.warning, View.VISIBLE, legacyWarning(language));
+            assertEquals(View.GONE, newPage.acute.getVisibility());
+            assertNote(oldPage.warning, View.VISIBLE, previousMessage);
+        }
     }
 
     @Test
     public void nativeLegacyRulesResumeWhenTheResultIsWithdrawn() throws Exception {
-        Fixture fixture = new Fixture("en", SCREENING);
-        Page page = fixture.mount();
-        fixture.drain();
-        assertNote(page.warning, View.VISIBLE, STATIC_WARNING);
-        fixture.write("acute_hiv", "yes");
-        fixture.drain();
-        assertNote(page.warning, View.GONE, STATIC_WARNING);
-        assertEquals(View.VISIBLE, page.acute.getVisibility());
+        for (String language : LANGUAGES) {
+            Fixture fixture = new Fixture(language, SCREENING);
+            Page page = fixture.mount();
+            fixture.drain();
+            assertNote(page.warning, View.VISIBLE, legacyWarning(language));
+            fixture.write("acute_hiv", "yes");
+            fixture.drain();
+            assertNote(page.warning, View.GONE, legacyWarning(language));
+            assertNote(page.acute, View.VISIBLE, acuteWarning(language));
 
-        fixture.supply();
-        fixture.drain();
-        assertEquals(View.VISIBLE, page.warning.getVisibility());
-        assertEquals(View.GONE, page.acute.getVisibility());
-        fixture.write("acute_hiv", "no");
-        fixture.write("should_initiate", "yes");
-        fixture.write("prep_hiv_allows_initiation", "yes");
-        fixture.drain();
-        assertEquals(View.VISIBLE, page.warning.getVisibility());
-        assertEquals(View.GONE, page.eligible.getVisibility());
+            fixture.supply();
+            fixture.drain();
+            assertEquals(View.VISIBLE, page.warning.getVisibility());
+            assertEquals(View.GONE, page.acute.getVisibility());
+            fixture.write("acute_hiv", "no");
+            fixture.write("should_initiate", "yes");
+            fixture.write("prep_hiv_allows_initiation", "yes");
+            fixture.drain();
+            assertEquals(View.VISIBLE, page.warning.getVisibility());
+            assertEquals(View.GONE, page.eligible.getVisibility());
 
-        fixture.activity.setPrEPScreeningReasonSource(fixture.form, () -> null);
-        fixture.drain();
-        assertNote(page.warning, View.GONE, STATIC_WARNING);
-        assertEquals(View.VISIBLE, page.eligible.getVisibility());
-        fixture.write("acute_hiv", "yes");
-        fixture.drain();
-        assertEquals(View.VISIBLE, page.acute.getVisibility());
+            fixture.activity.setPrEPScreeningReasonSource(fixture.form, () -> null);
+            fixture.drain();
+            assertNote(page.warning, View.GONE, legacyWarning(language));
+            assertNote(page.eligible, View.VISIBLE, "sw".equals(language)
+                    ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
+            fixture.write("acute_hiv", "yes");
+            fixture.drain();
+            assertNote(page.acute, View.VISIBLE, acuteWarning(language));
+        }
     }
 
     @Test
     public void otherEncounterKeepsNativeNotesEvenWithTheSameFieldKeys() throws Exception {
-        Fixture fixture = new Fixture("en", "Other Form");
-        fixture.supply();
-        Page page = fixture.mount();
-        fixture.drain();
-        assertNote(page.warning, View.VISIBLE, STATIC_WARNING);
-        fixture.write("acute_hiv", "yes");
-        fixture.drain();
-        assertNote(page.warning, View.GONE, STATIC_WARNING);
-        assertEquals(View.VISIBLE, page.acute.getVisibility());
+        for (String language : LANGUAGES) {
+            Fixture fixture = new Fixture(language, "Other Form");
+            fixture.supply();
+            Page page = fixture.mount();
+            fixture.drain();
+            assertNote(page.warning, View.VISIBLE, legacyWarning(language));
+            fixture.write("acute_hiv", "yes");
+            fixture.drain();
+            assertNote(page.warning, View.GONE, legacyWarning(language));
+            assertNote(page.acute, View.VISIBLE, acuteWarning(language));
+        }
+    }
+
+    private static String legacyWarning(String language) {
+        return "sw".equals(language) ? "Mteja huyu hastahili kupewa PrEP." : "This client is ineligible for PrEP";
+    }
+
+    private static String acuteWarning(String language) {
+        return "sw".equals(language) ? "Hastahili: dalili za maambukizi mapya ya VVU"
+                : "Not eligible: symptoms of acute HIV infection";
     }
 
     private static void assertNote(ToasterLinearLayout note, int visibility, String text) {
@@ -236,10 +261,19 @@ public class PrEPEligibilityWarningBindingTest {
             Configuration configuration = new Configuration(window.getResources().getConfiguration());
             configuration.setLocale(Locale.forLanguageTag(language));
             noteContext = window.createConfigurationContext(configuration);
-            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(noteContext))
-                    .saveLanguagePreference(language);
-            JSONObject retainedForm = new JSONObject(NativeFormLangUtils.getTranslatedString(
-                    readAsset("json.form/prep_screening.json"), noteContext));
+            assertEquals(language, noteContext.getResources().getConfiguration().getLocales().get(0).getLanguage());
+            AllSharedPreferences preferences =
+                    new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(noteContext));
+            String previousLanguage = NativeFormLangUtils.getLanguage(noteContext);
+            preferences.saveLanguagePreference(language);
+            JSONObject retainedForm;
+            try {
+                assertEquals(language, NativeFormLangUtils.getLanguage(noteContext));
+                retainedForm = new JSONObject(NativeFormLangUtils.getTranslatedString(
+                        readAsset("json.form/prep_screening.json"), noteContext));
+            } finally {
+                preferences.saveLanguagePreference(previousLanguage);
+            }
             retainedFields = retainedForm.getJSONObject(STEP).getJSONArray("fields");
             activity.configure(ui::addLast, retainedForm.getJSONObject("global"));
             replaceForm(encounter);
@@ -250,6 +284,8 @@ public class PrEPEligibilityWarningBindingTest {
             JSONArray fields = new JSONArray();
             fields.put(field(SYNTHETIC_REASONS, "two"));
             fields.put(field("acute_hiv", "no"));
+            // Native relevance reads the measured-weight fact even when HIV or diabetes determines the notice.
+            fields.put(field("client_weight", "60"));
             fields.put(field("diabetes", "screened"));
             fields.put(field("should_initiate", "no"));
             fields.put(field("prep_hiv_allows_initiation", "no"));
