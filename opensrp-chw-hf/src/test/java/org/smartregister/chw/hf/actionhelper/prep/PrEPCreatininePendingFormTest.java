@@ -276,9 +276,6 @@ public class PrEPCreatininePendingFormTest {
             }
             widget(form, EditText.class, "client_weight", null).setText("60");
             settleGlucoseRules(form);
-            if (widget(form, RadioButton.class, "weight_35_or_above", "yes").isShown()) {
-                chooseGlucoseFixture(form, "weight_35_or_above", "yes");
-            }
             if (widget(form, RadioButton.class, "acute_hiv", "no").isShown()) {
                 chooseGlucoseFixture(form, "acute_hiv", "no");
             }
@@ -715,6 +712,94 @@ public class PrEPCreatininePendingFormTest {
                 "Hastahili: dalili za maambukizi mapya ya VVU");
     }
 
+    @Test
+    public void measuredScreeningReplacesConflictingLegacyCodeAndProcessesInEnglish() throws Exception {
+        verifyMeasuredScreeningHandoff("en");
+    }
+
+    @Test
+    public void measuredScreeningReplacesConflictingLegacyCodeAndProcessesInKiswahili() throws Exception {
+        verifyMeasuredScreeningHandoff("sw");
+    }
+
+    private void verifyMeasuredScreeningHandoff(String language) throws Exception {
+        String weight = PrEPScreeningWeightCriterion.FIELD;
+        String legacyWeight = PrEPScreeningWeightCriterion.LEGACY_FIELD;
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit initial = draft("measured-screening", "returning_client", obs(weight, "35.01"),
+                obs(legacyWeight, "no"), obs("prep_status", "discontinued_quit"), obs("condoms_given", "no"));
+        Visit below;
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            var form = screening.form();
+            answerRenalPrerequisites(form);
+            for (String field : List.of("tested_hbv", "tested_hcv", "tested_crcl")) {
+                if (widget(form, RadioButton.class, field, "no").isShown()) {
+                    chooseGlucoseFixture(form, field, "no");
+                }
+            }
+            finishEligibleAnswers(form);
+            EditText input = widget(form, EditText.class, weight, null);
+            input.setText("35.01");
+            settleGlucoseRules(form);
+            assertEquals("yes", field(form.getmJSONObject(), "should_initiate").getString("value"));
+            input.setText("35.0");
+            settleGlucoseRules(form);
+            below = screening.save();
+        }
+        assertEquals("35.0", answer(below, weight));
+        assertEquals("no", answer(below, "should_initiate"));
+        assertNull(answer(below, legacyWeight));
+        assertTrue(details.getPrEPVisitDetails(below.getVisitId()).stream()
+                .noneMatch(row -> legacyWeight.equals(row.getVisitKey())));
+
+        Visit above;
+        try (Screening screening = launch(below, "returning_client", language)) {
+            var form = screening.form();
+            EditText input = widget(form, EditText.class, weight, null);
+            assertEquals("35.0", input.getText().toString());
+            var fragment = (com.vijay.jsonwizard.fragments.JsonFormFragment)
+                    form.getSupportFragmentManager().findFragmentById(com.vijay.jsonwizard.R.id.container);
+            for (String invalid : List.of("", "19.99", "250.01", "3..5")) {
+                input.setText(invalid);
+                settleGlucoseRules(form);
+                fragment.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
+                idle();
+                assertNull(invalid, Shadow.<ShadowActivity>extract(form).getResultIntent());
+                assertTrue(invalid, fragment.getPresenter().getInvalidFields().keySet().stream()
+                        .anyMatch(key -> key.endsWith(":" + weight)));
+                assertEquals(below.getFormSubmissionId(), screening.submission());
+            }
+            input.setText("35.01");
+            settleGlucoseRules(form);
+            chooseGlucoseFixture(form, "acute_hiv", "no");
+            above = screening.save();
+        }
+        assertEquals("35.01", answer(above, weight));
+        assertEquals("yes", answer(above, "should_initiate"));
+        assertNull(answer(above, legacyWeight));
+        try (Screening screening = launch(above, "returning_client", language)) {
+            assertEquals("35.01", widget(screening.form(), EditText.class, weight, null).getText().toString());
+            screening.cancel();
+            var visitType = mock(BaseKvpVisitAction.class);
+            when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
+            screening.host.addVisitType(visitType);
+            screening.host.submitVisit();
+            idle();
+            assertTrue(screening.host.error, screening.host.closedAfterSubmit);
+        }
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(above.getVisitId(), submitted.getVisitId());
+        assertNotEquals(above.getFormSubmissionId(), submitted.getFormSubmissionId());
+        assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+        processGlucoseFixture(submitted);
+        Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+        assertTrue(processed.getProcessed());
+        assertEquals("35.01", answer(processed, weight));
+        assertEquals("yes", answer(processed, "should_initiate"));
+        assertNull(answer(processed, legacyWeight));
+    }
+
     private void checkRestrictedScreeningReopen(String language, String restricted, String ineligible) throws Exception {
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
@@ -1049,7 +1134,6 @@ public class PrEPCreatininePendingFormTest {
             select(form, "prep_crcl_method", "lab");
             widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("62.125");
             idle();
-            select(form, "weight_35_or_above", "yes");
             select(form, "acute_hiv", "no");
             Visit early = screening.save();
             assertEquals("15-12-2026", answer(early, "prep_crcl_collection_day"));
@@ -1201,9 +1285,6 @@ public class PrEPCreatininePendingFormTest {
         if (widget(form, RadioButton.class, "tested_hcv", "no").isShown()) select(form, "tested_hcv", "no");
         widget(form, EditText.class, "client_weight", null).setText("60");
         idle();
-        if (widget(form, RadioButton.class, "weight_35_or_above", "yes").isShown()) {
-            select(form, "weight_35_or_above", "yes");
-        }
         if (widget(form, RadioButton.class, "acute_hiv", "no").isShown()) {
             select(form, "acute_hiv", "no");
         }

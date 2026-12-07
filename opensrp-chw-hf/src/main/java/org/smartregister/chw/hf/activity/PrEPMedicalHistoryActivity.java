@@ -154,7 +154,14 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                         visitDetails.put(PrEPScreeningWeightCriterion.FIELD, measuredWeight);
                     }
 
-                    String[] otherServicesParams = {"other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs", "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "weight_35_or_above", "acute_hiv", "substantial_criteria", "should_initiate"};
+                    String[] otherServicesParams = {"other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs", "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "acute_hiv", "substantial_criteria", "should_initiate"};
+                    if (isClientPrEPVisit(visits.get(x)) && visits.get(x).getVisitDetails() != null
+                            && !visits.get(x).getVisitDetails().containsKey(PrEPScreeningWeightCriterion.FIELD)) {
+                        List<String> codes = getSelectedCodes(visits.get(x), PrEPScreeningWeightCriterion.LEGACY_FIELD);
+                        if (codes.size() == 1 && ("yes".equals(codes.get(0)) || "no".equals(codes.get(0)))) {
+                            visitDetails.put(PrEPScreeningWeightCriterion.LEGACY_FIELD, codes.get(0));
+                        }
+                    }
                     extractVisitDetails(visits, otherServicesParams, visitDetails, x, context);
 
                     String[] prepInitiationServicesParams = {"prep_status", PrEPDispensing.PILLS,
@@ -721,6 +728,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 String[] stringValueArray;
                 if (PrEPScreeningWeightCriterion.FIELD.equals(valueKey)) {
                     spannableStringBuilder.append(stringValue).append("\n");
+                } else if (PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(valueKey)) {
+                    Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+                    String answer = ResourceBundle.getBundle("prep_screening", locale).getString("prep_hiv_" + stringValue);
+                    spannableStringBuilder.append(answer).append("\n");
                 } else if (stringValue.contains(",")) {
                     stringValueArray = stringValue.split(",");
                     for (String value : stringValueArray) {

@@ -257,9 +257,10 @@ public final class PrEPScreeningInjectableRestriction {
     private static LocalDate acceptedFollowUpDay(Visit draft, Map<String, List<VisitDetail>> details, Event event,
                                                   LocalDate serviceDay, LocalDate latestDay) {
         LocalDate screeningDay = detailDay(details, ELIGIBILITY);
+        String weight = singleCodedAnswer(event, PrEPScreeningWeightCriterion.FIELD);
         if (screeningDay == null || screeningDay.isBefore(serviceDay) || screeningDay.isAfter(latestDay)
-                || linkedDetail(draft, details, event, PrEPScreeningWeightCriterion.FIELD,
-                        singleCodedAnswer(event, PrEPScreeningWeightCriterion.FIELD), screeningDay) == null) {
+                || !PrEPScreeningWeightCriterion.passes(weight)
+                || linkedDetail(draft, details, event, PrEPScreeningWeightCriterion.FIELD, weight, screeningDay) == null) {
             return null;
         }
         return eligibleFollowUp(draft, details, event, serviceDay, screeningDay) ? screeningDay : null;
@@ -268,8 +269,7 @@ public final class PrEPScreeningInjectableRestriction {
     private static boolean eligibleFollowUp(Visit draft, Map<String, List<VisitDetail>> details, Event event,
                                             LocalDate serviceDay, LocalDate clinicDay) {
         String visitType = singleCodedAnswer(event, VISIT_TYPE);
-        if (!isFollowUpType(visitType) || unsuitableAnswer(draft, details, event, "acute_hiv", "no", clinicDay)
-                || unsuitableAnswer(draft, details, event, "weight_35_or_above", "yes", clinicDay)) {
+        if (!isFollowUpType(visitType) || unsuitableAnswer(draft, details, event, "acute_hiv", "no", clinicDay)) {
             return false;
         }
         VisitDetail type = linkedVisitType(draft, details, event, visitType, serviceDay, clinicDay);

@@ -140,11 +140,7 @@ public class PrEPScreeningPresentationTest {
     }
 
     @Test
-    public void weightTitleAndAnswersAreLocalizedAndKeepExistingEligibilityPaths() throws Exception {
-        assertEquals(PrEPScreeningWeightCriterion.Result.FAILS_WEIGHT,
-                PrEPScreeningWeightCriterion.evaluate("35.0"));
-        assertEquals(PrEPScreeningWeightCriterion.Result.PASSES_WEIGHT,
-                PrEPScreeningWeightCriterion.evaluate("35.01"));
+    public void measuredWeightAloneDrivesOrdinaryEligibilityInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             boolean sw = "sw".equals(language);
             JSONObject form = screening(language);
@@ -154,38 +150,34 @@ public class PrEPScreeningPresentationTest {
                 assertEquals("PrEP Screening", activity.getmJSONObject().getString("encounter_type"));
                 assertEquals(sw ? "Uchunguzi wa ustahili wa dawa kinga" : "PrEP Screening",
                         activity.getToolbar().getTitle().toString());
-                select(activity, "prep_hiv_testing", "tested_received_results");
-                select(activity, "prep_hiv_result", "negative");
-                select(activity, "diabetes_screening", "not_screened");
-                select(activity, "hypertension_screening", "not_screened");
-                select(activity, "kidney_disease", "not_treated");
-                enter(activity, "client_weight", "35.0");
-                String key = "weight_35_or_above";
-                TextView heading = row(activity, key).findViewById(R.id.label_text);
-                assertTrue(heading.isShown());
-                assertEquals(sw ? "Je, uzito wa mteja ni zaidi ya kilo 35.0?"
-                                : "Does the client weigh more than 35.0 kg?",
-                        heading.getText().toString().replaceFirst("\\s*\\*$", ""));
-                RadioButton yes = widget(activity, RadioButton.class, key, "yes");
-                RadioButton no = widget(activity, RadioButton.class, key, "no");
-                assertEquals(sw ? "Ndiyo" : "Yes", yes.getText().toString());
-                assertEquals(sw ? "Hapana" : "No", no.getText().toString());
-                assertEquals(sw ? "Tafadhali chagua jibu" : "Please select an answer",
-                        field(activity, key).getJSONObject("v_required").getString("err"));
+                assertNull(field(activity, PrEPScreeningWeightCriterion.LEGACY_FIELD));
+                JSONObject weight = field(activity, PrEPScreeningWeightCriterion.FIELD);
+                assertEquals(sw ? "Uzito wa mteja (kg)" : "Client weight (kg)", weight.getString("hint"));
+                assertEquals(sw ? "Weka uzito wa mteja kwa kg" : "Enter the client's weight in kg",
+                        weight.getJSONObject("v_required").getString("err"));
+                answerOrdinaryEligibility(activity);
+                for (String valid : List.of("20", "35.0", "35.01", "250", "35.0")) {
+                    enter(activity, "client_weight", valid);
+                    settle(activity);
+                    boolean passes = "35.01".equals(valid) || "250".equals(valid);
+                    assertEquals(valid, passes ? "yes" : "no", field(activity, "should_initiate").getString("value"));
+                    assertEquals(valid, passes, row(activity, "acute_hiv").isShown());
+                    assertEquals(valid, passes, row(activity, "prompt_for_prep_eligibility").isShown());
+                    assertEquals(valid, !passes, row(activity, "prompt_for_prep_ineligibility").isShown());
+                }
 
-                // The legacy radio branch uses the selected code independently of the numeric criterion.
-                select(activity, key, "no");
-                settle(activity);
-                assertEquals("no", field(activity, key).getString("value"));
-                assertProblemNotice(activity, "prompt_for_prep_ineligibility",
-                        sw ? "Mteja huyu hastahili kupewa PrEP." : "This client is ineligible for PrEP");
-                select(activity, key, "yes");
-                select(activity, "acute_hiv", "no");
-                settle(activity);
-                assertEquals("yes", field(activity, key).getString("value"));
-                assertProblemNotice(activity, "prompt_for_prep_eligibility",
-                        sw ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
-                assertFalse(row(activity, "prompt_for_prep_ineligibility").isShown());
+                for (String invalid : List.of("19.99", "250.01", "")) {
+                    enter(activity, "client_weight", "60");
+                    settle(activity);
+                    assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
+                    enter(activity, "client_weight", invalid);
+                    settle(activity);
+                    assertFalse(invalid, row(activity, "acute_hiv").isShown());
+                    assertFalse(invalid, row(activity, "prompt_for_prep_eligibility").isShown());
+                    assertFalse(invalid, row(activity, "prompt_for_prep_ineligibility").isShown());
+                    String decision = field(activity, "should_initiate").optString("value");
+                    assertFalse("yes".equals(decision) || "no".equals(decision));
+                }
             }
         }
     }
@@ -227,10 +219,10 @@ public class PrEPScreeningPresentationTest {
                 settle(activity);
                 assertInfoNotice(activity, guidance);
 
-                select(activity, "weight_35_or_above", "no");
+                enter(activity, "client_weight", "35.0");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
-                select(activity, "weight_35_or_above", "yes");
+                enter(activity, "client_weight", "35.01");
                 select(activity, "acute_hiv", "no");
                 select(activity, "prep_hiv_result", "positive");
                 settle(activity);
@@ -315,7 +307,6 @@ public class PrEPScreeningPresentationTest {
                 select(activity, "kidney_disease", "no_disease");
                 select(activity, "nephrotoxic_drugs", "no");
                 enter(activity, "client_weight", "60");
-                select(activity, "weight_35_or_above", "yes");
                 select(activity, "acute_hiv", "no");
                 settle(activity);
                 assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
@@ -331,7 +322,6 @@ public class PrEPScreeningPresentationTest {
         select(activity, "hypertension_screening", "not_screened");
         select(activity, "kidney_disease", "not_treated");
         enter(activity, "client_weight", "60");
-        select(activity, "weight_35_or_above", "yes");
         select(activity, "acute_hiv", "no");
         settle(activity);
     }

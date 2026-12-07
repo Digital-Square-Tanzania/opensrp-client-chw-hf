@@ -274,6 +274,11 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
             should_initiate = CoreJsonFormUtils.getValue(jsonObject, "should_initiate");
+            if (ordinaryScreening && "yes".equals(should_initiate)
+                    && !PrEPScreeningWeightCriterion.passes(
+                            CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningWeightCriterion.FIELD))) {
+                should_initiate = "";
+            }
             hivAllowsInitiation = hivAllowsInitiation(
                     CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.TESTING),
                     CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.RESULT),

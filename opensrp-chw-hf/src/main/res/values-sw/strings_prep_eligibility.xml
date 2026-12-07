@@ -7,4 +7,5 @@
     <string name="prep_eligibility_reason_hiv_result_not_negative">majibu ya kipimo cha VVU si Hasi</string>
     <string name="prep_eligibility_reason_weight_below_minimum">uzito wa kg 35 au chini</string>
     <string name="prep_eligibility_reason_acute_hiv_symptoms">dalili za maambukizi mapya ya VVU</string>
+    <string name="prep_weight_35_or_above">Ana uzito wa kilo 35 au zaidi:</string>
 </resources>

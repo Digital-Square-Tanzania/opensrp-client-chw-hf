@@ -6,6 +6,15 @@ import java.util.regex.Pattern;
 /** Evaluates only the measured client_weight answer in kilograms. */
 public final class PrEPScreeningWeightCriterion {
     public static final String FIELD = "client_weight";
+    public static final String LEGACY_FIELD = "weight_35_or_above";
+
+    public static boolean passes(String measuredWeight) {
+        return evaluate(measuredWeight) == Result.PASSES_WEIGHT;
+    }
+
+    public static boolean fails(String measuredWeight) {
+        return evaluate(measuredWeight) == Result.FAILS_WEIGHT;
+    }
 
     private static final Pattern DECIMAL = Pattern.compile("[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+");
     private static final BigDecimal ENTRY_MINIMUM_KG = new BigDecimal("20");

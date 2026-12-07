@@ -478,6 +478,27 @@ public class PrEPPreferenceHistoryTest {
         assertEquals(List.of(other, "Specify the preferred PrEP type\n[], $b|\n"), rowText(rendered, "punctuation"));
     }
 
+    @Test
+    public void exactHistoryDisplaysMeasuredWeightOrTheLegacyAnswerWithoutWrites() throws Exception {
+        var measured = seed("measured-weight", obs("client_weight", "35.01"), obs("weight_35_or_above", "no"));
+        var legacy = seed("legacy-weight-only", obs("weight_35_or_above", "yes"));
+        var absent = seed("absent-weight");
+        for (String language : List.of("en", "sw")) {
+            boolean sw = "sw".equals(language);
+            View rendered = openHistory(language);
+            assertEquals(List.of((sw ? "Uzito wa mteja (kg)" : "Client weight (kg)") + "\n35.01\n"),
+                    rowText(rendered, "measured-weight"));
+            assertEquals(List.of(sw ? "Ana uzito wa kilo 35 au zaidi:\nNdiyo\n" : "Weighs 35 KG or above:\nYes\n"),
+                    rowText(rendered, "legacy-weight-only"));
+            assertEquals(List.of(), rowText(rendered, "absent-weight"));
+        }
+        assertEquals(2, measured.size());
+        assertEquals(1, legacy.size());
+        assertEquals("weight_35_or_above", legacy.get(0).getVisitKey());
+        assertEquals("yes", legacy.get(0).getDetails());
+        assertTrue(absent.isEmpty());
+    }
+
     private View openHistory(String language) throws InterruptedException {
         LangUtils.saveLanguage(RuntimeEnvironment.getApplication(), language);
         View view = openHistory();

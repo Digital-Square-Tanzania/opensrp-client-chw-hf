@@ -13,8 +13,9 @@ actions:
                         && (step1_prep_hiv_testing == 'tested_received_results'
                             ? (step1_prep_hiv_result != '' && step1_prep_hiv_result != 'negative')
                             : (global_prep_hiv_first_test_required || global_prep_hiv_follow_up_timing == 'required')))
-                    || (step1_weight_35_or_above != '' && step1_weight_35_or_above == 'no')
-                    || (step1_acute_hiv != '' && step1_acute_hiv == 'yes')) ? 'no' : 'yes'"
+                    || org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.fails(step1_client_weight)
+                    || (step1_acute_hiv != '' && step1_acute_hiv == 'yes')) ? 'no'
+                    : (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.passes(step1_client_weight) ? 'yes' : '\u2003')"
 ---
 name: step1_diabetes_treatment
 description: save the treatment from the applicable verified diabetes branch

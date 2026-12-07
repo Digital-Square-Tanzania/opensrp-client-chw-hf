@@ -586,26 +586,10 @@ condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' &&
 actions:
   - "isRelevant = true"
 ---
-name: step1_weight_35_or_above
-description: check if client is eligible to initiate for prep
-priority: 1
-condition: "(global_prep_part18_ordinary_screening && (step1_kidney_disease == 'not_treated'
-            || step1_nephrotoxic_drugs == 'yes'))
-            || step1_crcl_result_given == 'no' || step1_tested_crcl == 'no'
-            || (global_prep_crcl_numeric && step1_crcl_result_given == 'yes'
-                && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single'))
-            || (step1_tested_crcl == 'yes' && !global_prep_crcl_numeric
-                && step1_crcl_results != '' && step1_crcl_results != 'less_than_60')
-            || (step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'
-                && (!global_should_record_crcl_tests || (global_prep_crcl_repeat_alert_applicable
-                    && !global_prep_crcl_repeat_due && step1_tested_crcl == '')))"
-actions:
-  - "isRelevant = true "
----
 name: step1_acute_hiv
 description: ask about acute symptoms independently in verified initial Screening
 priority: 1
-condition: "global_prep_part17_initial_screening == true || (step1_weight_35_or_above != '' && step1_weight_35_or_above != 'no')"
+condition: "global_prep_part17_initial_screening == true || org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.passes(step1_client_weight)"
 actions:
   - "isRelevant = true "
 ---
@@ -619,7 +603,9 @@ actions:
 name: step1_prompt_for_prep_ineligibility
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "global_prep_part17_initial_screening != true && step1_acute_hiv != 'yes' && (((step1_diabetes != '' || step1_diabetes_screening != '') && step1_should_initiate != 'yes') || step1_prep_hiv_allows_initiation == 'no')"
+condition: "global_prep_part17_initial_screening != true && step1_acute_hiv != 'yes' && (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.fails(step1_client_weight)
+            || ((step1_diabetes != '' || step1_diabetes_screening != '') && step1_should_initiate == 'no')
+            || step1_prep_hiv_allows_initiation == 'no')"
 actions:
   - "isRelevant = true "
 ---

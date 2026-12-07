@@ -255,10 +255,24 @@ public class PrEPScreeningInjectableRestrictionTest {
         assertFalse(acceptedFollowUp());
         assertEquals(Set.of(), reasons());
         replace("acute_hiv", "no");
-        replace("weight_35_or_above", "no");
+        add(PrEPScreeningWeightCriterion.LEGACY_FIELD, "yes");
+        replace("client_weight", "35.0");
         stage();
         assertFalse(acceptedFollowUp());
         assertEquals(Set.of(), reasons());
+
+        replace(PrEPScreeningWeightCriterion.LEGACY_FIELD, "no");
+        replace("client_weight", "35.01");
+        stage();
+        assertTrue(acceptedFollowUp());
+        assertEquals(Set.of(NEPHROTOXIC_MEDICINE), reasons());
+
+        for (String invalid : List.of("19.99", "250.01", "3..5", "")) {
+            replace("client_weight", invalid);
+            stage();
+            assertFalse(acceptedFollowUp());
+            assertEquals(Set.of(), reasons());
+        }
     }
 
     @Test

@@ -48,6 +48,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiEducationPrefi
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiPrefill;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
 import org.smartregister.chw.hf.sync.PrEPCreatinineCollectionDay;
@@ -557,7 +558,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 || !actionList.containsKey(context.getString(R.string.other_services))) {
             return null;
         }
-        List<VisitDetail> weights = savedDetails.getOrDefault("client_weight", Collections.emptyList());
+        List<VisitDetail> weights = savedDetails.getOrDefault(PrEPScreeningWeightCriterion.FIELD, Collections.emptyList());
         if (!dedicated && weights.stream().anyMatch(detail -> StringUtils.isNotBlank(detail.getPreProcessedType()))) {
             return null;
         }
@@ -1225,6 +1226,19 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     JSONObject globals = prepared.optJSONObject("global");
                     historicalHivCorrection = globals != null && globals.optBoolean("prep_hiv_historical_edit");
                 }
+                PrEPScreeningWeightCriterion.Result weight = PrEPScreeningWeightCriterion.evaluate(
+                        singleAnswer(savedCard, PrEPScreeningWeightCriterion.FIELD));
+                if (weight == PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID) {
+                    throw new IllegalArgumentException("PrEP Screening requires a valid measured weight");
+                }
+                if (weight == PrEPScreeningWeightCriterion.Result.FAILS_WEIGHT) {
+                    // A late Native Form callback cannot persist an eligible decision for a low weight.
+                    for (Obs answer : savedCard.getObs()) {
+                        if ("should_initiate".equals(answer.getFormSubmissionField())) {
+                            answer.setValues(Collections.singletonList("no"));
+                        }
+                    }
+                }
                 PrEPScreeningHtsPrefill.removeNewTestDeclaration(savedCard);
                 if (!historyEdit && PrEPScreeningHtsPrefill.hasMarpSuggestion(prepared)) {
                     if (!isExactSavedEvent(previous, event)) {
@@ -1243,14 +1257,22 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
             Set<String> cardFields = card.changedFields(savedCard);
-            if (screeningCorrection && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
-                // Native Form clears these hidden controls in the History editor.
-                JSONArray fields = new JSONObject(card.savedForm).getJSONObject(STEP1).getJSONArray(FIELDS);
-                for (String field : new String[]{"weight_35_or_above", "tested_crcl"}) {
-                    JSONObject returned = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, field);
+            if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+                // Older drafts can contain an independent radio answer. It never participates in a new Save.
+                savedCard.getObs().removeIf(obs ->
+                        PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(obs.getFormSubmissionField()));
+                if (historyEdit) {
+                    cardFields.remove(PrEPScreeningWeightCriterion.LEGACY_FIELD);
+                } else {
+                    cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
+                }
+                if (screeningCorrection) {
+                    // Native Form clears this hidden control in the History editor.
+                    JSONArray fields = new JSONObject(card.savedForm).getJSONObject(STEP1).getJSONArray(FIELDS);
+                    JSONObject returned = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "tested_crcl");
                     if ((returned == null || !returned.optBoolean("is_visible", true))
-                            && StringUtils.isBlank(singleAnswer(savedCard, field))) {
-                        cardFields.remove(field);
+                            && StringUtils.isBlank(singleAnswer(savedCard, "tested_crcl"))) {
+                        cardFields.remove("tested_crcl");
                     }
                 }
             }
@@ -1429,6 +1451,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             PrEPVisitsUtil.markCondomCompletionRule(event);
         }
         if (submitting) {
+            if ("yes".equals(singleAnswer(event, "should_initiate"))
+                    && !PrEPScreeningWeightCriterion.passes(singleAnswer(event, PrEPScreeningWeightCriterion.FIELD))) {
+                throw new IllegalStateException("Reopen PrEP Screening and save a valid measured weight");
+            }
             if (submitInjectableOnly && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)) {
                 throw new InjectableOnly();
             }
