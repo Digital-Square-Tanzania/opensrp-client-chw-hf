@@ -47,6 +47,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
+import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.HealthFacilityApplication;
@@ -688,6 +689,110 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(visibleText(next.form(), reminder));
         }
         assertSamePending(original);
+    }
+
+    @Test
+    public void restrictedScreeningReturnsWithoutAcknowledgmentInEnglish() throws Exception {
+        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)");
+    }
+
+    @Test
+    public void restrictedScreeningReturnsWithoutAcknowledgmentInKiswahili() throws Exception {
+        checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)");
+    }
+
+    private void checkRestrictedScreeningHandoff(String language, String noticePrefix) throws Exception {
+        // The restriction compares saved detail timestamps against the exact ordinary visit day.
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit initial = draft("injectable-only", "returning_client", obs("prep_status", "discontinued_quit"),
+                obs("condoms_given", "no"));
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            select(form, "kidney_disease", "no_disease");
+            select(form, "nephrotoxic_drugs", "yes");
+            finishEligibleAnswers(form);
+            var beforeSave = ShadowDialog.getLatestDialog();
+            Visit saved = screening.save();
+            assertEquals(initial.getVisitId(), saved.getVisitId());
+            assertNotEquals(initial.getFormSubmissionId(), screening.submission());
+            assertEquals("yes", answer(saved, "nephrotoxic_drugs"));
+            assertEquals("yes", answer(saved, "should_initiate"));
+            assertEquals(beforeSave, ShadowDialog.getLatestDialog());
+
+            var host = screening.host;
+            var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, host, "visitInteractor");
+            var context = RuntimeEnvironment.getApplication();
+            var initiation = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_initiation))
+                    .withFormName(Constants.PrEP_FOLLOWUP_FORMS.INITIATION).build();
+            host.open(interactor, initiation);
+            var request = Shadow.<ShadowActivity>extract(host).getNextStartedActivityForResult();
+            assertNotNull(host.error, request);
+            assertEquals(Constants.REQUEST_CODE_GET_JSON, request.requestCode);
+            JSONObject offered = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+            JSONArray notices = offered.getJSONObject("step1").getJSONArray("fields");
+            int count = 0;
+            for (int i = 0; i < notices.length(); i++) {
+                JSONObject field = notices.getJSONObject(i);
+                if ("prep_injectable_only_notice".equals(field.getString("key"))) {
+                    count++;
+                    assertTrue(field.getString("text").startsWith(noticePrefix));
+                    assertEquals("warning", field.getString("toaster_type"));
+                }
+            }
+            assertEquals(1, count);
+            assertNoOralChoice(offered, "prep_preferred_type", "oral_prep");
+            assertNoOralChoice(offered, "prep_drug_offered", "tdf_ftc");
+
+            // Emulate a stale pre-filter form return to exercise write-time enforcement.
+            JSONObject stale = new JSONObject(initiation.getJsonPayload());
+            JSONObject step2 = stale.getJSONObject("step2");
+            JSONObject preference = getFieldJSONObject(step2.getJSONArray("fields"), "prep_preferred_type");
+            preference.put("value", "oral_prep").put("is_visible", true);
+            stale.getJSONObject("step1").put("fields", new JSONArray());
+            step2.put("fields", new JSONArray().put(preference));
+            host.deliver(new Intent().putExtra(Constants.JSON_FORM_EXTRA.JSON, stale.toString()));
+            idle();
+            assertNull(host.error, host.error);
+            assertEquals(saved.getFormSubmissionId(), screening.submission());
+            assertNull(answer(visits.getPrEPVisit(CLIENT, saved.getVisitId(), screening.submission()),
+                    "prep_preferred_type"));
+            var blockedSave = ShadowDialog.getLatestDialog();
+            assertNotNull(host.error, blockedSave);
+            assertNotEquals(beforeSave, blockedSave);
+            assertTrue(blockedSave instanceof androidx.appcompat.app.AlertDialog && blockedSave.isShowing());
+            TextView blockedSaveMessage = blockedSave.findViewById(android.R.id.message);
+            assertTrue(blockedSaveMessage.getText().toString().startsWith(noticePrefix));
+            blockedSave.dismiss();
+
+            // Represent an older draft containing an oral preference, then try normal Submit.
+            Event event = GSON.fromJson(saved.getJson(), Event.class);
+            event.addObs(obs("prep_preferred_type", "oral_prep"));
+            replaceScreeningSnapshots(saved, new JSONObject(GSON.toJson(event)));
+            var visitType = mock(BaseKvpVisitAction.class);
+            when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
+            host.addVisitType(visitType);
+            host.submitVisit();
+            idle();
+            assertTrue(visits.isPrEPVisitDraft(saved.getVisitId()));
+            assertFalse(host.closedAfterSubmit);
+            var blockedSubmit = ShadowDialog.getLatestDialog();
+            assertNotNull(host.error, blockedSubmit);
+            assertNotEquals(blockedSave, blockedSubmit);
+            assertTrue(blockedSubmit instanceof androidx.appcompat.app.AlertDialog && blockedSubmit.isShowing());
+            TextView blockedSubmitMessage = blockedSubmit.findViewById(android.R.id.message);
+            assertTrue(blockedSubmitMessage.getText().toString().startsWith(noticePrefix));
+            blockedSubmit.dismiss();
+        }
+    }
+
+    private static void assertNoOralChoice(JSONObject initiation, String key, String oralCode) throws Exception {
+        JSONObject field = getFieldJSONObject(initiation.getJSONObject("step2").getJSONArray("fields"), key);
+        JSONArray options = field.getJSONArray("options");
+        assertTrue(options.length() > 0);
+        assertNull(getFieldJSONObject(options, oralCode));
     }
 
     @Test

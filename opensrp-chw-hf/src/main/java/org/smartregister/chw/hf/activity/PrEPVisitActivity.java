@@ -427,7 +427,6 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
                 reasonsEdited = (Boolean) value;
             }
         }
-        boolean screening = Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(activeCard);
         visitInteractor.saveCard(activeCard, preparedCard, payload, reasonsEdited, (outcome, visitId, submissionId) -> {
             if (!isFinishing() && !isDestroyed()) {
                 if (outcome == SaveOutcome.SAVED) {
@@ -438,9 +437,6 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
                     }
                 }
                 finishSave(outcome);
-                if (screening && outcome == SaveOutcome.SAVED) {
-                    showAcceptedScreeningWarning(visitId, submissionId);
-                }
             }
         });
     }
@@ -496,7 +492,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         } else if (outcome == SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL) {
             displayToast(getString(R.string.prep_creatinine_replacement_before_original));
         } else if (outcome == SaveOutcome.INJECTABLE_ONLY) {
-            showAcceptedScreeningWarning(getIntent().getStringExtra(VISIT_ID), getIntent().getStringExtra(SUBMISSION_ID));
+            showInjectableOnlyRejection(getIntent().getStringExtra(VISIT_ID), getIntent().getStringExtra(SUBMISSION_ID));
         } else if (outcome == SaveOutcome.FAILED) {
             displayToast(getString(org.smartregister.chw.kvp.R.string.error_unable_save_visit));
         }
@@ -513,7 +509,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         }
     }
 
-    private void showAcceptedScreeningWarning(String visitId, String submissionId) {
+    private void showInjectableOnlyRejection(String visitId, String submissionId) {
         if (getIntent().getBooleanExtra(HISTORY_EDIT, false)) {
             return;
         }
