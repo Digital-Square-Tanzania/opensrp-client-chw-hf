@@ -48,6 +48,10 @@ public final class PrEPScreeningInjectableRestriction {
             this.field = field;
             this.codes = Arrays.asList(codes);
         }
+
+        boolean matches(String answer) {
+            return answer != null && codes.contains(answer);
+        }
     }
 
     private PrEPScreeningInjectableRestriction() {
@@ -102,8 +106,9 @@ public final class PrEPScreeningInjectableRestriction {
                 continue;
             }
             String answer = singleCodedAnswer(event, reason.field);
-            if (answer != null && reason.codes.contains(answer) && sameDayDetail(details, reason.field, draft, screeningDay)
-                    && linkedAnswer(details.get(reason.field).get(0), reason.field, answer)) {
+            if (reason.matches(answer) && sameDayDetail(details, reason.field, draft, screeningDay)
+                    && linkedAnswer(details.get(reason.field).get(0), reason.field, answer)
+                    && (reason != Reason.HYPERTENSION_TREATMENT || hasApplicableHypertension(draft, details, event, screeningDay))) {
                 reasons.add(reason);
             }
         }
@@ -119,6 +124,25 @@ public final class PrEPScreeningInjectableRestriction {
             }
         }
         return reasons;
+    }
+
+    private static boolean hasApplicableHypertension(Visit draft, Map<String, List<VisitDetail>> details,
+                                                     Event event, LocalDate day) {
+        String statusField = PrEPScreeningHypertension.STATUS;
+        if (!hasObservation(event, statusField) && !details.containsKey(statusField)) {
+            // Older accepted drafts may contain just the canonical treatment code.
+            return true;
+        }
+        String status = verifiedCurrentAnswer(draft, details, event, day, statusField);
+        return PrEPScreeningHypertension.treatmentBranch(status,
+                verifiedCurrentAnswer(draft, details, event, day, PrEPScreeningHypertension.SYSTOLIC),
+                verifiedCurrentAnswer(draft, details, event, day, PrEPScreeningHypertension.DIASTOLIC)) != null;
+    }
+
+    private static String verifiedCurrentAnswer(Visit draft, Map<String, List<VisitDetail>> details,
+                                                Event event, LocalDate day, String field) {
+        String answer = singleCodedAnswer(event, field);
+        return linkedDetail(draft, details, event, field, answer, day) == null ? null : answer;
     }
 
     /**
@@ -382,7 +406,7 @@ public final class PrEPScreeningInjectableRestriction {
         return date != null && clinicDay.equals(PrEPScreeningHivHistory.clinicDay(date.getTime()));
     }
 
-    private static String singleCodedAnswer(Event event, String field) {
+    static String singleCodedAnswer(Event event, String field) {
         if (event == null || event.getObs() == null) {
             return null;
         }

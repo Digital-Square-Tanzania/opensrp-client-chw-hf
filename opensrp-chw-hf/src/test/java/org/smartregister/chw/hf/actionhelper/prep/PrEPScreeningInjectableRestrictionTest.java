@@ -87,6 +87,39 @@ public class PrEPScreeningInjectableRestrictionTest {
     }
 
     @Test
+    public void knownOrScreenedHighHypertensionMustMatchTheCurrentEventAndDetails() {
+        add("hypertension_treatment", "referred");
+        stage();
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons()); // Treatment-only legacy draft.
+
+        replace("hypertension_screening", "not_screened");
+        replace("hypertension_systolic", "141");
+        replace("hypertension_diastolic", "91");
+        stage();
+        assertEquals(Set.of(), reasons());
+
+        replace("hypertension_screening", "already_has_hypertension");
+        replace("hypertension_systolic", "140");
+        replace("hypertension_diastolic", "90");
+        stage();
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+
+        replace("hypertension_screening", "screened");
+        stage();
+        assertEquals(Set.of(), reasons());
+        replace("hypertension_diastolic", "91");
+        stage();
+        assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+
+        details.get("hypertension_diastolic").get(0).setDetails("90");
+        assertEquals(Set.of(), reasons());
+        replace("hypertension_diastolic", "91");
+        stage();
+        details.remove("hypertension_screening");
+        assertEquals(Set.of(), reasons());
+    }
+
+    @Test
     public void eligibleReturnWithSavedNegativeAndIndependentReasonGetsRestriction() {
         transferIn();
         replace("visit_type", "returning_client");

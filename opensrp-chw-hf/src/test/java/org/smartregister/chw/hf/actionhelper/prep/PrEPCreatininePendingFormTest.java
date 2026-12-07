@@ -134,16 +134,20 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("CREATE TABLE event(formSubmissionId TEXT PRIMARY KEY, baseEntityId TEXT, eventType TEXT, "
                 + "syncStatus TEXT, json TEXT)");
         db.execSQL("CREATE TABLE ec_prep_register(base_entity_id TEXT PRIMARY KEY, prep_status TEXT, is_closed INTEGER, "
-                + "prep_initiation_date TEXT, crcl_results TEXT, crcl_test_date TEXT, hcv_test_date TEXT, hbv_test_date TEXT)");
+                + "prep_initiation_date TEXT, crcl_results TEXT, crcl_test_date TEXT, hcv_test_date TEXT, hbv_test_date TEXT,"
+                + " kvp_test_date TEXT)");
         db.execSQL("INSERT INTO ec_prep_register(base_entity_id, is_closed) VALUES (?, 0)", new Object[]{CLIENT});
         db.execSQL("CREATE TABLE ec_prep_hepatitis_and_crcl_test_results(entity_id TEXT, "
                 + "base_entity_id TEXT PRIMARY KEY, form_submission_id TEXT, test_results TEXT, test_date TEXT, test_type TEXT)");
         db.execSQL("CREATE TABLE ec_family_member(base_entity_id TEXT PRIMARY KEY, unique_id TEXT, relational_id TEXT, "
-                + "dob TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, gender TEXT, phone_number TEXT, first_name_normalized TEXT)");
-        db.execSQL("INSERT INTO ec_family_member(base_entity_id, dob, gender) VALUES (?, '2000-01-01', 'Male')",
+                + "dob TEXT, first_name TEXT, middle_name TEXT, last_name TEXT, gender TEXT, phone_number TEXT,"
+                + " other_phone_number TEXT, first_name_normalized TEXT)");
+        db.execSQL("INSERT INTO ec_family_member(base_entity_id, dob, gender, relational_id)"
+                        + " VALUES (?, '2000-01-01', 'Male', 'synthetic-family')",
                 new Object[]{CLIENT});
         db.execSQL("CREATE TABLE ec_family(base_entity_id TEXT PRIMARY KEY, first_name TEXT, primary_caregiver TEXT, "
                 + "family_head TEXT, village_town TEXT)");
+        db.execSQL("INSERT INTO ec_family(base_entity_id) VALUES ('synthetic-family')");
         db.execSQL("CREATE TABLE ec_anc_register(base_entity_id TEXT, is_closed INTEGER)");
         db.execSQL("CREATE TABLE ec_pregnancy_outcome(base_entity_id TEXT, is_closed INTEGER)");
         db.execSQL("CREATE TABLE ec_prep_followup(base_entity_id TEXT PRIMARY KEY, entity_id TEXT)");
@@ -820,6 +824,266 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void currentHypertensionFreshNotScreenedIsUnrestrictedInEnglish() throws Exception {
+        checkFreshNotScreened("en");
+    }
+
+    @Test
+    public void currentHypertensionFreshNotScreenedIsUnrestrictedInKiswahili() throws Exception {
+        checkFreshNotScreened("sw");
+    }
+
+    private void checkFreshNotScreened(String language) throws Exception {
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit initial = draft("fresh-not-screened", "returning_client");
+        Visit saved;
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            answerRenalPrerequisites(screening.form());
+            finishHypertensionScreening(screening.form());
+            assertHypertensionNotice(screening.form(), null);
+            saved = screening.save();
+            assertEquals("not_screened", answer(saved, "hypertension_screening"));
+            assertNull(answer(saved, "hypertension_treatment"));
+            assertTrue(hypertensionRestrictionReadback(saved).isEmpty());
+        }
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            assertHypertensionNotice(reopened.form(), null);
+            assertHypertensionInitiationOptions(reopened, language, false);
+        }
+    }
+
+    @Test
+    public void currentHypertensionApplicableReferralStillBlocksOralSaveAndSubmit() throws Exception {
+        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)", "hypertension_treatment", "referred");
+    }
+
+    @Test
+    public void currentHypertensionClearsSavedReferralAndRestoresOralOptionsInEnglish() throws Exception {
+        checkHypertensionChange("en", "referred", false);
+    }
+
+    @Test
+    public void currentHypertensionClearsSavedDiscontinuationAndRestoresOralOptionsInKiswahili() throws Exception {
+        checkHypertensionChange("sw", "discontinued", false);
+    }
+
+    @Test
+    public void currentHypertensionClearsOnlyHypertensionWhenVerifiedKidneyDiseaseStillApplies() throws Exception {
+        checkHypertensionChange("sw", "referred", true);
+    }
+
+    @Test
+    public void currentHypertensionReadbackIgnoresInconsistentSavedNotScreenedTreatment() throws Exception {
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit stale = hypertensionDraft("not_screened", "referred", false);
+        assertEquals("referred", answer(stale, "hypertension_treatment"));
+        assertTrue(hypertensionRestrictionReadback(stale).isEmpty());
+        try (Screening screening = launch(stale, "returning_client", "sw")) {
+            assertHypertensionNotice(screening.form(), null);
+            assertHypertensionInitiationOptions(screening, "sw", false);
+        }
+    }
+
+    @Test
+    public void currentHypertensionSaveClearsStaleCanonicalTreatmentWhenChoicesAreHeld() throws Exception {
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit stale = draft("held-hypertension", "returning_client", obs("blood_pressure", "treated"),
+                obs("hypertension_treatment", "referred"));
+        try (Screening screening = launch(stale, "returning_client", "en")) {
+            var form = screening.form();
+            assertEquals("legacy", form.getmJSONObject().getJSONObject("global").getString("prep_hypertension_evidence"));
+            assertNull(field(form.getmJSONObject(), "hypertension_treatment"));
+            answerRenalPrerequisites(form);
+            finishHypertensionScreening(form);
+            Visit saved = screening.save();
+            assertEquals("treated", answer(saved, "blood_pressure"));
+            assertEquals("not_screened", answer(saved, "hypertension_screening"));
+            assertNull(answer(saved, "hypertension_treatment"));
+            assertFalse(details.getPrEPVisitDetails(saved.getVisitId()).stream()
+                    .anyMatch(detail -> "hypertension_treatment".equals(detail.getVisitKey())));
+        }
+    }
+
+    private Visit hypertensionDraft(String status, String treatment, boolean renal) throws Exception {
+        return draft("current-hypertension", "returning_client",
+                obs("prep_status", "discontinued_quit"), obs("condoms_given", "no"),
+                obs("prep_hiv_testing", "tested_received_results"), obs("prep_hiv_result", "negative"),
+                obs("client_weight", "60"), obs("acute_hiv", "no"), obs("diabetes_screening", "not_screened"),
+                obs("kidney_disease", renal ? "not_treated" : "no_disease"),
+                obs("hypertension_screening", status), obs("hypertension_treatment", treatment),
+                obs("hypertension_systolic", "140"), obs("hypertension_diastolic", "90"));
+    }
+
+    private void checkHypertensionChange(String language, String previousTreatment, boolean renal) throws Exception {
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit initial = hypertensionDraft("already_has_hypertension", previousTreatment, renal);
+        var hypertension = PrEPScreeningInjectableRestriction.Reason.HYPERTENSION_TREATMENT;
+        var kidney = PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE;
+        var withHypertension = renal ? java.util.Set.of(hypertension, kidney) : java.util.Set.of(hypertension);
+        var withoutHypertension = renal ? java.util.Set.of(kidney) : java.util.Set.<PrEPScreeningInjectableRestriction.Reason>of();
+        if (renal) {
+            // Use the normal writer to produce the exact renal event/date and linked details.
+            try (Screening screening = launch(initial, "returning_client", language)) {
+                finishHypertensionScreening(screening.form());
+                initial = screening.save();
+            }
+        }
+        assertEquals(withHypertension, hypertensionRestrictionReadback(initial));
+        Visit cleared;
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            var form = screening.form();
+            finishHypertensionScreening(form);
+            assertHypertensionNotice(form, withHypertension);
+            select(form, "hypertension_screening", "not_screened");
+            assertHypertensionNotice(form, withoutHypertension);
+            cleared = screening.save();
+        }
+        assertNotEquals(initial.getFormSubmissionId(), cleared.getFormSubmissionId());
+        assertEquals("not_screened", answer(cleared, "hypertension_screening"));
+        assertNull(answer(cleared, "hypertension_treatment"));
+        assertEquals(withoutHypertension, hypertensionRestrictionReadback(cleared));
+        try (Screening reopened = launch(cleared, "returning_client", language)) {
+            assertHypertensionNotice(reopened.form(), withoutHypertension);
+            assertHypertensionInitiationOptions(reopened, language, renal);
+        }
+        Visit referred;
+        try (Screening screening = launch(cleared, "returning_client", language)) {
+            var form = screening.form();
+            select(form, "hypertension_screening", "screened");
+            widget(form, EditText.class, "hypertension_systolic_screened", null).setText("141");
+            widget(form, EditText.class, "hypertension_diastolic_screened", null).setText("90");
+            PrEPScreeningPresentationTest.settle(form);
+            select(form, "hypertension_treatment_new", "referred");
+            assertHypertensionNotice(form, withHypertension);
+            referred = screening.save();
+        }
+        assertEquals("referred", answer(referred, "hypertension_treatment"));
+        assertEquals(withHypertension, hypertensionRestrictionReadback(referred));
+        Visit saved;
+        try (Screening reopened = launch(referred, "returning_client", language)) {
+            var form = reopened.form();
+            assertHypertensionNotice(form, withHypertension);
+            widget(form, EditText.class, "hypertension_systolic_screened", null).setText("140");
+            assertHypertensionNotice(form, withoutHypertension);
+            select(form, "hypertension_screening", "not_screened");
+            assertHypertensionNotice(form, withoutHypertension);
+            saved = reopened.save();
+        }
+        assertEquals("not_screened", answer(saved, "hypertension_screening"));
+        assertNull(answer(saved, "hypertension_treatment"));
+        assertFalse(details.getPrEPVisitDetails(saved.getVisitId()).stream()
+                .anyMatch(detail -> "hypertension_treatment".equals(detail.getVisitKey())));
+        assertEquals(withoutHypertension, hypertensionRestrictionReadback(saved));
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            assertHypertensionNotice(reopened.form(), withoutHypertension);
+            assertHypertensionInitiationOptions(reopened, language, renal);
+        }
+        if (!renal) {
+            // Exercise the Submit guard against the formerly stale restriction.
+            Event event = GSON.fromJson(saved.getJson(), Event.class);
+            event.addObs(obs("prep_preferred_type", "oral_prep"));
+            saved = replaceScreeningSnapshots(saved, new JSONObject(GSON.toJson(event)));
+            try (Screening reopened = launch(saved, "returning_client", language)) {
+                var visitType = mock(BaseKvpVisitAction.class);
+                when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
+                reopened.host.addVisitType(visitType);
+                reopened.host.submitVisit();
+                idle();
+                assertTrue(reopened.host.error, reopened.host.closedAfterSubmit);
+                assertFalse(visits.isPrEPVisitDraft(saved.getVisitId()));
+            }
+            Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+            assertEquals("oral_prep", answer(submitted, "prep_preferred_type"));
+            assertNull(answer(submitted, "hypertension_treatment"));
+        }
+    }
+
+    private static void finishHypertensionScreening(KvpJsonWizardFormActivity form) throws Exception {
+        if (widget(form, RadioButton.class, "kidney_disease", "no_disease").isShown()
+                && !widget(form, RadioButton.class, "kidney_disease", "not_treated").isChecked()) {
+            select(form, "kidney_disease", "no_disease");
+            select(form, "nephrotoxic_drugs", "no");
+            if (widget(form, RadioButton.class, "tested_crcl", "no").isShown()) {
+                select(form, "tested_crcl", "no");
+            }
+        }
+        if (widget(form, RadioButton.class, "kidney_disease_treatment_known", "not_started").isShown()) {
+            select(form, "kidney_disease_treatment_known", "not_started");
+        }
+        finishEligibleAnswers(form);
+        PrEPScreeningPresentationTest.settle(form);
+    }
+
+    private java.util.Set<PrEPScreeningInjectableRestriction.Reason> hypertensionRestrictionReadback(Visit visit) {
+        return PrEPScreeningInjectableRestriction.verifiedReasons(visits, visit,
+                VisitUtils.getVisitGroups(details.getPrEPVisitDetails(visit.getVisitId())), CLIENT,
+                visit.getVisitId(), visit.getFormSubmissionId(), PrEPScreeningHivHistory.clinicDay());
+    }
+
+    private static void assertHypertensionNotice(KvpJsonWizardFormActivity form,
+            java.util.Set<PrEPScreeningInjectableRestriction.Reason> reasons) throws Exception {
+        PrEPScreeningPresentationTest.settle(form);
+        if (reasons == null || reasons.isEmpty()) {
+            assertFalse(widget(form, View.class, PrEPInitiationRestrictionNotice.SCREENING_NOTICE, null).isShown());
+        } else {
+            PrEPScreeningPresentationTest.assertInfoNotice(form,
+                    PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, form));
+        }
+    }
+
+    private void assertHypertensionInitiationOptions(Screening screening, String language, boolean blocked)
+            throws Exception {
+        var host = screening.host;
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, host, "visitInteractor");
+        var context = RuntimeEnvironment.getApplication();
+        var evaluate = PrEPVisitInteractor.class.getDeclaredMethod("evaluatePrEPInitiation", Map.class, String.class);
+        evaluate.setAccessible(true);
+        evaluate.invoke(interactor, VisitUtils.getVisitGroups(details.getPrEPVisitDetails(screening.visitId)),
+                "returning_client");
+        var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
+        var action = (BaseKvpVisitAction) actions.get(context.getString(R.string.prep_initiation));
+        assertNotNull(action);
+        host.open(interactor, action);
+        var request = Shadow.<ShadowActivity>extract(host).getNextStartedActivityForResult();
+        assertNotNull(host.error, request);
+        assertEquals(Constants.REQUEST_CODE_GET_JSON, request.requestCode);
+        var form = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+        var fields = form.getJSONObject("step2").getJSONArray("fields");
+        assertEquals(!blocked, getFieldJSONObject(getFieldJSONObject(fields, "prep_preferred_type")
+                .getJSONArray("options"), "oral_prep") != null);
+        assertEquals(!blocked, getFieldJSONObject(getFieldJSONObject(fields, "prep_drug_offered")
+                .getJSONArray("options"), "tdf_ftc") != null);
+        String previousStatus = form.getJSONObject("global").getString("prep_status");
+        var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, request.intent);
+        controller.get().setTheme(R.style.HFTheme_NoActionBar);
+        try (var mounted = controller.setup()) {
+            var activity = mounted.get();
+            PrEPScreeningPresentationTest.settle(activity);
+            String statusField = "discontinued_quit".equals(previousStatus)
+                    ? "prep_status_was_discontinued" : "prep_status_not_discontinued";
+            select(activity, statusField, "re_start");
+            PrEPScreeningPresentationTest.settle(activity);
+            String priorDate = "original_prep_initiation_date_for_continuing_clients";
+            if (widget(activity, EditText.class, priorDate, null).isShown()) {
+                PrEPPreferredTypeFormTest.chooseDate(activity, priorDate,
+                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().minusMonths(1).toString()));
+            }
+            PrEPPreferredTypeFormTest.next(activity);
+            PrEPScreeningPresentationTest.settle(activity);
+            assertTrue(widget(activity, RadioButton.class, "prep_preferred_type", "len_injection").isShown());
+            if (!blocked) {
+                var oral = widget(activity, RadioButton.class, "prep_preferred_type", "oral_prep");
+                assertTrue(oral.isShown() && oral.isEnabled());
+                assertEquals("sw".equals(language) ? "PrEP ya Vidonge" : "Oral PrEP (tablets)",
+                        oral.getText().toString());
+                select(activity, "prep_preferred_type", "oral_prep");
+                assertTrue(oral.isChecked());
+                assertTrue(widget(activity, RadioButton.class, "prep_drug_offered", "tdf_ftc").isShown());
+            }
+        }
+    }
+
+    @Test
     public void restrictedScreeningReopensWithOnlyTheSavedDecisionInEnglish() throws Exception {
         checkRestrictedScreeningReopen("en",
                 "Injectable PrEP only (not oral):\nuses medicine that affects the kidneys (nephrotoxic drugs)",
@@ -960,6 +1224,7 @@ public class PrEPCreatininePendingFormTest {
                                                  String evidenceValue) throws Exception {
         boolean knownKidney = "kidney_disease".equals(evidenceField);
         boolean lowClearance = "prep_crcl_lab_ml_min".equals(evidenceField);
+        boolean hypertension = "hypertension_treatment".equals(evidenceField);
         // The restriction compares saved detail timestamps against the exact ordinary visit day.
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
@@ -968,10 +1233,18 @@ public class PrEPCreatininePendingFormTest {
         try (Screening screening = launch(initial, "returning_client", language)) {
             var form = screening.form();
             select(form, "diabetes_screening", "not_screened");
-            select(form, "hypertension_screening", "not_screened");
+            select(form, "hypertension_screening", hypertension ? "already_has_hypertension" : "not_screened");
+            if (hypertension) {
+                widget(form, EditText.class, "hypertension_systolic_known", null).setText("140");
+                widget(form, EditText.class, "hypertension_diastolic_known", null).setText("90");
+                select(form, "hypertension_treatment_known", evidenceValue);
+            }
             select(form, "kidney_disease", knownKidney ? "not_treated" : "no_disease");
             if (knownKidney) {
                 select(form, "kidney_disease_treatment_known", "not_started");
+            } else if (hypertension) {
+                select(form, "nephrotoxic_drugs", "no");
+                select(form, "tested_crcl", "no");
             } else if (!lowClearance) {
                 select(form, "nephrotoxic_drugs", "yes");
             } else {
@@ -989,7 +1262,8 @@ public class PrEPCreatininePendingFormTest {
             }
             finishEligibleAnswers(form);
             PrEPScreeningPresentationTest.settle(form);
-            assertRenalReason(form, knownKidney || lowClearance ? PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE
+            assertRenalReason(form, hypertension ? PrEPScreeningInjectableRestriction.Reason.HYPERTENSION_TREATMENT
+                    : knownKidney || lowClearance ? PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE
                     : PrEPScreeningInjectableRestriction.Reason.NEPHROTOXIC_MEDICINE);
             var beforeSave = ShadowDialog.getLatestDialog();
             Visit saved = screening.save();

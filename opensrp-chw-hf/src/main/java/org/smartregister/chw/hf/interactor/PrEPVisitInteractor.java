@@ -42,6 +42,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHepatitis;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHtsPrefill;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningStiEducationPrefill;
@@ -1285,7 +1286,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
-                PrEPCreatinineFollowUp.verifySave(savedCard, new JSONObject(card.preparedForm), visitRepository(),
+                JSONObject prepared = new JSONObject(card.preparedForm);
+                PrEPScreeningHypertension.discardInactiveTreatment(savedCard, prepared, cardFields);
+                PrEPCreatinineFollowUp.verifySave(savedCard, prepared, visitRepository(),
                         visitId, now.getTime());
                 PrEPCreatinineLoss.prepareSave(savedCard, new JSONObject(card.preparedForm), cardFields,
                         visitRepository().getReadableDatabase(), clinicDay);

@@ -51,14 +51,12 @@ public final class PrEPInitiationRestrictionNotice {
         }
     }
 
-    /** Ordinary Screening can gain or lose renal reasons before the edited card is saved. */
+    /** Ordinary Screening can gain or lose current reasons before the edited card is saved. */
     public static void prepareScreening(JSONObject form, Set<Reason> savedReasons, JSONObject history)
             throws JSONException {
         JSONArray retained = new JSONArray();
-        for (Reason reason : savedReasons) {
-            if (reason == Reason.DIABETES_TREATMENT || reason == Reason.HYPERTENSION_TREATMENT) {
-                retained.put(reason.name());
-            }
+        if (savedReasons.contains(Reason.DIABETES_TREATMENT)) {
+            retained.put(Reason.DIABETES_TREATMENT.name());
         }
         // Native Form's global map contains only scalar values.
         form.put(SCREENING_HISTORY, history.put("retained", retained));
@@ -72,12 +70,13 @@ public final class PrEPInitiationRestrictionNotice {
             return null;
         }
         Set<Reason> reasons = PrEPCreatinineRestrictionEvidence.screeningReasons(form, history);
+        if (Reason.HYPERTENSION_TREATMENT.matches(PrEPScreeningHypertension.activeTreatment(form))) {
+            reasons.add(Reason.HYPERTENSION_TREATMENT);
+        }
         JSONArray retained = history.optJSONArray("retained");
-        for (Reason reason : List.of(Reason.DIABETES_TREATMENT, Reason.HYPERTENSION_TREATMENT)) {
-            for (int index = 0; index < retained.length(); index++) {
-                if (reason.name().equals(retained.optString(index))) {
-                    reasons.add(reason);
-                }
+        for (int index = 0; retained != null && index < retained.length(); index++) {
+            if (Reason.DIABETES_TREATMENT.name().equals(retained.optString(index))) {
+                reasons.add(Reason.DIABETES_TREATMENT);
             }
         }
         return reasons;

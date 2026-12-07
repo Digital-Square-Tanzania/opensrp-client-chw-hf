@@ -2,6 +2,8 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
+import com.vijay.jsonwizard.utils.Utils;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -13,19 +15,25 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.TreatmentField;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.clientandeventmodel.Event;
 
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class PrEPScreeningHypertension {
-    private static final String STATUS = "hypertension_screening";
+    static final String STATUS = "hypertension_screening";
+    static final String SYSTOLIC = "hypertension_systolic";
+    static final String DIASTOLIC = "hypertension_diastolic";
     private static final String LEGACY = "blood_pressure";
     private static final List<String> LEGACY_CODES = Arrays.asList("treated", "not_treated", "normal");
     private static final String MODE = "prep_hypertension_mode";
     private static final String EVIDENCE = "prep_hypertension_evidence";
-    private static final String TREATMENT = "hypertension_treatment";
+    static final String TREATMENT = "hypertension_treatment";
+    private static final String NEW_TREATMENT = TREATMENT + "_new";
+    private static final String KNOWN_TREATMENT = TREATMENT + "_known";
     private static final Map<String, Treatment> CODES = new HashMap<>();
     private static final TreatmentField TREATMENT_FIELD;
 
@@ -61,8 +69,8 @@ public final class PrEPScreeningHypertension {
         removeField(fields, LEGACY);
         global.put(MODE, "ordinary");
         String status = savedValue(details, STATUS);
-        restoreReading(fields, details, status, "hypertension_systolic");
-        restoreReading(fields, details, status, "hypertension_diastolic");
+        restoreReading(fields, details, status, SYSTOLIC);
+        restoreReading(fields, details, status, DIASTOLIC);
         String hold = PrEPScreeningLegacyEvidence.currentHold(visits, clientId, visitId, submissionId,
                 details == null ? null : details.get(LEGACY), LEGACY, LEGACY_CODES);
         if (hold != null) {
@@ -82,8 +90,8 @@ public final class PrEPScreeningHypertension {
 
         boolean noHistory = result.evidence == EvidenceState.NO_EARLIER_ANSWER;
         global.put(EVIDENCE, noHistory ? "no_history" : "verified");
-        JSONObject newlyDetected = getFieldJSONObject(fields, TREATMENT + "_new");
-        JSONObject alreadyKnown = getFieldJSONObject(fields, TREATMENT + "_known");
+        JSONObject newlyDetected = getFieldJSONObject(fields, NEW_TREATMENT);
+        JSONObject alreadyKnown = getFieldJSONObject(fields, KNOWN_TREATMENT);
         JSONArray allOptions = alreadyKnown.getJSONArray("options");
         JSONArray verifiedOptions = new JSONArray();
         for (int i = 0; i < allOptions.length(); i++) {
@@ -98,14 +106,62 @@ public final class PrEPScreeningHypertension {
         }
 
         String saved = savedValue(details, TREATMENT);
-        JSONObject branch = "already_has_hypertension".equals(status) ? alreadyKnown : newlyDetected;
-        JSONArray options = branch.getJSONArray("options");
-        for (int i = 0; i < options.length(); i++) {
-            if (saved.equals(options.getJSONObject(i).getString("key"))) {
-                branch.put("value", saved);
-                break;
-            }
+        String branchKey = treatmentBranch(status, savedValue(details, SYSTOLIC), savedValue(details, DIASTOLIC));
+        JSONObject branch = branchKey == null ? null : getFieldJSONObject(fields, branchKey);
+        if (isOffered(branch, saved)) {
+            branch.put("value", saved);
         }
+    }
+
+    /** The live notice follows the provider's active radio choice, not the hidden calculated value. */
+    static String activeTreatment(JSONObject form) {
+        JSONObject global = form.optJSONObject("global");
+        if (global == null || !"ordinary".equals(global.optString(MODE))) {
+            return null;
+        }
+        String evidence = global.optString(EVIDENCE);
+        if (!"no_history".equals(evidence) && !"verified".equals(evidence)) {
+            return null;
+        }
+        JSONArray fields = form.optJSONObject("step1").optJSONArray("fields");
+        String key = treatmentBranch(formValue(fields, STATUS), formValue(fields, SYSTOLIC + "_screened"),
+                formValue(fields, DIASTOLIC + "_screened"));
+        JSONObject branch = key == null ? null : getFieldJSONObject(fields, key);
+        String choice = branch == null ? null : Utils.getValueAfterTranslation(branch);
+        return isOffered(branch, choice) ? choice : null;
+    }
+
+    static String treatmentBranch(String status, String systolic, String diastolic) {
+        if ("already_has_hypertension".equals(status)) {
+            return KNOWN_TREATMENT;
+        }
+        return "screened".equals(status) && "high".equals(screenedResult(systolic, diastolic))
+                ? NEW_TREATMENT : null;
+    }
+
+    /** A held transition can omit the calculated field, so explicitly retire an inactive current answer. */
+    public static void discardInactiveTreatment(Event card, JSONObject prepared, Set<String> changed) {
+        JSONObject global = prepared.optJSONObject("global");
+        if (global == null || !"ordinary".equals(global.optString(MODE))) {
+            return;
+        }
+        String status = PrEPScreeningInjectableRestriction.singleCodedAnswer(card, STATUS);
+        if ("not_screened".equals(status) || "screened".equals(status) && "normal".equals(screenedResult(
+                PrEPScreeningInjectableRestriction.singleCodedAnswer(card, SYSTOLIC),
+                PrEPScreeningInjectableRestriction.singleCodedAnswer(card, DIASTOLIC)))) {
+            changed.add(TREATMENT);
+            card.getObs().removeIf(obs -> TREATMENT.equals(obs.getFormSubmissionField()));
+        }
+    }
+
+    private static String formValue(JSONArray fields, String key) {
+        JSONObject field = getFieldJSONObject(fields, key);
+        return field == null ? null : Utils.getValueAfterTranslation(field);
+    }
+
+    private static boolean isOffered(JSONObject field, String choice) {
+        return field != null && choice != null && !choice.isEmpty()
+                && getFieldJSONObject(field.optJSONArray("options"), choice) != null;
     }
 
     private static void restoreReading(JSONArray fields, Map<String, List<VisitDetail>> details,
