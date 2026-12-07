@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Package Kituoni tester `1.5.0-Beta8` (versionCode 67) with normal spacing between Dizziness and Other when LEN injection-site effects are hidden in PrEP Initiation (UCSW-457).
+
 - Package Kituoni tester `1.5.0-Beta7` (versionCode 67) with PrEP restrictions based on the current hypertension treatment branch and the saved Screening decision (UCSW-451).
 
 - Package Kituoni tester `1.5.0-Beta6` (versionCode 67) with direct lab-reported creatinine clearance for new PrEP results, preserved legacy serum measurements, and independently due HBV and HCV Screening questions (UCSW-451).

@@ -16,8 +16,10 @@ import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTe
 
 import android.app.Application;
 import android.os.Looper;
+import android.view.View;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
@@ -47,6 +49,7 @@ public class PrEPInjectionSiteFormTest {
     private static final String EFFECTS = PrEPInitiationActionHelper.SIDE_EFFECTS;
     private static final String REASONS = "poor_prep_adherence_reason";
     private static final String DRUG = PrEPDispensing.DRUG;
+    private static final String OTHER_EFFECT = "other_prep_side_effects";
     private static final List<String> LEN_OPTIONS = List.of("mild_swelling_at_injection_site",
             "pain_at_injection_site", "itching_at_injection_site");
     private static final List<String> STOCK_OPTIONS = List.of("nausea", "abdominal_pain", "headache", "diarrhea",
@@ -73,6 +76,142 @@ public class PrEPInjectionSiteFormTest {
             assertEquals(STOCK_OPTIONS, stock);
             assertEquals(LEN_OPTIONS, len);
         }
+    }
+
+    @Test
+    public void measuredRowsAndSpacingStayCorrectInEnglish() throws Exception {
+        verifyMeasuredRowsAndSpacing("en", EN);
+    }
+
+    @Test
+    public void measuredRowsAndSpacingStayCorrectInKiswahili() throws Exception {
+        verifyMeasuredRowsAndSpacing("sw", SW);
+    }
+
+    private static void verifyMeasuredRowsAndSpacing(String language, List<String> labels) throws Exception {
+        JSONObject savedLen;
+        try (ActivityController<KvpJsonWizardFormActivity> controller = open(fixture(language, true, null, false))) {
+            KvpJsonWizardFormActivity activity = controller.get();
+            status(activity, "continuing");
+            assertLayout(activity, language + " initial", false);
+            select(activity, "prep_adherence", "poor");
+            redraw(activity);
+            assertLayout(activity, language + " relevance redraw", false);
+            tap(activity, REASONS, "forgotten");
+            tap(activity, EFFECTS, "others");
+            widget(activity, EditText.class, OTHER_EFFECT, null).setText("Synthetic other");
+            select(activity, "prep_preferred_type", "len_injection");
+            select(activity, DRUG, "len");
+            redraw(activity);
+            assertLayout(activity, language + " switched to LEN", true);
+            for (int i = 0; i < LEN_OPTIONS.size(); i++) {
+                String key = LEN_OPTIONS.get(i);
+                assertEquals(labels.get(i), checkbox(activity, EFFECTS, key).getText().toString());
+                tap(activity, EFFECTS, key);
+                assertTrue(values(activity.getmJSONObject(), EFFECTS).contains(key));
+            }
+            select(activity, "prep_medicine_allergy", "no");
+            chooseDate(activity, PrEPDispensing.DATE, LocalDate.now());
+            widget(activity, EditText.class, PrEPDispensing.DAYS, null).setText("30");
+            chooseDate(activity, "next_visit_date", LocalDate.now().plusDays(30));
+            settle(activity);
+            savedLen = save(activity);
+            assertTrue(values(savedLen, EFFECTS).containsAll(LEN_OPTIONS));
+        }
+
+        JSONObject savedOral;
+        try (ActivityController<KvpJsonWizardFormActivity> controller = open(savedLen)) {
+            KvpJsonWizardFormActivity activity = controller.get();
+            settle(activity);
+            next(activity);
+            assertLayout(activity, language + " reopened LEN", true);
+            for (String key : LEN_OPTIONS) {
+                assertTrue(key, checkbox(activity, EFFECTS, key).isChecked());
+            }
+            select(activity, DRUG, "tdf_ftc");
+            redraw(activity);
+            assertLayout(activity, language + " switched off LEN", false);
+            assertRetainedAnswers(activity);
+            assertEquals(List.of("others"), values(activity.getmJSONObject(), EFFECTS));
+            widget(activity, EditText.class, PrEPDispensing.PILLS, null).setText("30");
+            chooseDate(activity, "next_visit_date", LocalDate.now().plusDays(30));
+            settle(activity);
+            savedOral = save(activity);
+            assertEquals(List.of("others"), values(savedOral, EFFECTS));
+        }
+
+        try (ActivityController<KvpJsonWizardFormActivity> controller = open(savedOral)) {
+            KvpJsonWizardFormActivity activity = controller.get();
+            settle(activity);
+            next(activity);
+            assertLayout(activity, language + " reopened oral", false);
+            assertRetainedAnswers(activity);
+        }
+    }
+
+    private static void assertRetainedAnswers(KvpJsonWizardFormActivity activity) {
+        assertTrue(checkbox(activity, REASONS, "forgotten").isChecked());
+        assertTrue(checkbox(activity, EFFECTS, "others").isChecked());
+        assertEquals("Synthetic other", widget(activity, EditText.class, OTHER_EFFECT, null).getText().toString());
+        for (String key : LEN_OPTIONS) {
+            assertFalse(key, checkbox(activity, EFFECTS, key).isChecked());
+        }
+    }
+
+    private static void redraw(KvpJsonWizardFormActivity activity) {
+        activity.invokeRefreshLogic(null, false, null, null, "step2", false);
+    }
+
+    private static void assertLayout(KvpJsonWizardFormActivity activity, String phase, boolean lenVisible)
+            throws Exception {
+        settle(activity);
+        View decor = activity.getWindow().getDecorView();
+        float density = decor.getResources().getDisplayMetrics().density;
+        int width = Math.round(360 * density);
+        int height = Math.round(780 * density);
+        decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        decor.layout(0, 0, width, height);
+
+        LinearLayout checklist = (LinearLayout) activity.getFormDataView("step2:" + EFFECTS);
+        assertTrue(phase, checklist.isShown());
+        List<String> allOptions = new ArrayList<>(STOCK_OPTIONS);
+        allOptions.addAll(allOptions.indexOf("others"), LEN_OPTIONS);
+        assertEquals(phase, allOptions.size() + 1, checklist.getChildCount()); // Includes the heading.
+        List<Integer> footprints = new ArrayList<>();
+        for (int i = 0; i < allOptions.size(); i++) {
+            String key = allOptions.get(i);
+            CheckBox box = checkbox(activity, EFFECTS, key);
+            View row = (View) box.getParent();
+            assertEquals(phase + " / " + key, row, checklist.getChildAt(i + 1));
+            if (LEN_OPTIONS.contains(key)) {
+                assertEquals(phase + " / " + key, lenVisible, box.isShown());
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
+                footprints.add(row.getVisibility() == View.GONE ? 0
+                        : row.getMeasuredHeight() + lp.topMargin + lp.bottomMargin);
+            }
+        }
+
+        CheckBox appetite = checkbox(activity, EFFECTS, "loss_of_appetite");
+        CheckBox dizziness = checkbox(activity, EFFECTS, "dizziness");
+        CheckBox other = checkbox(activity, EFFECTS, "others");
+        int usualGap = gap(appetite, dizziness);
+        int affectedGap = gap(dizziness, other);
+        System.out.printf("%s: LEN row footprints %s px; checkbox gaps %d / %d px%n",
+                phase, footprints, usualGap, affectedGap);
+        assertTrue(phase, usualGap >= 0);
+        if (lenVisible) {
+            assertTrue(phase, footprints.stream().allMatch(heightPx -> heightPx > 0));
+            assertTrue(phase, affectedGap > usualGap);
+        } else {
+            assertEquals(phase + " / adjacent spacing", usualGap, affectedGap);
+            assertEquals(phase + " / LEN footprints", List.of(0, 0, 0), footprints);
+        }
+    }
+
+    private static int gap(CheckBox before, CheckBox after) {
+        return ((View) after.getParent()).getTop() + after.getTop()
+                - ((View) before.getParent()).getTop() - before.getBottom();
     }
 
     @Test
