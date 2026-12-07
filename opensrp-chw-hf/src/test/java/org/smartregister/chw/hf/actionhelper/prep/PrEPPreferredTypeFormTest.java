@@ -57,14 +57,14 @@ public class PrEPPreferredTypeFormTest {
 
     @Test
     public void otherIsRequiredAndClearsWhenChoiceChangesInEnglish() throws Exception {
-        requiredAndClears("en", "What type of PrEP did the client choose?",
+        requiredAndClears("en", "What type of PrEP does the client prefer?",
                 List.of("Oral PrEP (tablets)", "LEN (injection)", "Other"),
                 "Please specify the preferred PrEP type", "Sample: A  + B.");
     }
 
     @Test
     public void otherIsRequiredAndClearsWhenChoiceChangesInKiswahili() throws Exception {
-        requiredAndClears("sw", "Mteja amechagua aina gani ya PrEP?",
+        requiredAndClears("sw", "Mteja anapendelea aina gani ya PrEP?",
                 List.of("PrEP ya Vidonge", "LEN (sindano)", "Nyingine"),
                 "Tafadhali taja aina ya PrEP aliyochagua mteja", "Mfano: A  na B.");
     }

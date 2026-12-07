@@ -106,14 +106,14 @@ public class PrEPPreferenceHistoryTest {
 
     @Test
     public void rendersExactEnglishHistoryAndRoutesEdit() throws Exception {
-        verifyHistory("en", "What type of PrEP did the client choose?", "Oral PrEP (tablets)", "LEN (injection)",
+        verifyHistory("en", "What type of PrEP does the client prefer?", "Oral PrEP (tablets)", "LEN (injection)",
                 "Other", "Specify the preferred PrEP type");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void rendersExactKiswahiliHistoryAndRoutesEdit() throws Exception {
-        verifyHistory("sw", "Mteja amechagua aina gani ya PrEP?", "PrEP ya Vidonge", "LEN (sindano)",
+        verifyHistory("sw", "Mteja anapendelea aina gani ya PrEP?", "PrEP ya Vidonge", "LEN (sindano)",
                 "Nyingine", "Taja aina ya PrEP aliyochagua mteja");
     }
 
@@ -466,7 +466,7 @@ public class PrEPPreferenceHistoryTest {
         seedProjected("projected-multiple", obs(PREFERENCE, "other"), obs(SPECIFICATION, "Name", "Variant"));
 
         View rendered = openHistory("en");
-        String other = "What type of PrEP did the client choose?\nOther\n";
+        String other = "What type of PrEP does the client prefer?\nOther\n";
         for (String id : List.of("unknown", "no-preference", "multiple-preferences", "duplicate-preferences",
                 "no-json", "wrong-submission")) {
             assertEquals(id, List.of(), rowText(rendered, id));
