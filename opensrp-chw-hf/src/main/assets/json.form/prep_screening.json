@@ -288,7 +288,11 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_ctc_id",
-        "type": "edit_text",
+        "type": "mask_edit_text",
+        "mask": "##-##-####-######",
+        "mask_hint": "______________",
+        "allowed_chars": "0123456789",
+        "edit_type": "number",
         "hint": "{{prep_ctc_id}}",
         "v_required": {
           "value": "true",

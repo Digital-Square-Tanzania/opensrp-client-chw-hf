@@ -342,7 +342,7 @@ public class MarpHtsTest {
     public void validatesOnlyTheTwoApprovedLayoutsAndFormatsWithoutParsingAsANumber() throws Exception {
         JSONObject id = field(form(), CTC_NUMBER);
         Pattern regex = Pattern.compile(id.getJSONObject("v_regex").getString(VALUE));
-        assertFalse(id.has("edit_type"));
+        assertEquals("number", id.getString("edit_type"));
         assertTrue(regex.matcher(RAW_ID).matches());
         assertTrue(regex.matcher(CTC_ID).matches());
         assertEquals(CTC_ID, MarpHts.formatCtcId(RAW_ID));

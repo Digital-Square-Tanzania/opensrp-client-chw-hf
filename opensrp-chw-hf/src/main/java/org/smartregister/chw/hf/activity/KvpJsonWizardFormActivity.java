@@ -14,7 +14,6 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
@@ -165,18 +164,12 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     }
 
     @Override
-    public void addFormDataView(View view) {
-        super.addFormDataView(view);
-        if (view instanceof EditText && "step1:prep_ctc_id".equals(view.getTag(R.id.address))
-                && "PrEP Screening".equals(getmJSONObject().optString(ENCOUNTER_TYPE))
-                && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(getmJSONObject().optString(PROPERTIES_FILE_NAME))) {
-            CtcIdInput.bind((EditText) view);
-        }
-    }
-
-    @Override
     public void setmJSONObject(JSONObject form) {
         if (form != getmJSONObject()) {
+            if (form != null && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
+                    && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString(PROPERTIES_FILE_NAME))) {
+                CtcIdInput.clearInvalidPrefill(form, "prep_ctc_id");
+            }
             pendingHbvCode = null;
             pendingHcvCode = null;
             pendingHepatitis = awaitingInitialForm

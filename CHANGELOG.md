@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Show the localized PrEP Screening hyperglycemia referral prompt for readings above 11.0 mmol/L (#338).
 
-- Format and validate the 14-digit CTC ID in PrEP Screening and MARP HTS (#331).
+- Use the standard Native Form mask to format and validate the 14-digit CTC ID in PrEP Screening and MARP HTS (#331, UCSW-450).
 
 - Open the enrolled client’s PrEP profile after a successful save and retain the form if saving fails (#330).
 

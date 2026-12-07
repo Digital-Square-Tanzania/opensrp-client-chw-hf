@@ -1,101 +1,34 @@
 package org.smartregister.chw.hf.activity;
 
-import android.text.Editable;
-import android.text.InputFilter;
-import android.text.InputType;
-import android.text.Selection;
-import android.text.Spanned;
-import android.text.TextWatcher;
-import android.widget.EditText;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.FIELDS;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.MASK_EDIT_TEXT;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.TYPE;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.V_REGEX;
+import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
-import org.smartregister.chw.hf.utils.MarpHts;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-import java.util.Arrays;
-import java.util.regex.Pattern;
-
-/** Shared native input mask for the two visit forms that capture a CTC ID. */
-final class CtcIdInput implements InputFilter, TextWatcher {
-    private static final int MAX_DIGITS = 14;
-    private static final Pattern DIGITS = Pattern.compile("[0-9]+");
-    private static final Pattern FORMATTED_ID = Pattern.compile("[0-9]{2}-[0-9]{2}-[0-9]{4}-[0-9]{6}");
-
-    private boolean formatting;
-
-    static void bind(EditText field) {
-        CtcIdInput mask = new CtcIdInput();
-        field.setRawInputType(InputType.TYPE_CLASS_NUMBER);
-        InputFilter[] filters = field.getFilters();
-        InputFilter[] withMask = Arrays.copyOf(filters, filters.length + 1);
-        withMask[filters.length] = mask;
-        field.setFilters(withMask);
-        field.addTextChangedListener(mask);
-        mask.afterTextChanged(field.getText());
+final class CtcIdInput {
+    private CtcIdInput() {
     }
 
-    @Override
-    public CharSequence filter(CharSequence source, int start, int end, Spanned dest, int destStart, int destEnd) {
-        if (formatting || start == end) {
-            return null;
-        }
-        CharSequence insertion = source.subSequence(start, end);
-        if ((!DIGITS.matcher(insertion).matches() && !FORMATTED_ID.matcher(insertion).matches())
-                || countDigits(dest, 0, destStart) + countDigits(insertion, 0, insertion.length())
-                + countDigits(dest, destEnd, dest.length()) > MAX_DIGITS) {
-            return dest.subSequence(destStart, destEnd);
-        }
-        return null;
-    }
-
-    @Override
-    public void beforeTextChanged(CharSequence text, int start, int count, int after) {
-    }
-
-    @Override
-    public void onTextChanged(CharSequence text, int start, int before, int count) {
-    }
-
-    @Override
-    public void afterTextChanged(Editable text) {
-        if (formatting) {
-            return;
-        }
-        String value = text.toString();
-        String digits = value.replace("-", "");
-        if (digits.length() > MAX_DIGITS || (!digits.isEmpty() && !DIGITS.matcher(digits).matches())) {
-            return;
-        }
-        String masked = MarpHts.maskCtcDigits(digits);
-        if (masked.equals(value)) {
+    static void clearInvalidPrefill(JSONObject form, String key) {
+        JSONObject step = form == null ? null : form.optJSONObject(STEP1);
+        JSONArray fields = step == null ? null : step.optJSONArray(FIELDS);
+        JSONObject field = fields == null ? null : getFieldJSONObject(fields, key);
+        if (field == null || !MASK_EDIT_TEXT.equals(field.optString(TYPE))) {
             return;
         }
 
-        int selection = Selection.getSelectionEnd(text);
-        int digitsBeforeCaret = countDigits(text, 0, selection);
-        int caret = 0;
-        while (digitsBeforeCaret > 0) {
-            if (masked.charAt(caret++) != '-') {
-                digitsBeforeCaret--;
-            }
+        JSONObject validation = field.optJSONObject(V_REGEX);
+        String value = field.optString(VALUE);
+        // The widget truncates or strips invalid input during hydration. Require re-entry
+        // instead of presenting a different ID as the value from the saved record.
+        if (!value.isEmpty() && validation != null && !value.matches(validation.optString(VALUE))) {
+            field.remove(VALUE);
         }
-        formatting = true;
-        try {
-            text.replace(0, text.length(), masked);
-            if (selection >= 0) {
-                Selection.setSelection(text, caret);
-            }
-        } finally {
-            formatting = false;
-        }
-    }
-
-    private static int countDigits(CharSequence text, int start, int end) {
-        int count = 0;
-        for (int index = start; index < end; index++) {
-            char character = text.charAt(index);
-            if (character >= '0' && character <= '9') {
-                count++;
-            }
-        }
-        return count;
     }
 }

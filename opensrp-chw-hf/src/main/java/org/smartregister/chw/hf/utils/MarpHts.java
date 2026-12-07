@@ -27,19 +27,8 @@ public final class MarpHts {
         if (!UNFORMATTED_CTC_ID.matcher(value).matches()) {
             return value;
         }
-        return maskCtcDigits(value);
-    }
-
-    /** Formats up to 14 ASCII digits, including a partially entered ID. */
-    public static String maskCtcDigits(String digits) {
-        StringBuilder masked = new StringBuilder(digits.length() + 3);
-        for (int index = 0; index < digits.length(); index++) {
-            if (index == 2 || index == 4 || index == 8) {
-                masked.append('-');
-            }
-            masked.append(digits.charAt(index));
-        }
-        return masked.toString();
+        return value.substring(0, 2) + "-" + value.substring(2, 4) + "-"
+                + value.substring(4, 8) + "-" + value.substring(8);
     }
 
     public static void retainRemovedAnswers(Event original, Event replacement) {
