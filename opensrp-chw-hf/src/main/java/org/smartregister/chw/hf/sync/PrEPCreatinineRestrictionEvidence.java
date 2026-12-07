@@ -260,7 +260,8 @@ public final class PrEPCreatinineRestrictionEvidence {
             reasons.add(Reason.KIDNEY_DISEASE);
         }
         boolean currentQualifies = hasCurrent && !low && day.isBefore(LocalDate.parse(collected).plusMonths(6));
-        if (PrEPScreeningDiabetes.diabetesContext(diabetes, glucose) == Boolean.TRUE
+        if (Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(diabetes, glucose,
+                global.optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE)))
                 && !currentQualifies && !history.optBoolean("qualifying")
                 && !history.optBoolean("incomplete") && !unresolved) {
             reasons.add(Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);

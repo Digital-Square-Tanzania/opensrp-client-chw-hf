@@ -22,7 +22,7 @@ description: save the treatment from the applicable verified diabetes branch
 priority: 1
 condition: "true"
 actions:
-  - "calculation = (global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive') && step1_diabetes_treatment_new != ''
+  - "calculation = (global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive') && step1_diabetes_treatment_new != ''
         ? step1_diabetes_treatment_new
         : ((global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && step1_diabetes_screening == 'already_has_diabetes' && step1_diabetes_treatment_known != ''
             ? step1_diabetes_treatment_known : '\u2003')"

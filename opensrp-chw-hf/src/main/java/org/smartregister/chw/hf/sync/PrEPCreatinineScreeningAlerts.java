@@ -66,14 +66,14 @@ public final class PrEPCreatinineScreeningAlerts {
     }
 
     public static boolean testDue(String noResultStage, boolean repeat, boolean diabetes,
-                                  boolean annual, Object status, Object glucose) {
+                                  boolean annual, Object status, Object glucose, Object recordedGlucose) {
         return repeat || "before_start".equals(noResultStage) || "due_by".equals(noResultStage)
-                || "overdue".equals(noResultStage) || (hasDiabetes(status, glucose) ? diabetes : annual);
+                || "overdue".equals(noResultStage) || (hasDiabetes(status, glucose, recordedGlucose) ? diabetes : annual);
     }
 
-    public static boolean hasDiabetes(Object status, Object glucose) {
+    public static boolean hasDiabetes(Object status, Object glucose, Object recordedGlucose) {
         return Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(
-                status == null ? null : status.toString(), glucose));
+                status == null ? null : status.toString(), glucose, recordedGlucose));
     }
 
     private static void annual(JSONObject form, JSONObject global, LocalDate collection, Context context)

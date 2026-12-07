@@ -92,8 +92,8 @@ public final class PrEPCreatinineFollowUp {
     }
 
     public static boolean shouldOfferTest(boolean existing, boolean linked, boolean due, Object clinician,
-                                          Object status, Object glucose, Object weight) {
-        if (!linked || !qualified(status, glucose, weight)) {
+                                          Object status, Object glucose, Object weight, Object recordedGlucose) {
+        if (!linked || !qualified(status, glucose, weight, recordedGlucose)) {
             return existing;
         }
         if ("yes".equals(clinician)) {
@@ -116,7 +116,8 @@ public final class PrEPCreatinineFollowUp {
         String diabetes = PrEPCreatinineCapture.answer(card, PrEPDiabetesScreening.STATUS);
         String glucose = PrEPCreatinineCapture.answer(card, PrEPDiabetesScreening.SCREENED_GLUCOSE);
         String weight = PrEPCreatinineCapture.answer(card, PrEPScreeningWeightCriterion.FIELD);
-        if (!qualified(diabetes, glucose, weight)) {
+        if (!qualified(diabetes, glucose, weight,
+                global.optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE))) {
             // The existing routine branch stays available when the current measurements are unproved.
             if (request != null && (weight == null || PrEPScreeningWeightCriterion.evaluate(weight)
                     == PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID)) {
@@ -136,9 +137,9 @@ public final class PrEPCreatinineFollowUp {
         }
     }
 
-    private static boolean qualified(Object status, Object glucose, Object weight) {
+    private static boolean qualified(Object status, Object glucose, Object weight, Object recordedGlucose) {
         return "screened".equals(status)
-                && "absent".equals(PrEPScreeningDiabetes.screenedResult(glucose))
+                && "absent".equals(PrEPScreeningDiabetes.screenedResult(glucose, recordedGlucose))
                 && PrEPScreeningWeightCriterion.evaluate(weight == null ? null : weight.toString())
                     != PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID;
     }

@@ -107,7 +107,7 @@ actions:
 name: step1_diabetes_high
 description: show the high glucose referral prompt for the active reading
 priority: 1
-condition: "(step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive')
+condition: "(step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive')
             || (step1_diabetes_screening == 'already_has_diabetes' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_known) == 'positive')"
 actions:
   - "isRelevant = true"
@@ -115,14 +115,14 @@ actions:
 name: step1_diabetes_normal
 description: show the negative screening result
 priority: 1
-condition: "step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'absent'"
+condition: "step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'absent'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_treatment_new
 description: offer verified treatment choices for a new finding
 priority: 1
-condition: "(global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive')"
+condition: "(global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive')"
 actions:
   - "isRelevant = true"
 ---
@@ -136,14 +136,14 @@ actions:
 name: step1_diabetes_legacy_treatment
 description: explain why a legacy answer holds treatment choices
 priority: 1
-condition: "global_prep_diabetes_evidence == 'legacy' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive'))"
+condition: "global_prep_diabetes_evidence == 'legacy' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_unverified_treatment
 description: explain why unverified evidence holds treatment choices
 priority: 1
-condition: "global_prep_diabetes_evidence == 'unverified' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive'))"
+condition: "global_prep_diabetes_evidence == 'unverified' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive'))"
 actions:
   - "isRelevant = true"
 ---
@@ -158,7 +158,7 @@ name: step1_hypertension_screening
 description: ordinary hypertension screening
 priority: 1
 condition: "global_prep_hypertension_mode == 'ordinary' && ((global_prep_diabetes_mode == 'legacy' && step1_diabetes != '' && step1_diabetes != 'not_treated')
-            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) != '')))
+            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) != '')))
             || global_prep_diabetes_mode == 'retained')"
 actions:
   - "isRelevant = true"
@@ -239,7 +239,7 @@ priority: 1
 condition: "(global_prep_hypertension_mode == 'legacy' && step1_blood_pressure != '' && step1_blood_pressure != 'not_treated')
             || (global_prep_hypertension_mode == 'ordinary' && step1_hypertension_screening != '')
             || (global_prep_hypertension_mode == 'retained' && ((global_prep_diabetes_mode == 'legacy' && step1_diabetes != '' && step1_diabetes != 'not_treated')
-            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) != '')))
+            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) != '')))
             || global_prep_diabetes_mode == 'retained'))"
 actions:
   - "isRelevant = true"
@@ -320,7 +320,7 @@ name: step1_prep_crcl_clinician_requested
 description: capture the current provider request independently of routine timing
 priority: 1
 condition: "global_prep_crcl_linked_normal && global_prep_crcl_pending_mode == '' && step1_diabetes_screening == 'screened'
-            && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'absent'"
+            && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'absent'"
 actions:
   - "isRelevant = true"
 ---
@@ -334,10 +334,12 @@ condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'
                     ? global_prep_crcl_repeat_due
                     : org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.testDue(
                         global_prep_crcl_no_result_stage, global_prep_crcl_repeat_due, global_prep_crcl_diabetes_due,
-                        global_prep_crcl_yearly_due, step1_diabetes_screening, step1_diabetes_glucose_screened)))
+                        global_prep_crcl_yearly_due, step1_diabetes_screening, step1_diabetes_glucose_screened,
+                        global_prep_recorded_screened_glucose)))
                 || org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp.shouldOfferTest(global_should_record_crcl_tests,
                     global_prep_crcl_linked_normal, global_prep_crcl_linked_due, step1_prep_crcl_clinician_requested,
-                    step1_diabetes_screening, step1_diabetes_glucose_screened, step1_client_weight))
+                    step1_diabetes_screening, step1_diabetes_glucose_screened, step1_client_weight,
+                    global_prep_recorded_screened_glucose))
             && (step1_prep_crcl_confirmed_lost == '' || step1_prep_crcl_confirmed_lost == 'none')
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')"
 actions:
@@ -523,7 +525,7 @@ condition: "global_prep_crcl_ordinary && global_prep_crcl_numeric && global_prep
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')
             && global_prep_crcl_diabetes_due
             && org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.hasDiabetes(
-                step1_diabetes_screening, step1_diabetes_glucose_screened)"
+                step1_diabetes_screening, step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose)"
 actions:
   - "isRelevant = true"
 ---
@@ -536,7 +538,7 @@ condition: "global_prep_crcl_ordinary && global_prep_crcl_numeric && global_prep
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')
             && global_prep_crcl_yearly_due
             && !org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.hasDiabetes(
-                step1_diabetes_screening, step1_diabetes_glucose_screened)"
+                step1_diabetes_screening, step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose)"
 actions:
   - "isRelevant = true"
 ---

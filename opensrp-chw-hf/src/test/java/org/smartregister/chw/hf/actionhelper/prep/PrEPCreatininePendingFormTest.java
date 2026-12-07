@@ -60,6 +60,8 @@ import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
 import org.smartregister.chw.hf.sync.PrEPCreatinineLoss;
 import org.smartregister.chw.hf.sync.PrEPCreatinineProfileStore;
 import org.smartregister.chw.hf.sync.PrEPCreatinineRegistration;
+import org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.PrEPCreatinineSpecimens;
 import org.smartregister.chw.kvp.KvpLibrary;
@@ -2500,5 +2502,143 @@ public class PrEPCreatininePendingFormTest {
             }
         }
         return count;
+    }
+    @Test
+    public void previouslySavedGlucoseRoundTrips() throws Exception {
+        assertPreviouslySavedGlucose("11.0001", true);
+    }
+
+    @Test
+    public void previouslySavedNormalGlucoseRoundTrips() throws Exception {
+        assertPreviouslySavedGlucose("11.0000", false);
+    }
+
+    private void assertPreviouslySavedGlucose(String glucose, boolean high) throws Exception {
+        long clinicInstant = Instant.now().toEpochMilli();
+        assertTrue(SystemClock.setCurrentTimeMillis(clinicInstant));
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit initial = olderGlucoseDraft(glucose, high);
+        String treatmentCode = high ? "referred" : null;
+        var oldAssessment = PrEPDiabetesScreening.readDraft(visits,
+                visits.getPrEPVisit(CLIENT, initial.getVisitId(), initial.getFormSubmissionId()));
+        assertNotNull(oldAssessment);
+        assertEquals(glucose, oldAssessment.glucose);
+        assertEquals(high, oldAssessment.diabetesContext);
+
+        Visit saved;
+        try (Screening screening = launch(initial, "returning_client", "en")) {
+            var form = screening.form();
+            assertEquals(glucose, widget(form, EditText.class, PrEPScreeningDiabetes.SCREENED_GLUCOSE, null)
+                    .getText().toString());
+            assertTrue(widget(form, View.class, high ? "diabetes_high" : "diabetes_normal", null).isShown());
+            assertEquals(high, widget(form, View.class, "diabetes_treatment_new", null).isShown());
+            assertEquals(high, widget(form, RadioButton.class, "diabetes_treatment_new", "referred").isChecked());
+            finishGlucoseReopenAnswers(form);
+            assertCurrentRenalGlucose(form, glucose, high);
+            saved = screening.save();
+        }
+        assertEquals(glucose, answer(saved, PrEPScreeningDiabetes.SCREENED_GLUCOSE));
+        assertEquals(treatmentCode, answer(saved, "diabetes_treatment"));
+
+        var renal = PrEPCreatinineRestrictionEvidence.evaluate(visits, saved, GSON.fromJson(saved.getJson(), Event.class),
+                VisitUtils.getVisitGroups(details.getPrEPVisitDetails(saved.getVisitId())),
+                PrEPScreeningHivHistory.clinicDay(clinicInstant));
+        assertEquals(high ? PrEPCreatinineRestrictionEvidence.Finding.PRESENT
+                : PrEPCreatinineRestrictionEvidence.Finding.ABSENT, renal.diabetesWithoutQualifyingClearance);
+
+        try (Screening reopened = launch(saved, "returning_client", "sw")) {
+            assertEquals(glucose, widget(reopened.form(), EditText.class, PrEPScreeningDiabetes.SCREENED_GLUCOSE, null)
+                    .getText().toString());
+            var visitType = mock(BaseKvpVisitAction.class);
+            when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
+            reopened.host.addVisitType(visitType);
+            reopened.host.submitVisit();
+            assertTrue(reopened.host.error, reopened.host.closedAfterSubmit);
+        }
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(saved.getVisitId(), submitted.getVisitId());
+        assertEquals(glucose, PrEPDiabetesScreening.readSubmitted(visits, submitted).glucose);
+        processGlucoseFixture(submitted);
+        Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+        assertTrue(processed.getProcessed());
+        assertEquals(glucose, answer(processed, PrEPScreeningDiabetes.SCREENED_GLUCOSE));
+        assertEquals(treatmentCode, answer(processed, "diabetes_treatment"));
+        assertEquals(List.of(glucose), details.getPrEPVisitDetails(processed.getVisitId()).stream()
+                .filter(detail -> PrEPScreeningDiabetes.SCREENED_GLUCOSE.equals(detail.getVisitKey()))
+                .map(detail -> detail.getDetails()).collect(java.util.stream.Collectors.toList()));
+    }
+
+    @Test
+    public void replacingOrClearingSavedGlucoseCannotUseTheOldAssessment() throws Exception {
+        Visit initial = olderGlucoseDraft("11.0001", true);
+        try (Screening screening = launch(initial, "returning_client", "sw")) {
+            var form = screening.form();
+            select(form, "hypertension_screening", "not_screened");
+            select(form, "kidney_disease", "no_disease");
+            select(form, "nephrotoxic_drugs", "no");
+            finishEligibleAnswers(form);
+            EditText reading = widget(form, EditText.class, PrEPScreeningDiabetes.SCREENED_GLUCOSE, null);
+            reading.setText("11.0002");
+            settleGlucoseRules(form);
+            assertFalse(widget(form, View.class, "diabetes_high", null).isShown());
+            assertFalse(widget(form, View.class, "diabetes_treatment_new", null).isShown());
+            PrEPPreferredTypeFormTest.assertRejected(form, PrEPScreeningDiabetes.SCREENED_GLUCOSE,
+                    "Tumia herufi zisizozidi tano kwa kiwango cha sukari, pamoja na nukta ya desimali.");
+            assertEquals("11.0001", answer(visits.getPrEPVisit(CLIENT, initial.getVisitId(),
+                    initial.getFormSubmissionId()), PrEPScreeningDiabetes.SCREENED_GLUCOSE));
+
+            reading.setText("");
+            settleGlucoseRules(form);
+            assertFalse(widget(form, View.class, "diabetes_high", null).isShown());
+            assertFalse(widget(form, View.class, "diabetes_normal", null).isShown());
+            reading.setText("11.0");
+            settleGlucoseRules(form);
+            assertTrue(widget(form, View.class, "diabetes_normal", null).isShown());
+            assertFalse(widget(form, View.class, "diabetes_treatment_new", null).isShown());
+            finishGlucoseReopenAnswers(form);
+            assertCurrentRenalGlucose(form, "11.0", false);
+            Visit changed = screening.save();
+            assertEquals("11.0", answer(changed, PrEPScreeningDiabetes.SCREENED_GLUCOSE));
+            assertNull(answer(changed, "diabetes_treatment"));
+        }
+    }
+
+    private static void finishGlucoseReopenAnswers(KvpJsonWizardFormActivity form) {
+        select(form, "hypertension_screening", "not_screened");
+        select(form, "kidney_disease", "no_disease");
+        select(form, "nephrotoxic_drugs", "no");
+        finishEligibleAnswers(form);
+        if (widget(form, RadioButton.class, "tested_crcl", "no").isShown()) {
+            select(form, "tested_crcl", "no");
+        }
+    }
+
+    private Visit olderGlucoseDraft(String glucose, boolean high) throws Exception {
+        List<Obs> observations = new ArrayList<>(List.of(
+                obs("prep_status", "discontinued_quit"),
+                obs("condoms_given", "no"),
+                obs("diabetes_screening", "screened"),
+                new Obs("concept", "text", PrEPScreeningDiabetes.GLUCOSE, "", List.of(glucose),
+                        List.of(), null, PrEPScreeningDiabetes.SCREENED_GLUCOSE)));
+        if (high) {
+            observations.add(obs("diabetes_treatment", "referred"));
+        }
+        return draft("earlier-reading", "returning_client", observations.toArray(new Obs[0]));
+    }
+
+    private static void assertCurrentRenalGlucose(KvpJsonWizardFormActivity form, String glucose, boolean high)
+            throws Exception {
+        JSONObject live = form.getmJSONObject();
+        String recorded = live.getJSONObject("global").optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE);
+        assertEquals(high, PrEPCreatinineScreeningAlerts.testDue("", false, true, false,
+                "screened", glucose, recorded));
+        assertEquals(!high, PrEPCreatinineFollowUp.shouldOfferTest(false, true, false,
+                "yes", "screened", glucose, "60", recorded));
+        assertFalse(PrEPCreatinineFollowUp.shouldOfferTest(false, true, false,
+                "yes", "screened", "", "60", recorded));
+        assertFalse(PrEPCreatinineFollowUp.shouldOfferTest(false, true, false,
+                "yes", "screened", "11.0002", "60", recorded));
+        assertEquals(high, PrEPInitiationRestrictionNotice.activeScreeningReasons(live)
+                .contains(PrEPScreeningInjectableRestriction.Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE));
     }
 }

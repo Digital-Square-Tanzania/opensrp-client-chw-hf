@@ -57,6 +57,7 @@
     "prep_part17_initial_screening": false,
     "prep_diabetes_mode": "ordinary",
     "prep_diabetes_evidence": "unverified",
+    "prep_recorded_screened_glucose": "",
     "prep_hypertension_mode": "ordinary",
     "prep_hypertension_evidence": "unverified",
     "prep_kidney_treatment_evidence": "off",

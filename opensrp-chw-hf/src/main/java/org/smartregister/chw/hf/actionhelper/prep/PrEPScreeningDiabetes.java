@@ -1,5 +1,9 @@
 package org.smartregister.chw.hf.actionhelper.prep;
 
+import static com.vijay.jsonwizard.constants.JsonFormConstants.ERR;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.V_MAX_LENGTH;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.V_REGEX;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
 import org.json.JSONArray;
@@ -19,6 +23,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public final class PrEPScreeningDiabetes {
     public static final String STATUS = PrEPDiabetesScreening.STATUS;
@@ -27,6 +32,10 @@ public final class PrEPScreeningDiabetes {
     public static final String KNOWN_GLUCOSE = PrEPDiabetesScreening.KNOWN_GLUCOSE;
     public static final String TREATMENT = PrEPDiabetesScreening.TREATMENT;
 
+    public static final String RECORDED_SCREENED_GLUCOSE = "prep_recorded_screened_glucose";
+
+    private static final int MAX_ENTRY_LENGTH = 5;
+    private static final String RECORDED_PREFIX = "saved:";
     private static final String LEGACY = "diabetes";
     private static final String MODE = "prep_diabetes_mode";
     private static final String EVIDENCE = "prep_diabetes_evidence";
@@ -71,6 +80,8 @@ public final class PrEPScreeningDiabetes {
         global.put(MODE, "ordinary");
         String status = savedValue(details, STATUS);
         String glucose = savedValue(details, KNOWN.equals(status) ? KNOWN_GLUCOSE : SCREENED_GLUCOSE);
+        String recordedGlucose = retainScreenedReading(fields, visits, clientId, visitId, submissionId, status, glucose);
+        global.put(RECORDED_SCREENED_GLUCOSE, recordedGlucose);
 
         String hold = PrEPScreeningLegacyEvidence.currentHold(visits, clientId, visitId, submissionId,
                 details == null ? null : details.get(LEGACY), LEGACY, LEGACY_CODES);
@@ -102,7 +113,7 @@ public final class PrEPScreeningDiabetes {
             alreadyKnown.put("options", verifiedOptions);
         }
 
-        if (Boolean.TRUE.equals(diabetesContext(status, glucose))) {
+        if (Boolean.TRUE.equals(diabetesContext(status, glucose, recordedGlucose))) {
             String saved = savedValue(details, TREATMENT);
             JSONObject branch = KNOWN.equals(status) ? alreadyKnown : newlyDetected;
             JSONArray options = branch.getJSONArray("options");
@@ -113,6 +124,32 @@ public final class PrEPScreeningDiabetes {
                 }
             }
         }
+    }
+
+    private static String retainScreenedReading(JSONArray fields, VisitRepository visits, String clientId,
+                                                String visitId, String submissionId, String status, String reading)
+            throws JSONException {
+        if (!SCREENED.equals(status) || reading.length() <= MAX_ENTRY_LENGTH
+                || visits == null || visitId == null || submissionId == null) {
+            return "";
+        }
+        PrEPDiabetesScreening.Assessment saved = PrEPDiabetesScreening.readDraft(
+                visits, visits.getPrEPVisit(clientId, visitId, submissionId));
+        if (saved == null || !SCREENED.equals(saved.status) || !reading.equals(saved.glucose)) {
+            return "";
+        }
+
+        // The prepared field may keep its exact saved text. Any replacement must pass current entry validation.
+        JSONObject input = getFieldJSONObject(fields, SCREENED_GLUCOSE);
+        JSONObject length = input.getJSONObject(V_MAX_LENGTH);
+        JSONObject numeric = input.getJSONObject(V_REGEX);
+        String currentEntry = "(?=.{0," + MAX_ENTRY_LENGTH + "}$)(?:" + numeric.getString(VALUE) + ")";
+        input.put(V_REGEX, new JSONObject()
+                .put(VALUE, "(?:" + Pattern.quote(reading) + "|" + currentEntry + ")")
+                .put(ERR, length.getString(ERR)));
+        input.remove(V_MAX_LENGTH);
+        // Native Form coerces numeric globals to floating point. Keep the exact text in a nonnumeric fact.
+        return RECORDED_PREFIX + reading;
     }
 
     static String legacyHold(String json, String clientId, String visitId, String submissionId,
@@ -155,18 +192,27 @@ public final class PrEPScreeningDiabetes {
      * changes blank facts to zero, and a calculation would round the saved reading.
      */
     public static String screenedResult(Object reading) {
+        return screenedResult(reading, "");
+    }
+
+    public static String screenedResult(Object reading, Object recordedGlucose) {
         String glucose = reading == null ? "" : reading.toString();
-        Boolean positive = glucose.length() > 5 ? null : PrEPDiabetesScreening.screenedContext(glucose);
+        Boolean positive = glucose.length() <= MAX_ENTRY_LENGTH || (RECORDED_PREFIX + glucose).equals(recordedGlucose)
+                ? PrEPDiabetesScreening.screenedContext(glucose) : null;
         return positive == null ? "" : positive ? "positive" : "absent";
     }
 
-    /** Apply to verified current Part 9 answers. True is positive, false is confirmed absent, null is unknown. */
+    /** True is positive, false is confirmed absent, null is unknown. */
     public static Boolean diabetesContext(String status, Object glucose) {
+        return diabetesContext(status, glucose, "");
+    }
+
+    public static Boolean diabetesContext(String status, Object glucose, Object recordedGlucose) {
         if (KNOWN.equals(status)) {
             return true;
         }
         if (SCREENED.equals(status)) {
-            String result = screenedResult(glucose);
+            String result = screenedResult(glucose, recordedGlucose);
             if (!result.isEmpty()) {
                 return "positive".equals(result);
             }
