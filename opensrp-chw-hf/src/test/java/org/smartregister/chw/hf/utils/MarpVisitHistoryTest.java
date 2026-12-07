@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import android.app.Application;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -127,7 +128,7 @@ public class MarpVisitHistoryTest {
         }
         try {
             return new JSONObject(Files.readString(assets.resolve(name + ".json")));
-        } catch (IOException e) {
+        } catch (IOException | JSONException e) {
             throw new AssertionError(e);
         }
     }
