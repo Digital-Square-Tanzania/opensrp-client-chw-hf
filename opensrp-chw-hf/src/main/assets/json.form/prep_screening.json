@@ -547,9 +547,9 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
-        "type": "toaster_notes",
+        "type": "label",
         "text": "{{prep_diabetes_high}}",
-        "toaster_type": "info",
+        "label_info_text": "{{prep_diabetes_high}}",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -679,9 +679,9 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
-        "type": "toaster_notes",
+        "type": "label",
         "text": "{{prep_diabetes_legacy_treatment}}",
-        "toaster_type": "info",
+        "text_color": "#616161",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -695,9 +695,9 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
-        "type": "toaster_notes",
+        "type": "label",
         "text": "{{prep_diabetes_unverified_treatment}}",
-        "toaster_type": "info",
+        "text_color": "#616161",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -896,9 +896,9 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
-        "type": "toaster_notes",
+        "type": "label",
         "text": "{{prep_hypertension_high}}",
-        "toaster_type": "info",
+        "label_info_text": "{{prep_hypertension_high}}",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1028,9 +1028,9 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
-        "type": "toaster_notes",
+        "type": "label",
         "text": "{{prep_hypertension_legacy_treatment}}",
-        "toaster_type": "info",
+        "text_color": "#616161",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1044,9 +1044,9 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
-        "type": "toaster_notes",
+        "type": "label",
         "text": "{{prep_hypertension_unverified_treatment}}",
-        "toaster_type": "info",
+        "text_color": "#616161",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1105,27 +1105,27 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "kidney_disease",
-        "label": "Kidney disease",
+        "label": "{{prep_kidney_disease}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "treated",
-            "text": "Treated/is doing well",
+            "text": "{{prep_kidney_disease_treated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "treated"
           },
           {
             "key": "not_treated",
-            "text": "Not treated/not doing well",
+            "text": "{{prep_kidney_disease_not_treated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_treated"
           },
           {
             "key": "no_disease",
-            "text": "Has no kidney disease",
+            "text": "{{prep_kidney_disease_no_disease}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no_disease"
