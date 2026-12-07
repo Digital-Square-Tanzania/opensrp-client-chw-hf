@@ -5,25 +5,39 @@ import static com.vijay.jsonwizard.constants.JsonFormConstants.IS_VISIBLE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
 import static org.smartregister.chw.hf.utils.JsonFormUtils.getFieldJSONObject;
 
+import android.app.ProgressDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.Toast;
+
+import androidx.lifecycle.ViewModelProvider;
 
 import com.vijay.jsonwizard.R;
+import com.vijay.jsonwizard.constants.JsonFormConstants;
+import com.vijay.jsonwizard.fragments.JsonWizardFormFragment;
 import com.vijay.jsonwizard.utils.Utils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.smartregister.chw.hf.interactor.PrEPRegistrationSave;
+import org.smartregister.chw.hf.interactor.PrEPRegistrationSave.Outcome;
 import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback.PregnancyAnswers;
+import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.family.activity.FamilyWizardFormActivity;
 
 public class PrEPRegistrationFormActivity extends FamilyWizardFormActivity {
+    static final String SUBMISSION_ID = "prep_registration_submission";
+    static final String ENROLLED = "prep_registration_enrolled";
+
     private static final String CONSENT = "agreed_to_use_prep";
     private static final String PREGNANCY = "is_the_client_pregnant";
     private static final String BREASTFEEDING = "is_the_client_breast_feeding";
 
+    private PrEPRegistrationSave registrationSave;
+    private ProgressDialog saveProgress;
     private String pendingPregnancy;
     private String pendingBreastfeeding;
 
@@ -50,6 +64,61 @@ public class PrEPRegistrationFormActivity extends FamilyWizardFormActivity {
         pendingBreastfeeding = savedInstanceState == null
                 ? getIntent().getStringExtra(BREASTFEEDING) : savedInstanceState.getString(BREASTFEEDING);
         super.onCreate(savedInstanceState);
+        registrationSave = new ViewModelProvider(this).get(PrEPRegistrationSave.class);
+        registrationSave.outcome().observe(this, this::showSaveOutcome);
+    }
+
+    @Override
+    public synchronized void initializeFormFragment() {
+        RegistrationFragment fragment = new RegistrationFragment();
+        Bundle arguments = new Bundle();
+        arguments.putString(JsonFormConstants.JSON_FORM_KEY.STEPNAME, STEP1);
+        fragment.setArguments(arguments);
+        getSupportFragmentManager().beginTransaction().add(R.id.container, fragment).commit();
+    }
+
+    public static class RegistrationFragment extends JsonWizardFormFragment {
+        @Override
+        public void finishWithResult(Intent result) {
+            // This receives the validated, confirmed Native Form result while its answers are still mounted.
+            PrEPRegistrationFormActivity activity = (PrEPRegistrationFormActivity) requireActivity();
+            activity.registrationSave.save(
+                    activity.getIntent().getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID),
+                    activity.getIntent().getStringExtra(SUBMISSION_ID),
+                    result.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+        }
+    }
+
+    private void showSaveOutcome(Outcome outcome) {
+        if (outcome == Outcome.SAVING) {
+            saveProgress = ProgressDialog.show(this, null,
+                    getString(org.smartregister.chw.kvp.R.string.saving_dialog_title), true, false);
+            return;
+        }
+        dismissSaveProgress();
+        if (outcome == Outcome.FAILED) {
+            Toast.makeText(this, org.smartregister.chw.hf.R.string.prep_registration_save_error, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent result = new Intent()
+                .putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID,
+                        getIntent().getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID))
+                .putExtra(ENROLLED, outcome == Outcome.ENROLLED);
+        setResult(RESULT_OK, result);
+        finish();
+    }
+
+    private void dismissSaveProgress() {
+        if (saveProgress != null) {
+            saveProgress.dismiss();
+            saveProgress = null;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        dismissSaveProgress();
+        super.onDestroy();
     }
 
     @Override
