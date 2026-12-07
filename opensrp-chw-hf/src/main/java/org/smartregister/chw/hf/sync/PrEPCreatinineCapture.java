@@ -67,7 +67,8 @@ public final class PrEPCreatinineCapture {
             return;
         }
         if (single != null) {
-            global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision);
+            global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision)
+                    .put("prep_crcl_opened_collection_day", single.collectionDay);
             global.put("should_record_crcl_tests", true);
             clearValue(fields, TESTED);
             JSONObject question = JsonFormUtils.getFieldJSONObject(fields, GIVEN);
@@ -111,6 +112,14 @@ public final class PrEPCreatinineCapture {
                 && PrEPCreatinineLoss.choice(replacement) == null;
     }
 
+    public static boolean hasReturnedResult(String mode, String revision, String tested, String given, String kidney,
+                                            String nephrotoxicDrugs, String lost, String replacement) {
+        return ("no_disease".equals(kidney) || "treated".equals(kidney)) && "yes".equals(given)
+                && canAskPendingResult(nephrotoxicDrugs, lost, replacement)
+                && ("single".equals(mode) && revision != null && !revision.isEmpty()
+                || (mode == null || mode.isEmpty()) && "yes".equals(tested));
+    }
+
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
                                    SQLiteDatabase db) throws JSONException {
         JSONObject global = prepared.getJSONObject("global");
@@ -119,9 +128,16 @@ public final class PrEPCreatinineCapture {
             return;
         }
         boolean single = "single".equals(global.optString(PENDING_MODE));
-        boolean screened = single ? canAskPendingResult(answer(card, "nephrotoxic_drugs"),
+        String tested = answer(card, TESTED);
+        String nephrotoxic = answer(card, "nephrotoxic_drugs");
+        boolean captureAllowed = !"not_treated".equals(answer(card, "kidney_disease")) && !"yes".equals(nephrotoxic);
+        boolean screened = captureAllowed && (single ? canAskPendingResult(nephrotoxic,
                 answer(card, PrEPCreatinineLoss.LOST), answer(card, PrEPCreatinineLoss.REPLACE))
-                : "yes".equals(answer(card, TESTED));
+                : "yes".equals(tested));
+        if (!captureAllowed && "yes".equals(tested)) {
+            changed.add(TESTED);
+            card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField()));
+        }
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, card.getBaseEntityId());
         PrEPCreatinineSpecimens.State target = null;
         if (screened) {
@@ -139,6 +155,14 @@ public final class PrEPCreatinineCapture {
         String given = answer(card, GIVEN);
         String supplied = answer(card, COLLECTION_DAY);
         boolean explicitlyDocumented = "yes".equals(answer(card, DOCUMENTED));
+        if (!screened || !"yes".equals(given)) {
+            changed.addAll(RESULT_INPUTS);
+            card.getObs().removeIf(obs -> RESULT_INPUTS.contains(obs.getFormSubmissionField()));
+        }
+        if (!screened) {
+            changed.add(GIVEN);
+            card.getObs().removeIf(obs -> GIVEN.equals(obs.getFormSubmissionField()));
+        }
         if (single) {
             changed.add(TESTED);
             changed.add(GIVEN);
@@ -146,9 +170,7 @@ public final class PrEPCreatinineCapture {
             changed.addAll(RESULT_INPUTS);
             card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField())
                     || "crcl_test_date".equals(obs.getFormSubmissionField())
-                    || !screened && GIVEN.equals(obs.getFormSubmissionField())
-                    || (!screened || !"yes".equals(given)) && (DOCUMENTED.equals(obs.getFormSubmissionField())
-                        || RESULT_INPUTS.contains(obs.getFormSubmissionField())));
+                    || (!screened || !"yes".equals(given)) && DOCUMENTED.equals(obs.getFormSubmissionField()));
             if (!"yes".equals(given)) {
                 explicitlyDocumented = false;
             }

@@ -13,6 +13,8 @@ import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 
 import org.json.JSONObject;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
 
 import java.util.LinkedHashMap;
@@ -82,7 +84,7 @@ public final class PrEPEligibilityWarningBinding {
         Map<View, Boolean> legacyVisibility = new LinkedHashMap<>();
         ToasterLinearLayout warning = null;
         View eligible = null;
-        View injectableOnly = null;
+        ToasterLinearLayout injectableOnly = null;
         for (View view : views) {
             if (!(view instanceof ToasterLinearLayout) || !Boolean.FALSE.equals(view.getTag(R.id.extraPopup))) {
                 continue;
@@ -93,8 +95,7 @@ public final class PrEPEligibilityWarningBinding {
             } else if (ELIGIBLE_ADDRESS.equals(address)) {
                 eligible = view;
             } else if (INJECTABLE_ONLY_ADDRESS.equals(address)) {
-                injectableOnly = view;
-                // Its presence verifies a saved restriction, but this page must first establish eligibility.
+                injectableOnly = (ToasterLinearLayout) view;
                 view.setVisibility(View.GONE);
                 continue;
             } else if (!ACUTE_HIV_ADDRESS.equals(address)) {
@@ -169,6 +170,13 @@ public final class PrEPEligibilityWarningBinding {
         }
         if (page.injectableOnly != null) {
             boolean eligible = reasons != null ? reasons.isEmpty() : page.isOrdinarilyEligible();
+            Set<PrEPScreeningInjectableRestriction.Reason> restrictions =
+                    PrEPInitiationRestrictionNotice.activeScreeningReasons(page.form);
+            if (restrictions != null) {
+                eligible = eligible && !restrictions.isEmpty();
+                page.injectableOnly.setText(eligible ? PrEPInitiationRestrictionNotice.acceptedScreeningMessage(
+                        restrictions, page.injectableOnly.getContext()) : "");
+            }
             page.injectableOnly.setVisibility(eligible ? View.VISIBLE : View.GONE);
         }
     }
@@ -178,13 +186,13 @@ public final class PrEPEligibilityWarningBinding {
         private final View root;
         private final ToasterLinearLayout warning;
         private final View eligible;
-        private final View injectableOnly;
+        private final ToasterLinearLayout injectableOnly;
         private final Map<View, Boolean> legacyVisibility;
         private final CharSequence legacyText;
         private boolean showingDisposition;
 
         private Page(JSONObject form, View root, ToasterLinearLayout warning, View eligible,
-                     View injectableOnly, Map<View, Boolean> legacyVisibility) {
+                     ToasterLinearLayout injectableOnly, Map<View, Boolean> legacyVisibility) {
             this.form = form;
             this.root = root;
             this.warning = warning;

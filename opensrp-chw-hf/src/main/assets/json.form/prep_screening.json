@@ -75,6 +75,7 @@
     "prep_crcl_yearly_due": false,
     "prep_crcl_replacement_options": false,
     "prep_crcl_known_collection": false,
+    "prep_crcl_opened_pending_revision": "",
     "prep_crcl_age": "",
     "prep_crcl_sex": ""
   },

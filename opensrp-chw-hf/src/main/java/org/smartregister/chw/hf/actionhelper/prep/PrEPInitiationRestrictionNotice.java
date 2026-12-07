@@ -8,6 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.Set;
 
 public final class PrEPInitiationRestrictionNotice {
     public static final String SCREENING_NOTICE = "prep_screening_injectable_only_notice";
+    private static final String SCREENING_HISTORY = "prep_screening_restriction_history";
 
     private PrEPInitiationRestrictionNotice() {
     }
@@ -47,6 +49,38 @@ public final class PrEPInitiationRestrictionNotice {
             fields.put(notice(SCREENING_NOTICE, "info",
                     message(reasons, context, "screening", "<br>")));
         }
+    }
+
+    /** Ordinary Screening can gain or lose renal reasons before the edited card is saved. */
+    public static void prepareScreening(JSONObject form, Set<Reason> savedReasons, JSONObject history)
+            throws JSONException {
+        JSONArray retained = new JSONArray();
+        for (Reason reason : savedReasons) {
+            if (reason == Reason.DIABETES_TREATMENT || reason == Reason.HYPERTENSION_TREATMENT) {
+                retained.put(reason.name());
+            }
+        }
+        // Native Form's global map contains only scalar values.
+        form.put(SCREENING_HISTORY, history.put("retained", retained));
+        form.getJSONObject("step1").getJSONArray("fields").put(notice(SCREENING_NOTICE, "info", ""));
+    }
+
+    /** Null denotes the legacy launch path, whose existing notice is already prepared. */
+    public static Set<Reason> activeScreeningReasons(JSONObject form) {
+        JSONObject history = form.optJSONObject(SCREENING_HISTORY);
+        if (history == null) {
+            return null;
+        }
+        Set<Reason> reasons = PrEPCreatinineRestrictionEvidence.screeningReasons(form, history);
+        JSONArray retained = history.optJSONArray("retained");
+        for (Reason reason : List.of(Reason.DIABETES_TREATMENT, Reason.HYPERTENSION_TREATMENT)) {
+            for (int index = 0; index < retained.length(); index++) {
+                if (reason.name().equals(retained.optString(index))) {
+                    reasons.add(reason);
+                }
+            }
+        }
+        return reasons;
     }
 
     public static String acceptedScreeningMessage(Set<Reason> reasons, Context context) {

@@ -280,6 +280,7 @@ public class PrEPScreeningPresentationTest {
             JSONObject global = form.getJSONObject("global");
             global.put("prep_screening_marp_hts_notice", "incomplete");
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                settle(controller.get());
                 assertWarningNotice(controller.get(), "prep_marp_hts_incomplete", sw
                         ? "Taarifa za upimaji wa VVU za MARP za leo hazijakamilika. Weka taarifa za kilichotokea."
                         : "Today's MARP HIV testing record is incomplete. Enter what happened.");
@@ -287,6 +288,7 @@ public class PrEPScreeningPresentationTest {
             }
             global.put("prep_screening_marp_hts_notice", "conflict");
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                settle(controller.get());
                 assertProblemNotice(controller.get(), "prep_marp_hts_conflict", sw
                         ? "Taarifa za upimaji wa VVU za MARP za leo zinakinzana. Hakiki majibu kabla ya kuyaingiza."
                         : "Today's MARP HIV testing records disagree. Verify the result before entering it.");

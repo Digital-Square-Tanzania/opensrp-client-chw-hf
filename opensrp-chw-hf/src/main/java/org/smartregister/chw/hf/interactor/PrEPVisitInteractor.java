@@ -57,6 +57,7 @@ import org.smartregister.chw.hf.sync.PrEPCreatinineLoss;
 import org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp;
 import org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.PrEPCreatinineRegistration;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
@@ -878,8 +879,15 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
             if (selected != null) {
-                PrEPInitiationRestrictionNotice.appendAcceptedScreening(launch,
-                        initiationRestrictions(selected, screeningDetails, now, zone), context);
+                Set<PrEPScreeningInjectableRestriction.Reason> savedReasons =
+                        initiationRestrictions(selected, screeningDetails, now, zone);
+                if (global.optBoolean("prep_part18_ordinary_screening")) {
+                    PrEPInitiationRestrictionNotice.prepareScreening(launch, savedReasons,
+                            PrEPCreatinineRestrictionEvidence.screeningHistory(repository, selected,
+                                    PrEPScreeningHivHistory.clinicDay(now.getTime())));
+                } else {
+                    PrEPInitiationRestrictionNotice.appendAcceptedScreening(launch, savedReasons, context);
+                }
             }
             return launch;
         } catch (JSONException | RuntimeException e) {
