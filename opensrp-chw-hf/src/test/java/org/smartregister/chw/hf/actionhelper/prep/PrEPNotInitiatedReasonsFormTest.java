@@ -31,12 +31,14 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
 import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.util.JsonFormUtils;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -103,7 +105,7 @@ public class PrEPNotInitiatedReasonsFormTest {
             assertEquals(List.of(SPECIFICATION), values(event, NOT_INITIATED_OTHER_REASON));
 
             JSONObject reopened = translatedForm(language);
-            KvpJsonFormUtils.populateForm(reopened, NCUtil.eventToVisit(event, "synthetic-visit").getVisitDetails());
+            populateFromSavedVisit(reopened, event);
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(reopened)) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 assertTrue(widget(activity, CheckBox.class, NOT_INITIATED_REASONS, STOCK).isChecked());
@@ -132,6 +134,18 @@ public class PrEPNotInitiatedReasonsFormTest {
 
         PrEPInitiationActionHelper.validateNotInitiatedReasons(card, "initiated");
         assertTrue(values(card, NOT_INITIATED_REASONS).isEmpty());
+    }
+
+    private static void populateFromSavedVisit(JSONObject form, Event event) throws Exception {
+        Field instance = KvpLibrary.class.getDeclaredField("instance");
+        instance.setAccessible(true);
+        Object previous = instance.get(null);
+        try {
+            KvpLibrary.init(null, null, 67, 32);
+            KvpJsonFormUtils.populateForm(form, NCUtil.eventToVisit(event, "synthetic-visit").getVisitDetails());
+        } finally {
+            instance.set(null, previous);
+        }
     }
 
     private static void assertBlockedOnStatusPage(KvpJsonWizardFormActivity activity, String field) throws Exception {

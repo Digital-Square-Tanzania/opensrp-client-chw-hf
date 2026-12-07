@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper.NOT_INITIATED_REASONS;
 
 import android.app.Activity;
 import android.app.Application;
@@ -13,6 +14,7 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.RadioButton;
 
@@ -83,6 +85,9 @@ public class PrEPPreferredTypeFormTest {
                     select(activity, restart ? "prep_status_was_discontinued" : STATUS, status);
                     if (restart || "continuing".equals(status)) {
                         chooseDate(activity, PRIOR_DATE, LocalDate.now().minusDays(7));
+                    }
+                    if ("not_initiated".equals(status)) {
+                        click(widget(activity, CheckBox.class, NOT_INITIATED_REASONS, "out_of_stock"));
                     }
                     next(activity);
                     boolean dispensing = List.of("initiated", "continuing", "re_start").contains(status);
