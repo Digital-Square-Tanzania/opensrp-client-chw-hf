@@ -164,34 +164,6 @@
         }
       },
       {
-        "key": "prep_crcl_method",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "native_radio",
-        "label": "{{prep_crcl_method}}",
-        "options": [
-          {
-            "key": "serum",
-            "text": "{{prep_crcl_method_serum}}",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "",
-            "openmrs_entity_id": ""
-          },
-          {
-            "key": "lab",
-            "text": "{{prep_crcl_method_lab}}",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "",
-            "openmrs_entity_id": ""
-          }
-        ],
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_crcl_answer_required}}"
-        }
-      },
-      {
         "key": "prep_crcl_serum_unit",
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
@@ -217,13 +189,6 @@
         "v_required": {
           "value": "true",
           "err": "{{prep_crcl_answer_required}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_crcl_profile_relevance.yml"
-            }
-          }
         }
       },
       {
@@ -306,13 +271,6 @@
         "v_max": {
           "value": "250",
           "err": "{{prep_client_weight_max}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_crcl_profile_relevance.yml"
-            }
-          }
         }
       },
       {
@@ -333,13 +291,6 @@
         "v_regex": {
           "value": "^(?=[0-9.]*[1-9])[0-9]*\\.?[0-9]*$",
           "err": "{{prep_crcl_positive_value}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_crcl_profile_relevance.yml"
-            }
-          }
         }
       }
     ]

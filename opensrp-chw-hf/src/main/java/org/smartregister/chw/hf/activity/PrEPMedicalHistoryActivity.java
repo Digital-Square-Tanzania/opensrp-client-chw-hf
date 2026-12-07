@@ -546,11 +546,16 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
             try {
                 JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
-                        .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}");
+                        .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}")
+                        .put("serum", "{{prep_crcl_serum_value}}");
                 JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
                         .getTranslatedString(labels.toString(), context));
                 addLiteralRow(context, layout, localized.getString("result"),
                         context.getString(R.string.prep_creatinine_clearance_label, result.clearanceMlMin));
+                if ("serum".equals(result.result.method)) {
+                    String unit = "umol_l".equals(result.result.unit) ? "µmol/L" : "mg/dL";
+                    addLiteralRow(context, layout, localized.getString("serum"), result.result.raw + " " + unit);
+                }
                 if (result.collectionDay != null) {
                     addLiteralRow(context, layout, localized.getString("date"),
                             org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.collectionDay));

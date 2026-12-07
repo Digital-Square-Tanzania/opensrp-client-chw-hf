@@ -90,8 +90,7 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
                         baseEntityId, selectedVisitId, selectedSubmissionId, now);
                 PrEPScreeningHypertension.prepare(jsonObject, details, ordinaryScreening, visits,
                         baseEntityId, selectedVisitId, selectedSubmissionId, now);
-                PrEPScreeningCreatinineResult.prepare(jsonObject, ordinaryScreening, visits, baseEntityId,
-                        PrEPScreeningHivHistory.clinicDay(now));
+                PrEPScreeningCreatinineResult.prepare(jsonObject, ordinaryScreening);
             }
 
             Date hbvTestDate = HfKvpDao.getHbvTestDate(baseEntityId);

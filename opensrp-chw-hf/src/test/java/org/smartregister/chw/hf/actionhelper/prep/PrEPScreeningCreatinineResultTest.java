@@ -6,8 +6,6 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
-import org.joda.time.LocalDate;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -18,7 +16,6 @@ import java.nio.file.Paths;
 import java.util.Map;
 
 public class PrEPScreeningCreatinineResultTest {
-    private static final LocalDate CLINIC_DAY = new LocalDate(2026, 11, 29);
 
     @Test
     public void writtenExampleAndEquivalentUnits() {
@@ -68,19 +65,18 @@ public class PrEPScreeningCreatinineResultTest {
     }
 
     @Test
-    public void preparesCurrentRegistrationAndRetainsWeightValidation() throws Exception {
+    public void preparesDirectLabEntryAndRetainsWeightValidation() throws Exception {
         JSONObject form = screening();
         JSONObject weight = field(form, "client_weight");
         String required = weight.getJSONObject("v_required").toString();
         String min = weight.getJSONObject("v_min").toString();
         String max = weight.getJSONObject("v_max").toString();
 
-        PrEPScreeningCreatinineResult.prepareWithRegistration(
-                form, true, "1998-11-29T23:10:00-08:00", "Female", CLINIC_DAY);
-        assertEquals("28", form.getJSONObject("global").getString("prep_crcl_age"));
-        assertEquals("female", form.getJSONObject("global").getString("prep_crcl_sex"));
+        PrEPScreeningCreatinineResult.prepare(form, true);
+        assertEquals("lab", form.getJSONObject("global").getString("prep_crcl_entry_method"));
         assertNull(field(form, "crcl_results"));
-        assertEquals(2, field(form, "prep_crcl_method").getJSONArray("options").length());
+        assertNull(field(form, "prep_crcl_method"));
+        assertFalse(field(form, "prep_crcl_lab_ml_min").has("value"));
         assertFalse(weight.has("edit_type"));
         assertEquals("true", weight.getJSONObject("v_numeric").getString("value"));
         assertEquals(required, weight.getJSONObject("v_required").toString());
@@ -90,33 +86,18 @@ public class PrEPScreeningCreatinineResultTest {
     }
 
     @Test
-    public void unavailableRegistrationOffersLabOnly() throws Exception {
-        for (String dob : new String[]{null, "1998", "1998-02-30", "2026-11-30", "1886-11-29"}) {
-            JSONObject form = screening();
-            PrEPScreeningCreatinineResult.prepareWithRegistration(form, true, dob, "male", CLINIC_DAY);
-            assertEquals("", form.getJSONObject("global").getString("prep_crcl_age"));
-            assertLabOnly(form);
-        }
-        JSONObject form = screening();
-        PrEPScreeningCreatinineResult.prepareWithRegistration(form, true, "1998-11-30", "unknown", CLINIC_DAY);
-        assertEquals("27", form.getJSONObject("global").getString("prep_crcl_age"));
-        assertEquals("", form.getJSONObject("global").getString("prep_crcl_sex"));
-        assertLabOnly(form);
-    }
-
-    @Test
     public void legacyAnswerAndUnrelatedPreparationKeepCategoricalPath() throws Exception {
         for (String answer : new String[]{"greater_than_60", "less_than_60"}) {
             JSONObject form = screening();
             field(form, "crcl_results").put("value", answer);
-            PrEPScreeningCreatinineResult.prepare(form, true, null, "client", CLINIC_DAY);
+            PrEPScreeningCreatinineResult.prepare(form, true);
             assertFalse(form.getJSONObject("global").getBoolean("prep_crcl_numeric"));
             assertEquals(answer, field(form, "crcl_results").getString("value"));
             assertNull(field(form, "prep_crcl_method"));
             assertEquals("number", field(form, "client_weight").getString("edit_type"));
         }
         JSONObject form = screening();
-        PrEPScreeningCreatinineResult.prepare(form, false, null, "client", CLINIC_DAY);
+        PrEPScreeningCreatinineResult.prepare(form, false);
         assertNull(field(form, "prep_crcl_method"));
         assertEquals(2, field(form, "crcl_results").getJSONArray("options").length());
     }
@@ -132,12 +113,6 @@ public class PrEPScreeningCreatinineResultTest {
 
     private static String labOutcome(String reading) {
         return PrEPScreeningCreatinineResult.outcome("lab", reading, null, null, null, null, null, null);
-    }
-
-    private static void assertLabOnly(JSONObject form) throws Exception {
-        JSONArray methods = field(form, "prep_crcl_method").getJSONArray("options");
-        assertEquals(1, methods.length());
-        assertEquals("lab", methods.getJSONObject(0).getString("key"));
     }
 
     private static JSONObject screening() throws Exception {

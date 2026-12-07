@@ -370,7 +370,8 @@ public final class PrEPCreatinineRegistration {
         String raw = evidence.read(lab ? "prep_crcl_lab_ml_min"
                 : "umol_l".equals(unit) ? "prep_crcl_serum_umol_l" : "prep_crcl_serum_mg_dl");
         return PrEPCreatinineResultPayload.verify(new Result(method, unit, raw,
-                lab ? null : evidence.read("client_weight"),
+                lab ? null : PrEPCreatinineCapture.serumWeight(
+                        evidence.read(PrEPCreatinineCapture.RESULT_WEIGHT), evidence.read("client_weight")),
                 lab ? null : evidence.read(PrEPCreatinineCapture.RESULT_AGE),
                 lab ? null : evidence.read(PrEPCreatinineCapture.RESULT_SEX), clearance, outcome));
     }

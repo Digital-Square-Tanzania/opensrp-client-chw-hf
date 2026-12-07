@@ -101,7 +101,7 @@ name: step1_prep_crcl_estimated
 description: render the current Cockcroft-Gault estimate in the translated caption
 priority: 1
 condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'serum'"
+            && global_prep_crcl_entry_method == 'serum'"
 actions:
-  - "calculation = org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+  - "calculation = org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl)"

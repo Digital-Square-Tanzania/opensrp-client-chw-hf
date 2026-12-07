@@ -392,8 +392,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         if (isChecked && "tested_crcl".equals(changedKey)) {
             clearNotScreenedCreatinineDate(formFragment.getJsonApi());
         }
-        if (isChecked && button.isShown()
-                && ("prep_crcl_method".equals(changedKey) || "prep_crcl_serum_unit".equals(changedKey))) {
+        if (isChecked && button.isShown() && "prep_crcl_serum_unit".equals(changedKey)) {
             JsonApi api = formFragment.getJsonApi();
             if (isNumericScreening(api)) {
                 for (String key : CLEARANCE_INPUTS) {

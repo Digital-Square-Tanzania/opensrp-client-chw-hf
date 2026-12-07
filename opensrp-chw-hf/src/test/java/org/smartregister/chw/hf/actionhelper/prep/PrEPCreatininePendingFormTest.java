@@ -764,7 +764,7 @@ public class PrEPCreatininePendingFormTest {
             select(screening.form(), GIVEN, "no");
             PrEPScreeningPresentationTest.assertWarningNotice(screening.form(),
                     "prep_crcl_pending_lab_reminder", reminder);
-            assertFalse(widget(screening.form(), RadioButton.class, "prep_crcl_method", "lab").isShown());
+            assertFalse(widget(screening.form(), EditText.class, "prep_crcl_lab_ml_min", null).isShown());
             finishEligibleAnswers(screening.form());
             saved = screening.save();
         }
@@ -791,22 +791,32 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void restrictedScreeningReturnsWithoutAcknowledgmentInEnglish() throws Exception {
-        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)", false);
+        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)", "nephrotoxic_drugs", "yes");
     }
 
     @Test
     public void restrictedScreeningReturnsWithoutAcknowledgmentInKiswahili() throws Exception {
-        checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)", false);
+        checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)", "nephrotoxic_drugs", "yes");
     }
 
     @Test
     public void restrictedScreeningKnownKidneyBlocksOralSaveAndSubmitInEnglish() throws Exception {
-        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)", true);
+        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)", "kidney_disease", "not_treated");
     }
 
     @Test
     public void restrictedScreeningKnownKidneyBlocksOralSaveAndSubmitInKiswahili() throws Exception {
-        checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)", true);
+        checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)", "kidney_disease", "not_treated");
+    }
+
+    @Test
+    public void restrictedScreeningLabBelow60BlocksOralSaveAndSubmitInEnglish() throws Exception {
+        checkRestrictedScreeningHandoff("en", "Injectable PrEP only (not oral)", "prep_crcl_lab_ml_min", "59.9");
+    }
+
+    @Test
+    public void restrictedScreeningLabBelow60BlocksOralSaveAndSubmitInKiswahili() throws Exception {
+        checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)", "prep_crcl_lab_ml_min", "59.9");
     }
 
     @Test
@@ -946,7 +956,10 @@ public class PrEPCreatininePendingFormTest {
         }
     }
 
-    private void checkRestrictedScreeningHandoff(String language, String noticePrefix, boolean knownKidney) throws Exception {
+    private void checkRestrictedScreeningHandoff(String language, String noticePrefix, String evidenceField,
+                                                 String evidenceValue) throws Exception {
+        boolean knownKidney = "kidney_disease".equals(evidenceField);
+        boolean lowClearance = "prep_crcl_lab_ml_min".equals(evidenceField);
         // The restriction compares saved detail timestamps against the exact ordinary visit day.
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
@@ -959,19 +972,34 @@ public class PrEPCreatininePendingFormTest {
             select(form, "kidney_disease", knownKidney ? "not_treated" : "no_disease");
             if (knownKidney) {
                 select(form, "kidney_disease_treatment_known", "not_started");
-            } else {
+            } else if (!lowClearance) {
                 select(form, "nephrotoxic_drugs", "yes");
+            } else {
+                select(form, "nephrotoxic_drugs", "no");
+                select(form, "tested_crcl", "yes");
+                select(form, GIVEN, "yes");
+                select(form, "prep_crcl_collection_documented", "yes");
+                PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day",
+                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+                widget(form, EditText.class, evidenceField, null).setText(evidenceValue);
+                PrEPScreeningPresentationTest.settle(form);
+                if (widget(form, RadioButton.class, "kidney_disease_treatment_new", "started").isShown()) {
+                    select(form, "kidney_disease_treatment_new", "started");
+                }
             }
             finishEligibleAnswers(form);
             PrEPScreeningPresentationTest.settle(form);
-            assertRenalReason(form, knownKidney ? PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE
+            assertRenalReason(form, knownKidney || lowClearance ? PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE
                     : PrEPScreeningInjectableRestriction.Reason.NEPHROTOXIC_MEDICINE);
             var beforeSave = ShadowDialog.getLatestDialog();
             Visit saved = screening.save();
             assertEquals(initial.getVisitId(), saved.getVisitId());
             assertNotEquals(initial.getFormSubmissionId(), screening.submission());
-            assertEquals(knownKidney ? "not_treated" : "yes",
-                    answer(saved, knownKidney ? "kidney_disease" : "nephrotoxic_drugs"));
+            assertEquals(evidenceValue, answer(saved, evidenceField));
+            if (lowClearance) {
+                assertEquals("lab", answer(saved, "prep_crcl_method"));
+                assertEquals(evidenceValue, answer(saved, "prep_crcl_canonical_ml_min"));
+            }
             assertEquals("yes", answer(saved, "should_initiate"));
             assertEquals(beforeSave, ShadowDialog.getLatestDialog());
 
@@ -1049,7 +1077,7 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void unknownDateAllowsWaitingAndYesOpensTheExistingResultMethod() throws Exception {
+    public void unknownDateAllowsWaitingAndYesOpensTheLabClearanceInput() throws Exception {
         PrEPCreatinineSpecimens.State original = pending("undated", null);
         try (Screening screening = launch(draft("unknown", "returning_client"), "returning_client", "en")) {
             var form = screening.form();
@@ -1057,9 +1085,8 @@ public class PrEPCreatininePendingFormTest {
             assertTrue(visibleText(form, "Specimen collection date is unknown."));
             assertTrue("Missing returned-result question", visibleText(form, "Has the creatinine result returned?"));
             select(form, GIVEN, "yes");
-            assertTrue(widget(form, RadioButton.class, "prep_crcl_method", "lab").isShown());
+            assertTrue(widget(form, EditText.class, "prep_crcl_lab_ml_min", null).isShown());
             assertTrue(widget(form, RadioButton.class, "prep_crcl_collection_documented", "no").isShown());
-            select(form, "prep_crcl_method", "lab");
             widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("45");
             idle();
             assertTrue(widget(form, EditText.class, "prep_crcl_lab_ml_min", null).isShown());
@@ -1160,6 +1187,60 @@ public class PrEPCreatininePendingFormTest {
         liveRenalReasonsFollowTheReturnedResultAndReopen("sw");
     }
 
+    @Test
+    public void savedMicromolesAndDerivedClearanceSurviveScreeningReopenAndWeightEdit() throws Exception {
+        savedSerumStillUsesItsOriginalInputs("en", "umol_l", "prep_crcl_serum_umol_l", "88.4");
+    }
+
+    @Test
+    public void savedMilligramsAndDerivedClearanceSurviveScreeningReopenAndWeightEdit() throws Exception {
+        savedSerumStillUsesItsOriginalInputs("sw", "mg_dl", "prep_crcl_serum_mg_dl", "1.0");
+    }
+
+    private void savedSerumStillUsesItsOriginalInputs(String language, String unit, String field, String raw)
+            throws Exception {
+        Visit initial = draft("recorded-serum", "returning_client",
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
+                obs("kidney_disease", "no_disease"), obs("nephrotoxic_drugs", "no"),
+                obs("tested_crcl", "yes"), obs(GIVEN, "yes"), obs("prep_crcl_method", "serum"),
+                obs("client_weight", "60"), obs("prep_crcl_serum_unit", unit), obs(field, raw),
+                obs("prep_crcl_result_age", "68"), obs("prep_crcl_result_sex", "male"),
+                obs("prep_crcl_documented_specimen", "yes"), obs("prep_crcl_collection_documented", "yes"),
+                obs("prep_crcl_collection_day", "02-12-2026"), obs("prep_crcl_canonical_ml_min", "60"),
+                obs("prep_crcl_exact_outcome", "at_least_60"));
+        Visit saved;
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            var form = screening.form();
+            finishEligibleAnswers(form);
+            var reading = widget(form, EditText.class, field, null);
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(reading.isShown());
+            assertEquals(raw, reading.getText().toString());
+            assertNull(field(form.getmJSONObject(), "prep_crcl_method"));
+            var unusedLab = widget(form, EditText.class, "prep_crcl_lab_ml_min", null);
+            assertFalse(unusedLab.isShown());
+            assertEquals("", unusedLab.getText().toString());
+            widget(form, EditText.class, "client_weight", null).setText("61");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(widget(form, View.class, "prep_crcl_at_least_60", null).isShown());
+            saved = screening.save();
+        }
+        assertEquals("serum", answer(saved, "prep_crcl_method"));
+        assertEquals(unit, answer(saved, "prep_crcl_serum_unit"));
+        assertEquals(raw, answer(saved, field));
+        assertEquals("60", answer(saved, "prep_crcl_canonical_ml_min"));
+        assertEquals("60", answer(saved, "prep_crcl_result_weight"));
+        assertEquals("61", answer(saved, "client_weight"));
+        assertEquals("02-12-2026", answer(saved, "prep_crcl_collection_day"));
+        assertNull(answer(saved, "prep_crcl_lab_ml_min"));
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            var form = reopened.form();
+            PrEPScreeningPresentationTest.settle(form);
+            assertEquals(raw, widget(form, EditText.class, field, null).getText().toString());
+            assertTrue(widget(form, View.class, "prep_crcl_at_least_60", null).isShown());
+        }
+    }
+
     private void liveRenalReasonsFollowTheReturnedResultAndReopen(String language) throws Exception {
         String normal = "sw".equals(language) ? "Creatinine Clearance 60 mL/min au zaidi: hana ugonjwa wa figo"
                 : "Creatinine clearance 60 mL/min or above: no kidney disease";
@@ -1176,8 +1257,9 @@ public class PrEPCreatininePendingFormTest {
             assertRenalReason(form, PrEPScreeningInjectableRestriction.Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
             select(form, "diabetes_screening", "not_screened");
             select(form, GIVEN, "yes");
-            select(form, "prep_crcl_method", "lab");
+            PrEPScreeningPresentationTest.settle(form);
             var clearance = widget(form, EditText.class, "prep_crcl_lab_ml_min", null);
+            assertTrue(clearance.isShown());
             clearance.setText("60");
             PrEPScreeningPresentationTest.settle(form);
             PrEPScreeningPresentationTest.assertInfoNotice(form, "prep_crcl_at_least_60", normal);
@@ -1213,7 +1295,7 @@ public class PrEPCreatininePendingFormTest {
             PrEPScreeningPresentationTest.settle(form);
             assertRenalNoticeHidden(form);
             select(form, GIVEN, "yes");
-            select(form, "prep_crcl_method", "lab");
+            PrEPScreeningPresentationTest.settle(form);
             widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("59.9");
             PrEPScreeningPresentationTest.settle(form);
             assertRenalReason(form, PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE);
@@ -1315,13 +1397,14 @@ public class PrEPCreatininePendingFormTest {
             answerRenalPrerequisites(form);
             assertTrue("Missing returned-result question", visibleText(form, "Has the creatinine result returned?"));
             select(form, GIVEN, "yes");
-            select(form, "prep_crcl_method", "lab");
             widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("68.125");
             finishEligibleAnswers(form);
             saved = screening.save();
         }
         assertEquals("yes", answer(saved, "tested_crcl"));
         assertEquals("yes", answer(saved, GIVEN));
+        assertEquals("lab", answer(saved, "prep_crcl_method"));
+        assertEquals("68.125", answer(saved, "prep_crcl_lab_ml_min"));
         assertEquals("68.125", answer(saved, "prep_crcl_canonical_ml_min"));
         assertEquals("01-12-2026", answer(saved, "prep_crcl_collection_day"));
         assertEquals(original.selection.revision, answer(saved, TARGET));
@@ -1440,7 +1523,6 @@ public class PrEPCreatininePendingFormTest {
             select(form, GIVEN, "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day", java.time.LocalDate.parse("2026-12-15"));
-            select(form, "prep_crcl_method", "lab");
             widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("62.125");
             idle();
             select(form, "acute_hiv", "no");
@@ -1503,7 +1585,6 @@ public class PrEPCreatininePendingFormTest {
         select(form, GIVEN, "yes");
         select(form, "prep_crcl_collection_documented", "yes");
         PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day", java.time.LocalDate.parse(day));
-        select(form, "prep_crcl_method", "lab");
         widget(form, EditText.class, "prep_crcl_lab_ml_min", null).setText("62.125");
         finishEligibleAnswers(form);
     }
@@ -1512,10 +1593,89 @@ public class PrEPCreatininePendingFormTest {
         return completedPriorResult("prior-low", "2026-12-03", "55");
     }
 
+    @Test
+    public void profileRequiresDirectClearanceAndCompletesOnlyTheSelectedSpecimenInEnglish() throws Exception {
+        profileRecordsDirectLab("en", "59.9", "below_60");
+    }
+
+    @Test
+    public void profileRequiresDirectClearanceAndCompletesOnlyTheSelectedSpecimenInKiswahili() throws Exception {
+        profileRecordsDirectLab("sw", "60", "at_least_60");
+    }
+
+    private void profileRecordsDirectLab(String language, String value, String outcome) throws Exception {
+        boolean sw = "sw".equals(language);
+        RuntimeEnvironment.setQualifiers(language);
+        var context = RuntimeEnvironment.getApplication();
+        new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)).saveLanguagePreference(language);
+        var intended = pending("chosen-profile-row", "2026-12-01");
+        var other = pending("unchanged-profile-row", "2026-12-02");
+        var store = profileStore();
+        var row = PrepTestResults.find(db, CLIENT, intended.selection.specimenId, PrepTestResults.CRCL);
+        var selected = PrepCreatinineResults.readSelected(store, row);
+        LocalDate entryDay = LocalDate.parse("2026-12-06");
+        assertEquals(intended.selection.revision, selected.revision);
+        JSONObject input = profileForm(context, selected, entryDay);
+        assertNull(field(input, "prep_crcl_method"));
+        assertNull(field(input, "prep_crcl_serum_unit"));
+        JSONObject returned;
+        try (var controller = PrEPPreferredTypeFormTest.open(input)) {
+            var form = controller.get();
+            var clearance = widget(form, EditText.class, "prep_crcl_lab_ml_min", null);
+            assertTrue(clearance.isShown());
+            assertEquals("", clearance.getText().toString());
+            assertEquals(sw ? "Majibu ya Creatinine Clearance (mL/min) *"
+                    : "Creatinine clearance result (mL/min) *", clearance.getHint().toString());
+            String required = sw ? "Weka majibu ya kipimo" : "Enter the result";
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_crcl_lab_ml_min", required);
+            clearance.setText(value);
+            clearance.setText("");
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_crcl_lab_ml_min", required);
+            clearance.setText(value);
+            returned = PrEPPreferredTypeFormTest.save(form);
+        }
+        var saved = PrepCreatinineResults.save(store,
+                (client, id) -> PrepTestResults.find(db, client, id, PrepTestResults.CRCL), selected, returned, entryDay);
+        assertEquals(intended.selection.specimenId, saved.row);
+        assertEquals(intended.selection.sourceSubmissionId, saved.source);
+        assertEquals(intended.selection.revision, saved.previousRevision);
+        assertEquals("lab", saved.result.method);
+        assertEquals("ml_min", saved.result.unit);
+        assertEquals(value, saved.result.raw);
+        assertEquals(value, saved.result.clearanceMlMin);
+        assertEquals(outcome, saved.result.outcome);
+        var waiting = PrEPCreatinineSpecimens.pending(db, CLIENT);
+        assertEquals(1, waiting.size());
+        assertEquals(other.selection.revision, waiting.get(0).selection.revision);
+        assertEquals(other.selection.specimenId, waiting.get(0).selection.specimenId);
+        JSONObject reopened = profileForm(context, saved, entryDay);
+        assertEquals(value, field(reopened, "prep_crcl_lab_ml_min").getString("value"));
+        assertNull(field(reopened, "prep_crcl_method"));
+    }
+
+    private static JSONObject profileForm(android.content.Context context, PrepCreatinineResults.Selection selected,
+                                          LocalDate day) throws Exception {
+        try (var input = context.getAssets().open("json.form/prep_crcl_results.json")) {
+            JSONObject raw = new JSONObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            PrepCreatinineResults.prepareForm(raw, selected, day);
+            return new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils.getTranslatedString(raw.toString(), context));
+        }
+    }
+
     private PrepCreatinineResults.Selection completedPriorResult(String specimenSource, String collectionDay, String value)
             throws Exception {
         var original = pending(specimenSource, collectionDay, "2026-12-04T10:15:00.550Z");
         String rowId = original.selection.specimenId;
+        var store = profileStore();
+        var row = PrepTestResults.find(db, CLIENT, rowId, PrepTestResults.CRCL);
+        JSONArray fields = new JSONArray().put(new JSONObject().put("key", "prep_crcl_lab_ml_min").put("value", value));
+        JSONObject form = new JSONObject().put("encounter_type", PrepTestResults.EVENT_TYPE)
+                .put("step1", new JSONObject().put("fields", fields));
+        return PrepCreatinineResults.save(store, (client, id) -> PrepTestResults.find(db, client, id, PrepTestResults.CRCL),
+                store.read(row), form, LocalDate.parse("2026-12-06"));
+    }
+
+    private PrEPCreatinineProfileStore profileStore() throws Exception {
         Class<?> queueType = Class.forName(PrEPCreatinineProfileStore.class.getName() + "$Queue");
         Object queue = Proxy.newProxyInstance(queueType.getClassLoader(), new Class<?>[]{queueType},
                 (proxy, method, args) -> {
@@ -1529,15 +1689,8 @@ public class PrEPCreatininePendingFormTest {
         var constructor = PrEPCreatinineProfileStore.class.getDeclaredConstructor(
                 SQLiteDatabase.class, queueType, LongSupplier.class);
         constructor.setAccessible(true);
-        var store = constructor.newInstance(db, queue,
+        return constructor.newInstance(db, queue,
                 (LongSupplier) () -> Instant.parse("2026-12-06T10:15:00.550Z").toEpochMilli());
-        var row = PrepTestResults.find(db, CLIENT, rowId, PrepTestResults.CRCL);
-        JSONArray fields = new JSONArray().put(new JSONObject().put("key", "prep_crcl_method").put("value", "lab"))
-                .put(new JSONObject().put("key", "prep_crcl_lab_ml_min").put("value", value));
-        JSONObject form = new JSONObject().put("encounter_type", PrepTestResults.EVENT_TYPE)
-                .put("step1", new JSONObject().put("fields", fields));
-        return PrepCreatinineResults.save(store, (client, id) -> PrepTestResults.find(db, client, id, PrepTestResults.CRCL),
-                store.read(row), form, LocalDate.parse("2026-12-06"), null);
     }
 
     private long totalChanges() {

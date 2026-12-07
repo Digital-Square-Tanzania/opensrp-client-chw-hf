@@ -177,8 +177,7 @@ public class PrepTestResultsViewActivity extends BaseTestResultsViewActivity {
             }
             PrepCreatinineResults.save(PrepCreatinineResults.store(this),
                     (client, row) -> PrepTestResults.find(client, row, PrepTestResults.CRCL), selected,
-                    new JSONObject(json), PrEPScreeningHivHistory.clinicDay(),
-                    PrepCreatinineResults.registration(baseEntityId));
+                    new JSONObject(json), PrEPScreeningHivHistory.clinicDay());
             return;
         }
         ClientProcessorForJava processor = NCUtil.getClientProcessorForJava();

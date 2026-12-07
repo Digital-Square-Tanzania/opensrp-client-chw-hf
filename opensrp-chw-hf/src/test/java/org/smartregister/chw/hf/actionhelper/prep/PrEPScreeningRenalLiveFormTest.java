@@ -18,7 +18,6 @@ import android.widget.TextView;
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
-import org.joda.time.LocalDate;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -39,13 +38,8 @@ import java.util.concurrent.TimeUnit;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28)
 public class PrEPScreeningRenalLiveFormTest {
-    private static final String METHOD = "prep_crcl_method";
-    private static final String UNIT = "prep_crcl_serum_unit";
-    private static final String ESTIMATE = "prep_crcl_estimated";
     private static final String BELOW = "prep_crcl_below_60";
     private static final String NORMAL = "prep_crcl_at_least_60";
-    private static final String MG_DL = "prep_crcl_serum_mg_dl";
-    private static final String UMOL_L = "prep_crcl_serum_umol_l";
     private static final String LAB = "prep_crcl_lab_ml_min";
 
     @Test
@@ -113,40 +107,10 @@ public class PrEPScreeningRenalLiveFormTest {
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 openAvailableResult(activity);
-                select(activity, METHOD, "serum");
-                select(activity, UNIT, "mg_dl");
-                enter(activity, MG_DL, "1");
-                enter(activity, "client_weight", "60.01");
-                assertTrue(note(activity, ESTIMATE).getText().toString().contains("60.01"));
-                assertTrue(note(activity, NORMAL).isShown());
-
-                enter(activity, "client_weight", "19.999");
-                assertNoResult(activity);
-                assertEquals("19.999", input(activity, "client_weight").getText().toString());
-                enter(activity, "client_weight", "59.5");
-                assertTrue(note(activity, BELOW).isShown());
-                enter(activity, "client_weight", "");
-                assertNoResult(activity);
-                enter(activity, "client_weight", "60");
-                assertTrue(note(activity, NORMAL).isShown());
-
-                enter(activity, MG_DL, "");
-                assertNoResult(activity);
-                enter(activity, MG_DL, "1");
-                assertTrue(note(activity, NORMAL).isShown());
-                select(activity, UNIT, "umol_l");
-                assertEquals("", input(activity, MG_DL).getText().toString());
-                assertNoResult(activity);
-                enter(activity, UMOL_L, "88.4");
-                assertTrue(note(activity, NORMAL).isShown());
-                enter(activity, UMOL_L, "0");
-                assertNoResult(activity);
-                enter(activity, UMOL_L, "90");
-                assertTrue(note(activity, BELOW).isShown());
-
-                select(activity, METHOD, "lab");
-                assertEquals("", input(activity, UMOL_L).getText().toString());
-                assertNoResult(activity);
+                settle(activity);
+                assertEquals("", input(activity, LAB).getText().toString());
+                assertEquals("sw".equals(language) ? "Majibu ya Creatinine Clearance (mL/min) *"
+                        : "Creatinine clearance result (mL/min) *", input(activity, LAB).getHint().toString());
                 enter(activity, LAB, "59.999");
                 enter(activity, "client_weight", "");
                 assertTrue(note(activity, BELOW).isShown());
@@ -159,7 +123,12 @@ public class PrEPScreeningRenalLiveFormTest {
                 assertNoResult(activity);
                 enter(activity, LAB, "60.001");
                 assertTrue(note(activity, NORMAL).isShown());
-                select(activity, METHOD, "serum");
+                select(activity, "crcl_result_given", "no");
+                settle(activity);
+                assertFalse(input(activity, LAB).isShown());
+                assertNoResult(activity);
+                select(activity, "crcl_result_given", "yes");
+                settle(activity);
                 assertEquals("", input(activity, LAB).getText().toString());
                 assertNoResult(activity);
             }
@@ -174,8 +143,7 @@ public class PrEPScreeningRenalLiveFormTest {
             JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(
                     new String(asset.readAllBytes(), StandardCharsets.UTF_8), app));
             form.getJSONObject("global").put("should_record_crcl_tests", true);
-            PrEPScreeningCreatinineResult.prepareWithRegistration(
-                    form, true, "1957-11-30", "male", new LocalDate(2026, 11, 29));
+            PrEPScreeningCreatinineResult.prepare(form, true);
             return form;
         }
     }
@@ -215,7 +183,6 @@ public class PrEPScreeningRenalLiveFormTest {
     }
 
     private static void assertNoResult(KvpJsonWizardFormActivity activity) {
-        assertFalse(note(activity, ESTIMATE).isShown());
         assertFalse(note(activity, BELOW).isShown());
         assertFalse(note(activity, NORMAL).isShown());
     }

@@ -44,6 +44,7 @@ import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.DOCUMENTED;
 import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.OUTCOME;
 import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.RESULT_AGE;
 import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.RESULT_SEX;
+import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.RESULT_WEIGHT;
 import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.TARGET;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND_CRCL_TEST_RESULTS;
@@ -80,16 +81,18 @@ public final class PrEPCreatinineRestrictionEvidence {
     public static final class Measurement {
         public final LocalDate collectionDay;
         public final String clearanceMlMin;
+        public final Result result;
         public final String resultVisitId;
         public final String resultSubmissionId;
         /** A historical result revision or the exact pending revision referenced by current Screening. */
         public final String specimenRevision;
         private final boolean current;
 
-        private Measurement(LocalDate day, String clearance, String visit, String submission, String revision,
+        private Measurement(LocalDate day, Result result, String visit, String submission, String revision,
                             boolean current) {
             collectionDay = day;
-            clearanceMlMin = clearance;
+            this.result = result;
+            clearanceMlMin = result.clearanceMlMin;
             resultVisitId = visit;
             resultSubmissionId = submission;
             specimenRevision = revision;
@@ -232,9 +235,9 @@ public final class PrEPCreatinineRestrictionEvidence {
                 global.optString("prep_crcl_opened_pending_revision"), answer(fields, TESTED), answer(fields, GIVEN), kidney,
                 answer(fields, "nephrotoxic_drugs"), answer(fields, PrEPCreatinineLoss.LOST),
                 answer(fields, PrEPCreatinineLoss.REPLACE))) {
-            outcome = PrEPScreeningCreatinineResult.outcome(answer(fields, "prep_crcl_method"),
+            outcome = PrEPScreeningCreatinineResult.outcome(global.optString(PrEPCreatinineCapture.ENTRY_METHOD, "lab"),
                     answer(fields, "prep_crcl_lab_ml_min"), global.optString("prep_crcl_age"),
-                    global.optString("prep_crcl_sex"), answer(fields, "client_weight"),
+                    global.optString("prep_crcl_sex"), global.optString(PrEPCreatinineCapture.SERUM_WEIGHT),
                     answer(fields, "prep_crcl_serum_unit"), answer(fields, "prep_crcl_serum_umol_l"),
                     answer(fields, "prep_crcl_serum_mg_dl"));
             collected = global.optString("prep_crcl_opened_collection_day", null);
@@ -340,7 +343,8 @@ public final class PrEPCreatinineRestrictionEvidence {
                 || DOCUMENTED.equals(key) || "client_weight".equals(key)) {
             require(key.equals(text(match, "fieldCode")) && "concept".equals(text(match, "fieldType")));
         } else if (CLEARANCE.equals(key) || OUTCOME.equals(key) || CAPTURE.equals(key) || TARGET.equals(key)
-                || COLLECTION_DAY.equals(key) || RESULT_AGE.equals(key) || RESULT_SEX.equals(key)) {
+                || COLLECTION_DAY.equals(key) || RESULT_AGE.equals(key) || RESULT_SEX.equals(key)
+                || RESULT_WEIGHT.equals(key)) {
             require(key.equals(text(match, "fieldCode")) && "formsubmissionField".equals(text(match, "fieldType")));
         }
         return value;
@@ -385,7 +389,7 @@ public final class PrEPCreatinineRestrictionEvidence {
                             : specimen.collectionProof != null && collected.equals(specimen.collectionDay)));
             verifyOrigin(db, specimen);
         }
-        return new Measurement(collected == null ? null : LocalDate.parse(collected), result.clearanceMlMin, visit.getVisitId(),
+        return new Measurement(collected == null ? null : LocalDate.parse(collected), result, visit.getVisitId(),
                 visit.getFormSubmissionId(), target, true);
     }
 
@@ -472,7 +476,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         } else {
             verifyScreeningResult(db, state, previous, recorded);
         }
-        return new Measurement(day, state.clearance, source.visitId, source.submissionId, selected.revision, false);
+        return new Measurement(day, source.input, source.visitId, source.submissionId, selected.revision, false);
     }
 
     private static void verifyOrigin(SQLiteDatabase db, State state) throws JSONException {
@@ -616,7 +620,8 @@ public final class PrEPCreatinineRestrictionEvidence {
         String raw = answers.read(lab ? "prep_crcl_lab_ml_min"
                 : "umol_l".equals(unit) ? "prep_crcl_serum_umol_l" : "prep_crcl_serum_mg_dl");
         return PrEPCreatinineResultPayload.verify(new Result(method, unit, raw,
-                lab ? null : answers.read("client_weight"), lab ? null : answers.read(RESULT_AGE),
+                lab ? null : PrEPCreatinineCapture.serumWeight(answers.read(RESULT_WEIGHT), answers.read("client_weight")),
+                lab ? null : answers.read(RESULT_AGE),
                 lab ? null : answers.read(RESULT_SEX), clearance, outcome));
     }
 

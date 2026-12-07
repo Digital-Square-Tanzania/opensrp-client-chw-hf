@@ -323,7 +323,7 @@ public class PrEPPreferredTypeFormTest {
         click(dialog.getView().findViewById(R.id.ok_button));
     }
 
-    private static void assertRejected(KvpJsonWizardFormActivity activity, String key, String message) {
+    static void assertRejected(KvpJsonWizardFormActivity activity, String key, String message) {
         menu(activity, R.id.action_save);
         assertNull(Shadow.<ShadowActivity>extract(activity).getResultIntent());
         assertTrue(fragment(activity).getPresenter().getInvalidFields().entrySet().stream()

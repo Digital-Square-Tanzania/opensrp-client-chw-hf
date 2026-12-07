@@ -62,6 +62,8 @@
     "prep_kidney_treatment_evidence": "off",
     "prep_crcl_ordinary": false,
     "prep_crcl_numeric": false,
+    "prep_crcl_entry_method": "lab",
+    "prep_crcl_serum_weight": "",
     "prep_crcl_pending_mode": "",
     "prep_crcl_loss_options": false,
     "prep_crcl_linked_normal": false,
@@ -1912,57 +1914,6 @@
           "step1:crcl_result_given": {
             "type": "string",
             "ex": "equalTo(., \"yes\")"
-          }
-        }
-      },
-      {
-        "key": "prep_crcl_serum_unavailable",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_crcl_serum_unavailable}}",
-        "toaster_type": "warning",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prep_crcl_method",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "native_radio",
-        "label": "{{prep_crcl_method}}",
-        "options": [
-          {
-            "key": "serum",
-            "text": "{{prep_crcl_method_serum}}",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "",
-            "openmrs_entity_id": ""
-          },
-          {
-            "key": "lab",
-            "text": "{{prep_crcl_method_lab}}",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "",
-            "openmrs_entity_id": ""
-          }
-        ],
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_crcl_answer_required}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
           }
         }
       },

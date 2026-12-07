@@ -2,15 +2,9 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
-import android.database.Cursor;
-
-import org.joda.time.LocalDate;
-import org.joda.time.Years;
-import org.joda.time.format.ISODateTimeFormat;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
 
 import java.math.BigDecimal;
@@ -19,8 +13,6 @@ import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.Map;
 import java.util.regex.Pattern;
-
-import timber.log.Timber;
 
 public final class PrEPScreeningCreatinineResult {
     private static final BigDecimal BOUNDARY = BigDecimal.valueOf(60);
@@ -35,89 +27,23 @@ public final class PrEPScreeningCreatinineResult {
     private PrEPScreeningCreatinineResult() {
     }
 
-    static void prepare(JSONObject form, boolean ordinary, VisitRepository visits, String clientId,
-                        LocalDate clinicDay) throws JSONException {
-        form.getJSONObject("global").put(PREFIX + "ordinary", ordinary);
-        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-        JSONObject legacyResult = getFieldJSONObject(fields, LEGACY_RESULT);
-        boolean numeric = ordinary && (legacyResult == null || legacyResult.optString("value").isEmpty());
-        String birthDate = null;
-        String sex = null;
-        if (numeric) {
-            final String query = "SELECT m.dob, m.gender FROM ec_family_member m JOIN ec_prep_register r"
-                    + " ON r.base_entity_id = m.base_entity_id WHERE m.base_entity_id = ?";
-            try (Cursor cursor = visits.getReadableDatabase().rawQuery(query, new String[]{clientId})) {
-                if (cursor.moveToFirst()) {
-                    String registeredBirthDate = cursor.getString(0);
-                    String registeredSex = cursor.getString(1);
-                    if (!cursor.moveToNext()) {
-                        birthDate = registeredBirthDate;
-                        sex = registeredSex;
-                    }
-                }
-            } catch (RuntimeException e) {
-                Timber.w("Could not verify PrEP registration inputs (%s)", e.getClass().getSimpleName());
-            }
-        }
-        prepareWithRegistration(form, numeric, birthDate, sex, clinicDay);
-    }
-
-    static void prepareWithRegistration(JSONObject form, boolean numeric, String birthDate, String sex,
-                                        LocalDate clinicDay)
-            throws JSONException {
+    static void prepare(JSONObject form, boolean ordinary) throws JSONException {
         JSONObject global = form.getJSONObject("global");
-        global.put(PREFIX + "numeric", numeric);
+        global.put(PREFIX + "ordinary", ordinary);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-        if (!numeric) {
-            for (int i = fields.length() - 1; i >= 0; i--) {
-                if (fields.getJSONObject(i).getString("key").startsWith(PREFIX)) {
-                    fields.remove(i);
-                }
-            }
-            return;
-        }
-
-        String age = registeredAge(birthDate, clinicDay);
-        String registeredSex = registeredSex(sex);
-        global.put(PREFIX + "age", age);
-        global.put(PREFIX + "sex", registeredSex);
-        // The stock writer preserves fields omitted from the prepared card.
-        for (int i = 0; i < fields.length(); i++) {
-            if (LEGACY_RESULT.equals(fields.getJSONObject(i).getString("key"))) {
-                fields.remove(i);
-                break;
+        JSONObject legacy = getFieldJSONObject(fields, LEGACY_RESULT);
+        boolean numeric = ordinary && (legacy == null || legacy.optString("value").isEmpty());
+        global.put(PREFIX + "numeric", numeric);
+        for (int index = fields.length() - 1; index >= 0; index--) {
+            String key = fields.getJSONObject(index).getString("key");
+            if (numeric ? LEGACY_RESULT.equals(key) : key.startsWith(PREFIX)) {
+                fields.remove(index);
             }
         }
-        if (age.isEmpty() || registeredSex.isEmpty()) {
-            JSONObject method = getFieldJSONObject(fields, PREFIX + "method");
-            JSONArray options = method.getJSONArray("options");
-            for (int i = options.length() - 1; i >= 0; i--) {
-                if (SERUM.equals(options.getJSONObject(i).getString("key"))) {
-                    options.remove(i);
-                }
-            }
+        if (numeric) {
+            // v_numeric supplies the decimal keyboard. edit_type=number rounds native form facts.
+            getFieldJSONObject(fields, PrEPScreeningWeightCriterion.FIELD).remove("edit_type");
         }
-
-        // v_numeric already supplies the decimal keyboard and validators. edit_type=number
-        // also makes Native Form round the fact before the calculation receives it.
-        getFieldJSONObject(fields, PrEPScreeningWeightCriterion.FIELD).remove("edit_type");
-    }
-
-    private static String registeredAge(String birthDate, LocalDate clinicDay) {
-        if (birthDate == null || clinicDay == null || !birthDate.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T.*)?")) {
-            return "";
-        }
-        try {
-            LocalDate birth = ISODateTimeFormat.dateOptionalTimeParser().withOffsetParsed()
-                    .parseDateTime(birthDate).toLocalDate();
-            if (!birth.isAfter(clinicDay)) {
-                int age = Years.yearsBetween(birth, clinicDay).getYears();
-                return age < 140 ? Integer.toString(age) : "";
-            }
-        } catch (IllegalArgumentException e) {
-            return "";
-        }
-        return "";
     }
 
     private static String registeredSex(Object sex) {
