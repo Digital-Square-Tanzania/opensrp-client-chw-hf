@@ -444,6 +444,96 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void linkedDueHepatitisSurvivesRenalEditsAndReopenWithoutDuplicationInEnglish() throws Exception {
+        linkedDueHepatitisSurvivesRenalEdits("en");
+    }
+
+    @Test
+    public void linkedDueHepatitisSurvivesRenalEditsAndReopenWithoutDuplicationInKiswahili() throws Exception {
+        linkedDueHepatitisSurvivesRenalEdits("sw");
+    }
+
+    private void linkedDueHepatitisSurvivesRenalEdits(String language) throws Exception {
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        String type = Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT;
+        String marpVisit = "marp-same-day";
+        String marpSubmission = "marp-same-day-submission";
+        Event marp = new Event();
+        marp.setEventType(type);
+        marp.setBaseEntityId(CLIENT);
+        marp.setFormSubmissionId(marpSubmission);
+        marp.setEventDate(new Date());
+        marp.addObs(obs("hep_b_testing", "yes"));
+        marp.addObs(obs("hep_c_testing", "yes"));
+        db.execSQL("CREATE TABLE ec_kvp_hepatitis_test_results(base_entity_id TEXT PRIMARY KEY, entity_id TEXT,"
+                + " test_type TEXT, form_submission_id TEXT, test_date TEXT, test_results TEXT, is_closed INTEGER)");
+        db.execSQL("INSERT INTO visits(visit_id, base_entity_id, visit_type, form_submission_id, visit_json,"
+                        + " pre_processed, processed, visit_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 1, ?, ?, ?)",
+                new Object[]{marpVisit, CLIENT, type, marpSubmission, GSON.toJson(marp), marp.getEventDate().getTime(),
+                        marp.getEventDate().getTime(), marp.getEventDate().getTime()});
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                new Object[]{marpSubmission, CLIENT, type, GSON.toJson(marp)});
+        var links = new java.util.LinkedHashMap<String, String>();
+        for (String virus : List.of("hep_b", "hep_c")) {
+            String row = marpVisit + "-" + virus;
+            String registrationId = java.util.UUID.nameUUIDFromBytes(
+                    ("marp:" + virus + ":" + marpVisit + ":" + marpSubmission)
+                            .getBytes(StandardCharsets.UTF_8)).toString();
+            Event registration = new Event();
+            registration.setBaseEntityId(CLIENT);
+            registration.setFormSubmissionId(registrationId);
+            registration.setEventType("Hepatitis Test Results Registration");
+            registration.setEventDate(marp.getEventDate());
+            registration.addDetails("marp_parent_visit_id", marpVisit);
+            registration.addDetails("marp_parent_submission_id", marpSubmission);
+            String date = marp.getEventDate().toInstant().toString();
+            String result = "hep_b".equals(virus) ? "negative" : null;
+            registration.addObs(obs("visit_id", row));
+            registration.addObs(obs("test_type", virus));
+            registration.addObs(obs("test_date", date));
+            if (result != null) {
+                registration.addObs(obs("test_results", result));
+            }
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                    new Object[]{registrationId, CLIENT, registration.getEventType(), GSON.toJson(registration)});
+            db.execSQL("INSERT INTO ec_kvp_hepatitis_test_results VALUES (?, ?, ?, ?, ?, ?, 0)",
+                    new Object[]{row, CLIENT, virus, registrationId, date, result});
+            links.put(org.smartregister.chw.kvp.util.PrEPMarpHepatitis.key(virus), row + ":" + registrationId);
+        }
+        Visit selected = draft("linked-hepatitis", "returning_client");
+        for (String renal : List.of("yes", "no")) {
+            try (Screening screening = launch(selected, "returning_client", language)) {
+                var form = screening.form();
+                PrEPScreeningPresentationTest.settle(form);
+                assertTrue(widget(form, RadioButton.class, "hbv_results", "negative").isChecked());
+                assertTrue(widget(form, RadioButton.class, "hcv_result_given", "no").isChecked());
+                answerRenalPrerequisites(form);
+                select(form, "nephrotoxic_drugs", renal);
+                if ("no".equals(renal)) {
+                    select(form, "tested_crcl", "no");
+                }
+                select(form, "prep_hiv_testing", "tested_received_results");
+                select(form, "prep_hiv_result", "negative");
+                widget(form, EditText.class, "client_weight", null).setText("60");
+                select(form, "acute_hiv", "no");
+                select(form, "health_edu_sti_provided", "no");
+                select(form, "sti_rti_screening", "not_screened");
+                selected = screening.save();
+            }
+            assertEquals("negative", answer(selected, "hbv_results"));
+            assertEquals("no", answer(selected, "hcv_result_given"));
+            var saved = GSON.fromJson(selected.getJson(), Event.class);
+            for (var link : links.entrySet()) {
+                assertEquals(link.getValue(), saved.getDetails().get(link.getKey()));
+            }
+            try (var rows = db.rawQuery("SELECT COUNT(*) FROM ec_prep_hepatitis_and_crcl_test_results", null)) {
+                assertTrue(rows.moveToFirst());
+                assertEquals(0, rows.getInt(0));
+            }
+        }
+    }
+
+    @Test
     public void englishNoSpecimenActionUsesLocalizedCaption() throws Exception {
         checkNoSpecimenAction("en", "No specimen action");
     }
