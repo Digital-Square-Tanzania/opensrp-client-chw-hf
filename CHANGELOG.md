@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Show the localized PrEP Screening hyperglycemia referral prompt for readings above 11.0 mmol/L (#338).
 
+- Format and validate the 14-digit CTC ID in PrEP Screening and MARP HTS (#331).
+
 - Preserve the verified ineligible PrEP Screening outcome when a dated History correction still meets an independent ineligibility criterion, so the corrected visit can be processed (UCSW-327).
 
 - Refresh Facility monthly PrEP follow-up counts from committed visits, including late projections for earlier months (UCSW-80).

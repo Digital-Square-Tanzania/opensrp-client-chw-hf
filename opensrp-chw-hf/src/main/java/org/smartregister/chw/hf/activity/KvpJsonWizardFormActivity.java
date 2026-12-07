@@ -14,6 +14,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
@@ -161,6 +162,16 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     public void includeStoppingReasonResult(Intent result) {
         result.putExtra(STOPPING_REASON_LAUNCH, getIntent().getStringExtra(STOPPING_REASON_LAUNCH));
         result.putExtra(STOPPING_REASONS_EDITED, stoppingReasonsEdited);
+    }
+
+    @Override
+    public void addFormDataView(View view) {
+        super.addFormDataView(view);
+        if (view instanceof EditText && "step1:prep_ctc_id".equals(view.getTag(R.id.address))
+                && "PrEP Screening".equals(getmJSONObject().optString(ENCOUNTER_TYPE))
+                && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(getmJSONObject().optString(PROPERTIES_FILE_NAME))) {
+            CtcIdInput.bind((EditText) view);
+        }
     }
 
     @Override
