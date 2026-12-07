@@ -248,7 +248,7 @@ android {
             minSdkVersion 26
             targetSdkVersion 34
             versionCode 67
-            versionName "1.5.0-Beta1"
+            versionName "1.5.0-Beta2"
             testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
             multiDexEnabled true
             buildConfigField "String", 'opensrp_url', '"https://ucs.moh.go.tz/opensrp/"'

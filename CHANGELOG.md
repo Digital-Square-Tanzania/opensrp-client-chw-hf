@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Package the December Kituoni tester build as `1.5.0-Beta2` (versionCode 67), including the PrEP Screening notices and localization, the successful-save dialog correction, and selected MARP Visit History (UCSW-451, UCSW-446, UCSW-452, UCSW-454).
+
 - Allow PrEP visit submission after Screening intentionally hides the diabetes treatment question. Use Core `2.2.8-KITUONI-UCSW-452-SNAPSHOT` (UCSW-452, #338).
 
 - Show the latest PrEP visit first in History across long gaps so its Edit action stays on the correct visit (UCSW-343).
