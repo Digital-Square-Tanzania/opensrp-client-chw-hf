@@ -427,7 +427,8 @@
     <string name="kvp_family_planning">Uzazi wa Mpango</string>
     <string name="kvp_tb_screening">Uchunguzi wa TB</string>
     <string name="kvp_sti_screening">Uchunguzi wa magonjwa ya ngono</string>
-    <string name="kvp_heptitis_test">Homa ya Ini</string>
+    <string name="kvp_heptitis_test">Homa ya Ini B &amp; C</string>
+    <string name="marp_hepatitis_test_results_title">Homa ya Ini</string>
     <string name="kvp_vmmc">Huduma za Tohara</string>
     <string name="kvp_cervical_screening">Uchunguzi wa saratani ya shingo ya kizazi</string>
     <string name="kvp_health_education">Elimu ya afya</string>
