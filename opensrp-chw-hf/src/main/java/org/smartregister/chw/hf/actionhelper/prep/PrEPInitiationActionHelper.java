@@ -47,6 +47,10 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
 
     public static final String SIDE_EFFECTS = "prep_side_effects";
     public static final String LEN_ONLY_OPTION = "requires_prep_len";
+    public static final String NOT_INITIATED_REASONS = "reasons_not_initiating_prep";
+    public static final String NOT_INITIATED_OTHER_REASON = "other_reason_not_initiating_prep";
+    public static final List<String> NOT_INITIATED_REASON_OPTIONS =
+            List.of("out_of_stock", "not_ready_to_start", "continue_with_counselling", "other");
 
     private static final String ORDINARY_SIDE_EFFECTS = "prep_ordinary_side_effects";
     private static final String CURRENT_MEDICINE = "prep_verified_current_medicine";
@@ -192,7 +196,7 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
             return;
         }
 
-        List<Object> savedMedicines = allergyValues(source, ALLERGY_MEDICINES);
+        List<Object> savedMedicines = conceptValues(source, ALLERGY_MEDICINES);
         JSONObject checklist = JsonFormUtils.getFieldJSONObject(fields, ALLERGY_MEDICINES);
         JSONArray options = checklist.getJSONArray("options");
         JSONArray selected = new JSONArray();
@@ -205,7 +209,7 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
             }
         }
         checklist.put(VALUE, selected);
-        String name = allergyText(source, ALLERGY_OTHER);
+        String name = conceptText(source, ALLERGY_OTHER);
         // A legacy Other can be selected without a saved medicine name.
         if (savedMedicines.contains(OTHER) && hasMedicineName(name)) {
             JsonFormUtils.getFieldJSONObject(fields, ALLERGY_OTHER).put(VALUE, name);
@@ -217,7 +221,7 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
     }
 
     public static String allergyAnswer(Event event) {
-        return allergyText(event, ALLERGY);
+        return conceptText(event, ALLERGY);
     }
 
     public static void validateAllergyAnswers(Event card, String status, String visitType) {
@@ -232,12 +236,12 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
                     || ALLERGY_OTHER.equals(obs.getFormSubmissionField()));
             return;
         }
-        List<Object> medicines = allergyValues(card, ALLERGY_MEDICINES);
+        List<Object> medicines = conceptValues(card, ALLERGY_MEDICINES);
         if (!"yes".equals(answer) || medicines.isEmpty() || !MEDICINE_OPTIONS.containsAll(medicines)) {
             throw new IllegalArgumentException("Select a PrEP allergy answer and the applicable medicines");
         }
         if (medicines.contains(OTHER)) {
-            if (!hasMedicineName(allergyText(card, ALLERGY_OTHER))) {
+            if (!hasMedicineName(conceptText(card, ALLERGY_OTHER))) {
                 throw new IllegalArgumentException("A PrEP allergy medicine name is required for Other");
             }
         } else {
@@ -245,16 +249,39 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         }
     }
 
+    public static void validateNotInitiatedReasons(Event card, String status) {
+        if (!NOT_INITIATED.equals(status)) {
+            if (card.getObs() != null) {
+                card.getObs().removeIf(obs -> NOT_INITIATED_REASONS.equals(obs.getFormSubmissionField())
+                        || NOT_INITIATED_OTHER_REASON.equals(obs.getFormSubmissionField()));
+            }
+            return;
+        }
+        List<Object> reasons = conceptValues(card, NOT_INITIATED_REASONS);
+        if (reasons.isEmpty() || reasons.stream()
+                .anyMatch(reason -> !(reason instanceof String) || !NOT_INITIATED_REASON_OPTIONS.contains(reason))) {
+            throw new IllegalArgumentException("Select at least one valid reason for not initiating PrEP");
+        }
+        if (reasons.contains(OTHER)) {
+            String other = conceptText(card, NOT_INITIATED_OTHER_REASON);
+            if (other == null || !NON_WHITESPACE.matcher(other).find()) {
+                throw new IllegalArgumentException("Specify the other reason for not initiating PrEP");
+            }
+        } else {
+            card.getObs().removeIf(obs -> NOT_INITIATED_OTHER_REASON.equals(obs.getFormSubmissionField()));
+        }
+    }
+
     private static boolean hasMedicineName(String name) {
         return name != null && NON_WHITESPACE.matcher(name).find();
     }
 
-    private static String allergyText(Event event, String field) {
-        List<Object> values = allergyValues(event, field);
+    private static String conceptText(Event event, String field) {
+        List<Object> values = conceptValues(event, field);
         return values.size() == 1 && values.get(0) instanceof String ? (String) values.get(0) : null;
     }
 
-    private static List<Object> allergyValues(Event event, String field) {
+    private static List<Object> conceptValues(Event event, String field) {
         List<Object> values = null;
         if (event != null && event.getObs() != null) {
             for (Obs obs : event.getObs()) {

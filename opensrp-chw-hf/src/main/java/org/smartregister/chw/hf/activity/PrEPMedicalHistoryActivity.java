@@ -28,6 +28,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
@@ -277,7 +278,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
             try {
                 // Read the exact source event when available, including visits projected by sync.
-                String rawCode = getRecordedMedicineAnswer(visit, PrEPDispensing.DRUG);
+                String rawCode = getRecordedAnswer(visit, PrEPDispensing.DRUG);
                 String medicine = PrEPDispensing.clinicalMedicine(rawCode);
                 if (StringUtils.isBlank(medicine)) {
                     return;
@@ -299,7 +300,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 }
                 addLiteralRow(context, layout, R.string.prep_prep_drug_offered, label);
                 if ("other_drugs".equals(rawCode)) {
-                    String specification = getRecordedMedicineAnswer(visit, PrEPDispensing.OTHER_DRUG);
+                    String specification = getRecordedAnswer(visit, PrEPDispensing.OTHER_DRUG);
                     if (StringUtils.isNotBlank(specification)) {
                         addLiteralRow(context, layout, R.string.prep_history_dispensed_specification, specification);
                     }
@@ -309,7 +310,43 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
         }
 
-        private String getRecordedMedicineAnswer(Visit visit, String field) throws JSONException {
+        private void renderNotInitiatedReasons(Visit visit, Context context, LinearLayout layout) {
+            if (!isClientPrEPVisit(visit) || visit.getVisitDetails() == null) {
+                return;
+            }
+            try {
+                if (!"not_initiated".equals(getRecordedAnswer(visit, "prep_status"))) {
+                    return;
+                }
+                String field = PrEPInitiationActionHelper.NOT_INITIATED_REASONS;
+                List<String> saved = getSelectedCodes(visit, field);
+                if (saved.isEmpty()) {
+                    return;
+                }
+                Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+                ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", locale);
+                List<String> labels = new ArrayList<>();
+                for (String code : PrEPInitiationActionHelper.NOT_INITIATED_REASON_OPTIONS) {
+                    if (saved.contains(code)) {
+                        labels.add(captions.getString(field + "_" + code));
+                    }
+                }
+                if (!labels.isEmpty()) {
+                    addLiteralRow(context, layout, captions.getString(field + "_prompt"), String.join("\n", labels));
+                }
+                if (saved.contains("other")) {
+                    String otherField = PrEPInitiationActionHelper.NOT_INITIATED_OTHER_REASON;
+                    String other = getRecordedAnswer(visit, otherField);
+                    if (other != null && NON_WHITESPACE.matcher(other).find()) {
+                        addLiteralRow(context, layout, captions.getString(otherField + "_hint"), other);
+                    }
+                }
+            } catch (JSONException e) {
+                Timber.w(e);
+            }
+        }
+
+        private String getRecordedAnswer(Visit visit, String field) throws JSONException {
             if (StringUtils.isNotBlank(visit.getJson())) {
                 return singleObservationValue(getProjectedObservation(visit, field), field);
             }
@@ -432,6 +469,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     renderPreferredType(visits.get(x), context, visitDetailsLayout);
                     renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
+                    renderNotInitiatedReasons(visits.get(x), context, visitDetailsLayout);
                     renderExactPrEPDetails(visits.get(x), context, visitDetailsLayout);
                     renderRecordedCreatinine(visits.get(x), context, visitDetailsLayout);
                     if (directStop != null && PrEPDirectHivStop.matchesSaved(directStop, directStop.getVisitDetails(),

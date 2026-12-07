@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Open the enrolled client’s PrEP profile after a successful save and retain the form if saving fails (#330).
 
+- Record one or more reasons when PrEP is not initiated and show them in the selected visit’s History (#332).
+
 - Preserve the verified ineligible PrEP Screening outcome when a dated History correction still meets an independent ineligibility criterion, so the corrected visit can be processed (UCSW-327).
 
 - Refresh Facility monthly PrEP follow-up counts from committed visits, including late projections for earlier months (UCSW-80).

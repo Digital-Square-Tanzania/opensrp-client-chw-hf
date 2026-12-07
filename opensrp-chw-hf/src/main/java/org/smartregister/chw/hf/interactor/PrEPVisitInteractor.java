@@ -1280,6 +1280,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (!historyEdit && "positive".equals(singleAnswer(event, "prep_hiv_result"))) {
                     throw new IllegalStateException("Positive PrEP Screening cannot open Initiation");
                 }
+                String cardStatus = singleAnswer(savedCard, "prep_status");
+                PrEPInitiationActionHelper.validateNotInitiatedReasons(savedCard, cardStatus);
                 boolean initiated = PrEPInitiationDate.isInitiated(savedCard);
                 String previousStatus = singleAnswer(event, "prep_status");
                 boolean retainDate = initiated && (PrEPInitiationDate.isInitiated(event)
@@ -1317,7 +1319,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             previous, now.getTime(), cardFields);
                 }
                 validateOralInitiation(savedCard, previous, retained, now, zone);
-                PrEPInitiationActionHelper.validateAllergyAnswers(savedCard, singleAnswer(savedCard, "prep_status"),
+                PrEPInitiationActionHelper.validateAllergyAnswers(savedCard, cardStatus,
                         singleAnswer(event, VISIT_TYPE_FIELD));
                 if (PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(savedCard, PrEPDispensing.DRUG))) {
                     if (!isExactSavedEvent(previous, event)
