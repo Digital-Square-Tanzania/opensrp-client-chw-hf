@@ -84,6 +84,7 @@ public class CtcIdFormTest {
                 select(activity, "sti_rti_screening", "negative");
                 ((EditText) activity.getFormDataView("step1:client_weight")).setText("60");
                 settle(activity);
+                select(activity, "acute_hiv", "no");
 
                 exerciseMask(activity, key, language);
                 assertReopens(KvpJsonWizardFormActivity.class, save(activity), key, language);

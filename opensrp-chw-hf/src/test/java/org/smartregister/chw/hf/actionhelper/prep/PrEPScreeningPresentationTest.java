@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice.SCREENING_NOTICE;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.assertRejected;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.open;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.save;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
@@ -563,6 +564,11 @@ public class PrEPScreeningPresentationTest {
                     select(activity, "health_edu_sti_provided", "no");
                     select(activity, "sti_rti_screening", "negative");
                     enter(activity, "client_weight", "60");
+                    assertTrue(row(activity, "acute_hiv").isShown());
+                    assertRejected(activity, "acute_hiv",
+                            kiswahili ? "Tafadhali chagua jibu" : "Please select an answer");
+                    select(activity, "acute_hiv", "no");
+                    settle(activity);
                     saved = save(activity);
                 }
                 JSONObject field = JsonFormUtils.getFieldJSONObject(
