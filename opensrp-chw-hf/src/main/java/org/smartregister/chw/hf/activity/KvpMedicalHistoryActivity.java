@@ -27,10 +27,12 @@ import org.smartregister.chw.core.activity.CoreAncMedicalHistoryActivity;
 import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.interactor.KvpMedicalHistoryInteractor;
+import org.smartregister.chw.hf.utils.MarpHealthEducationHistory;
 import org.smartregister.chw.hf.utils.MarpPep;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants.EVENT_TYPE;
+import org.smartregister.util.LangUtils;
 
 import java.text.MessageFormat;
 import java.util.ArrayList;
@@ -39,8 +41,10 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ResourceBundle;
 
 import timber.log.Timber;
 
@@ -270,11 +274,33 @@ public class KvpMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                             Timber.e(e);
                         }
                     }
+                    if (EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT.equals(visit.getVisitType())) {
+                        addHealthEducation(visit, context, visitDetailsLayout);
+                    }
                     linearLayoutHealthFacilityVisitDetails.addView(view, 0);
 
                     x++;
                 }
             }
+        }
+
+        private void addHealthEducation(Visit visit, Context context, LinearLayout visitDetailsLayout) {
+            Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+            ResourceBundle captions = ResourceBundle.getBundle("kvp_health_education", locale);
+            List<String> topics = MarpHealthEducationHistory.topicLines(visit.getVisitDetails(), captions);
+            if (topics.isEmpty()) {
+                return;
+            }
+            SpannableStringBuilder text = new SpannableStringBuilder()
+                    .append(captions.getString("education_history_title"), new StyleSpan(android.graphics.Typeface.BOLD),
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    .append("\n");
+            for (String topic : topics) {
+                text.append(topic + "\n", new BulletSpan(10), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            TextView row = getTextView(context);
+            row.setText(text);
+            visitDetailsLayout.addView(row);
         }
 
         //editing option should be active till 5th of the next month
