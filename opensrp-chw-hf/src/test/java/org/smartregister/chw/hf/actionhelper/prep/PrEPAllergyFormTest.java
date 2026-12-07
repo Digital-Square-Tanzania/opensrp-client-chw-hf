@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper.NOT_INITIATED_REASONS;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.chooseDate;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.field;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.next;
@@ -134,6 +135,10 @@ public class PrEPAllergyFormTest {
                     if ("continuing".equals(status)) {
                         chooseDate(activity, "original_prep_initiation_date_for_continuing_clients",
                                 LocalDate.now().minusDays(9));
+                    } else if ("not_initiated".equals(status)) {
+                        CheckBox reason = widget(activity, CheckBox.class, NOT_INITIATED_REASONS, "out_of_stock");
+                        assertTrue(reason.isShown() && reason.isEnabled());
+                        reason.performClick();
                     }
                     settle(activity);
                     next(activity);

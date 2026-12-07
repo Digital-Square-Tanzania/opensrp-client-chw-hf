@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper.NOT_INITIATED_REASONS;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.chooseDate;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.field;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.next;
@@ -211,6 +212,8 @@ public class PrEPInjectionSiteFormTest {
         select(activity, restart ? "prep_status_was_discontinued" : "prep_status_not_discontinued", status);
         if (restart || "continuing".equals(status)) {
             chooseDate(activity, "original_prep_initiation_date_for_continuing_clients", LocalDate.now().minusDays(7));
+        } else if ("not_initiated".equals(status)) {
+            tap(activity, NOT_INITIATED_REASONS, "out_of_stock");
         }
         next(activity);
         settle(activity);
