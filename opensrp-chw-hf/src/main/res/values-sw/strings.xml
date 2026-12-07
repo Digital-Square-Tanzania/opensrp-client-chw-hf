@@ -465,7 +465,7 @@
     <string name="prep_dispensing_pair_required">Weka tarehe halisi ya kutoa dawa na idadi kamili ya siku kuanzia 1 hadi 365.</string>
     <string name="prep_save_history_dispensing_before_submit">Hifadhi tarehe halisi na idadi ya siku kwenye taarifa za utoaji wa dawa ya PrEP kabla ya kuwasilisha mabadiliko haya.</string>
     <string name="prep_prep_dispensing_date">Tarehe halisi ya kutoa dawa ya PrEP:</string>
-    <string name="prep_prep_days_supplied">Amepewa dozi ya siku ngapi:</string>
+    <string name="prep_prep_days_supplied">Idadi ya siku za PrEP alizopewa mteja:</string>
     <string name="prep_next_visit_date">Tarehe ya hudhurio lijalo:</string>
     <string name="prep_prep_drug_offered">Aina ya dawa PrEP aliyopewa:</string>
     <string name="prep_prep_side_effects">Maudhi madogo madogo ya PrEP</string>

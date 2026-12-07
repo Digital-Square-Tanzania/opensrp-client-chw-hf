@@ -559,7 +559,7 @@
     <string name="prep_dispensing_pair_required">Enter the actual dispensing date and 1 to 365 whole days supplied.</string>
     <string name="prep_save_history_dispensing_before_submit">Save the actual date and days supplied in PrEP dispensing details before submitting this edit.</string>
     <string name="prep_prep_dispensing_date">Actual PrEP dispensing date:</string>
-    <string name="prep_prep_days_supplied">Number of days of PrEP supplied:</string>
+    <string name="prep_prep_days_supplied">Number of days of PrEP dispensed:</string>
     <string name="prep_screening">PrEP Screening</string>
     <string name="kvp_fsw">WHR</string>
     <string name="kvp_pregnant_breastfeeding_high_risk">Pregnant or breastfeeding women at high risk</string>
