@@ -1703,18 +1703,20 @@ public class PrEPCreatininePendingFormTest {
     @Test
     public void englishReturningPriorLowUsesTheCollectionBasedBoundary() throws Exception {
         returningPriorLow("en", "The last creatinine clearance was below 60 ml/min (03-12-2026).",
-                "Take a sample today.", "Record a creatinine test already performed?");
+                "Take a sample today.", "Tested for Serum Creatinine (CrCL)",
+                "Record a creatinine test already performed?");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void kiswahiliReturningPriorLowUsesTheCollectionBasedBoundary() throws Exception {
         returningPriorLow("sw", "Creatinine clearance ya mwisho ilikuwa chini ya 60 mL/min (03-12-2026).",
-                "Chukua sampuli leo.", "Je, ungependa kurekodi kipimo cha kreatinini kilichofanyika tayari?");
+                "Chukua sampuli leo.", "Amefanyiwa kipimo cha kreatinini katika damu (CrCl)",
+                "Je, ungependa kurekodi kipimo cha kreatinini kilichofanyika tayari?");
     }
 
-    private void returningPriorLow(String language, String datedAlert, String takeToday, String optionalCapture)
-            throws Exception {
+    private void returningPriorLow(String language, String datedAlert, String takeToday, String routineTest,
+                                   String optionalCapture) throws Exception {
         PrepCreatinineResults.Selection completed = completedPriorLow();
         clock("2026-12-07T10:15:00.550Z");
         Visit draft = draft("prior-low-return", "returning_client");
@@ -1746,7 +1748,7 @@ public class PrEPCreatininePendingFormTest {
                 select(form, "nephrotoxic_drugs", "no");
                 select(form, "tested_crcl", "no");
                 assertTrue(widget(form, RadioButton.class, "tested_crcl", "no").isChecked());
-                boolean routineQuestion = visibleText(form, "Tested for Serum Creatinine (CrCL)");
+                boolean routineQuestion = visibleText(form, routineTest);
                 int reminders = visibleTextCount(form.findViewById(com.vijay.jsonwizard.R.id.container), datedAlert);
                 System.out.printf("Prior low %s clinic day %d repeatDue=%s routine=%s repeatAlerts=%d takeToday=%s%n",
                         language, day, due, routineQuestion, reminders, visibleText(form, takeToday));
