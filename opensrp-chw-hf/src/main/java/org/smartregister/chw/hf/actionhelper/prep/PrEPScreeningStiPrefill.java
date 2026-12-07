@@ -98,7 +98,7 @@ public final class PrEPScreeningStiPrefill {
         JSONObject step = copy.getJSONObject("step1");
         JSONArray fields = step.getJSONArray("fields");
         JSONArray prompted = new JSONArray().put(new JSONObject().put("key", NOTICE)
-                .put("type", "toaster_notes").put("toaster_type", "problem").put("text", text));
+                .put("type", "toaster_notes").put("toaster_type", "warning").put("text", text));
         for (int i = 0; i < fields.length(); i++) {
             JSONObject field = fields.getJSONObject(i);
             if (!NOTICE.equals(field.getString("key"))) {

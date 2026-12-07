@@ -46,6 +46,7 @@ public final class MarpHtsSuggestion {
         JSONArray displayFields = new JSONArray().put(new JSONObject()
                 .put("key", REVIEW)
                 .put("type", "toaster_notes")
+                .put("toaster_type", "warning")
                 .put("text", context.getString(R.string.marp_hts_suggestion_review)));
         getFieldJSONObject(fields, "tested_hiv").put(VALUE, "yes");
         getFieldJSONObject(fields, "previous_hiv_testing_method").put(VALUE, "hiv_cv_test");

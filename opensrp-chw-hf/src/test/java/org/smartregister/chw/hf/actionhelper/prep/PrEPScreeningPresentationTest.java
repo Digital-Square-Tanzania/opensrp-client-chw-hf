@@ -68,6 +68,8 @@ public class PrEPScreeningPresentationTest {
                 KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "screened");
                 enter(activity, "diabetes_glucose_screened", "11.0");
+                assertInfoNotice(activity, "diabetes_normal", language.equals("sw")
+                        ? "Amechunguzwa: hana kisukari" : "Screened: no diabetes");
                 assertFalse(row(activity, "diabetes_high").isShown());
                 enter(activity, "diabetes_glucose_screened", "11.1");
                 assertProblemNotice(activity, "diabetes_high", prompt);
@@ -99,6 +101,8 @@ public class PrEPScreeningPresentationTest {
                 enter(activity, "hypertension_diastolic_screened", "90");
                 assertProblemNotice(activity, "hypertension_high", prompt);
                 enter(activity, "hypertension_systolic_screened", "140");
+                assertInfoNotice(activity, "hypertension_normal", language.equals("sw")
+                        ? "Amechunguzwa: hana shinikizo la juu la damu" : "Screened: no hypertension");
                 assertFalse(row(activity, "hypertension_high").isShown());
                 enter(activity, "hypertension_diastolic_screened", "91");
                 assertProblemNotice(activity, "hypertension_high", prompt);
@@ -269,6 +273,29 @@ public class PrEPScreeningPresentationTest {
     }
 
     @Test
+    public void incompleteAndConflictingHtsUseDifferentSeverityOnReopen() throws Exception {
+        for (String language : LANGUAGES) {
+            boolean sw = "sw".equals(language);
+            JSONObject form = screening(language);
+            JSONObject global = form.getJSONObject("global");
+            global.put("prep_screening_marp_hts_notice", "incomplete");
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                assertWarningNotice(controller.get(), "prep_marp_hts_incomplete", sw
+                        ? "Taarifa za upimaji wa VVU za MARP za leo hazijakamilika. Weka taarifa za kilichotokea."
+                        : "Today's MARP HIV testing record is incomplete. Enter what happened.");
+                assertFalse(row(controller.get(), "prep_marp_hts_conflict").isShown());
+            }
+            global.put("prep_screening_marp_hts_notice", "conflict");
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                assertProblemNotice(controller.get(), "prep_marp_hts_conflict", sw
+                        ? "Taarifa za upimaji wa VVU za MARP za leo zinakinzana. Hakiki majibu kabla ya kuyaingiza."
+                        : "Today's MARP HIV testing records disagree. Verify the result before entering it.");
+                assertFalse(row(controller.get(), "prep_marp_hts_incomplete").isShown());
+            }
+        }
+    }
+
+    @Test
     public void runtimeRestrictionFollowsOrdinaryEligibilityAndKeepsPrefillStyleInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             JSONObject form = screening(language);
@@ -293,9 +320,11 @@ public class PrEPScreeningPresentationTest {
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 settle(activity);
-                assertProblemNotice(activity, "marp_prefill_prompt", prefill);
+                assertWarningNotice(activity, "marp_prefill_prompt", prefill);
                 assertFalse(row(activity, SCREENING_NOTICE).isShown());
                 answerOrdinaryEligibility(activity);
+                assertInfoNotice(activity, "prompt_for_prep_eligibility",
+                        sw ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
                 assertInfoNotice(activity, guidance);
 
                 select(activity, "acute_hiv", "yes");
@@ -481,8 +510,21 @@ public class PrEPScreeningPresentationTest {
     }
 
     static void assertInfoNotice(KvpJsonWizardFormActivity activity, String prompt) {
-        ToasterLinearLayout notice = widget(activity, ToasterLinearLayout.class, SCREENING_NOTICE, null);
-        TextView text = assertToasterWidget(notice, R.drawable.toaster_notes_info, R.drawable.ic_icon_info);
+        assertInfoNotice(activity, SCREENING_NOTICE, prompt);
+    }
+
+    static void assertInfoNotice(KvpJsonWizardFormActivity activity, String key, String prompt) {
+        assertStyledNotice(activity, key, prompt, R.drawable.toaster_notes_info, R.drawable.ic_icon_info);
+    }
+
+    static void assertWarningNotice(KvpJsonWizardFormActivity activity, String key, String prompt) {
+        assertStyledNotice(activity, key, prompt, R.drawable.toaster_notes_warning, R.drawable.ic_icon_warning);
+    }
+
+    private static void assertStyledNotice(KvpJsonWizardFormActivity activity, String key, String prompt,
+                                           int background, int icon) {
+        ToasterLinearLayout notice = widget(activity, ToasterLinearLayout.class, key, null);
+        TextView text = assertToasterWidget(notice, background, icon);
         assertTrue(text.isShown());
         assertEquals(prompt, text.getText().toString());
         assertEquals(1, countVisibleText(activity.findViewById(R.id.container), prompt));
@@ -506,7 +548,7 @@ public class PrEPScreeningPresentationTest {
         for (String reason : List.of("unverified", "legacy")) {
             View note = widget(activity, ToasterLinearLayout.class, condition + "_" + reason + "_treatment", null);
             assertEquals(applicable && evidence.equals(reason), note.isShown());
-            TextView text = assertProblemWidget(note);
+            TextView text = assertToasterWidget(note, R.drawable.toaster_notes_warning, R.drawable.ic_icon_warning);
             if (note.isShown()) {
                 assertTrue(text.getText().toString().endsWith(
                         "sw".equals(activity.getResources().getConfiguration().getLocales().get(0).getLanguage())
@@ -545,7 +587,7 @@ public class PrEPScreeningPresentationTest {
                 activity.getmJSONObject().getJSONObject("step1").getJSONArray("fields"), key);
     }
 
-    private static JSONObject screening(String language) throws Exception {
+    static JSONObject screening(String language) throws Exception {
         RuntimeEnvironment.setQualifiers(language);
         Application app = RuntimeEnvironment.getApplication();
         PreferenceManager.getDefaultSharedPreferences(app).edit().putString("locale", language).commit();

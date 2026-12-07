@@ -249,7 +249,7 @@
         "openmrs_entity_id": "prompt_for_hiv_negative",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "warning",
+        "toaster_type": "info",
         "relevance": {
           "step1:hiv_status": {
             "type": "string",
@@ -371,7 +371,7 @@
         "openmrs_entity_id": "prompt_for_hivst",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "warning",
+        "toaster_type": "info",
         "relevance": {
           "step1:kits_distributed": {
             "type": "string",

@@ -89,7 +89,8 @@ public final class PrEPCreatinineScreeningAlerts {
     private static void setNote(JSONObject form, String field, String stage, String date, Context context)
             throws JSONException {
         String text = translated(context, "prep_crcl_alert_" + stage).replace("{d}", date);
-        getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), field).put("text", text);
+        getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), field)
+                .put("text", text).put("toaster_type", "before_start".equals(stage) ? "info" : "warning");
     }
 
     private static String translated(Context context, String key) throws JSONException {

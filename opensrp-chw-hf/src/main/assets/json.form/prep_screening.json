@@ -88,7 +88,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_hiv_test_required_first}}",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -104,7 +104,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_hiv_follow_up_required}}",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -120,7 +120,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_hiv_follow_up_optional}}",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -136,7 +136,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_marp_hts_incomplete}}",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -573,7 +573,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_diabetes_normal}}",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -696,7 +696,7 @@
             }
           }
         },
-        "toaster_type": "problem"
+        "toaster_type": "warning"
       },
       {
         "key": "diabetes_unverified_treatment",
@@ -712,7 +712,7 @@
             }
           }
         },
-        "toaster_type": "problem"
+        "toaster_type": "warning"
       },
       {
         "key": "diabetes_treatment",
@@ -938,7 +938,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_hypertension_normal}}",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1061,7 +1061,7 @@
             }
           }
         },
-        "toaster_type": "problem"
+        "toaster_type": "warning"
       },
       {
         "key": "hypertension_unverified_treatment",
@@ -1077,7 +1077,7 @@
             }
           }
         },
-        "toaster_type": "problem"
+        "toaster_type": "warning"
       },
       {
         "key": "hypertension_systolic",
@@ -1372,7 +1372,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1508,7 +1508,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1538,7 +1538,7 @@
         "openmrs_entity": "",
         "openmrs_entity_id": "",
         "type": "toaster_notes",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "text": "{{prep_crcl_use_profile}}",
         "relevance": {
           "rules-engine": {
@@ -1554,7 +1554,7 @@
         "openmrs_entity": "",
         "openmrs_entity_id": "",
         "type": "toaster_notes",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "text": "{{prep_crcl_single_pending}}",
         "relevance": {
           "rules-engine": {
@@ -1578,7 +1578,7 @@
           }
         },
         "text": "{{prep_crcl_follow_up_note}}",
-        "toaster_type": "problem"
+        "toaster_type": "info"
       },
       {
         "key": "prep_crcl_clinician_requested",
@@ -1710,7 +1710,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1726,7 +1726,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1742,7 +1742,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1758,7 +1758,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1853,7 +1853,7 @@
         "openmrs_entity": "",
         "openmrs_entity_id": "",
         "type": "toaster_notes",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "text": "",
         "relevance": {
           "rules-engine": {
@@ -1870,7 +1870,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1921,7 +1921,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_crcl_serum_unavailable}}",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -2061,7 +2061,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_crcl_estimated}}",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "calculation": {
           "rules-engine": {
             "ex-rules": {
@@ -2170,7 +2170,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_kidney_disease_treatment_unverified}}",
-        "toaster_type": "problem",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -2186,7 +2186,7 @@
         "openmrs_entity_id": "",
         "type": "toaster_notes",
         "text": "{{prep_crcl_at_least_60}}",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -2389,7 +2389,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

@@ -669,7 +669,7 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(visibleText(screening.form(), reminder));
             assertEquals(noCaption, widget(screening.form(), RadioButton.class, GIVEN, "no").getText().toString());
             select(screening.form(), GIVEN, "no");
-            PrEPScreeningPresentationTest.assertProblemNotice(screening.form(),
+            PrEPScreeningPresentationTest.assertWarningNotice(screening.form(),
                     "prep_crcl_pending_lab_reminder", reminder);
             assertFalse(widget(screening.form(), RadioButton.class, "prep_crcl_method", "lab").isShown());
             finishEligibleAnswers(screening.form());
@@ -881,7 +881,7 @@ public class PrEPCreatininePendingFormTest {
                 if ("prep_injectable_only_notice".equals(field.getString("key"))) {
                     count++;
                     assertTrue(field.getString("text").startsWith(noticePrefix));
-                    assertEquals("warning", field.getString("toaster_type"));
+                    assertEquals("info", field.getString("toaster_type"));
                 }
             }
             assertEquals(1, count);

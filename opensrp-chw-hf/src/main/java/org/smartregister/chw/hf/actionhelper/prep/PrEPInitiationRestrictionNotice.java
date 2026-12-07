@@ -26,7 +26,7 @@ public final class PrEPInitiationRestrictionNotice {
             return;
         }
 
-        JSONObject notice = notice("prep_injectable_only_notice", "warning",
+        JSONObject notice = notice("prep_injectable_only_notice", "info",
                 message(reasons, context, "initiation", "<br>"));
 
         PrEPInitiationOralOptions.apply(form, true);

@@ -732,7 +732,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem",
+        "toaster_type": "info",
         "relevance": {
           "step9:should_enroll": {
             "type": "string",
@@ -747,7 +747,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "info",
+        "toaster_type": "problem",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -957,7 +957,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "problem"
+        "toaster_type": "info"
       },
       {
         "key": "birth_region",
@@ -1064,7 +1064,7 @@
         "openmrs_entity_id": "",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "info"
+        "toaster_type": "problem"
       }
     ]
   }
