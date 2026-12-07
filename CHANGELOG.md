@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Validate the entry length for PrEP Screening blood pressure and glucose readings (UCSW-455).
+
 - Derive PrEP Screening eligibility from the measured weight in English and Kiswahili, and retain historical weight answers (UCSW-455).
 
 - Package Kituoni tester `1.5.0-Beta3` (versionCode 67) with eligibility-gated injectable-only Screening guidance and localized Initiation wizard titles (UCSW-451, UCSW-446).

@@ -155,7 +155,8 @@ public final class PrEPScreeningDiabetes {
      * changes blank facts to zero, and a calculation would round the saved reading.
      */
     public static String screenedResult(Object reading) {
-        Boolean positive = PrEPDiabetesScreening.screenedContext(reading == null ? null : reading.toString());
+        String glucose = reading == null ? "" : reading.toString();
+        Boolean positive = glucose.length() > 5 ? null : PrEPDiabetesScreening.screenedContext(glucose);
         return positive == null ? "" : positive ? "positive" : "absent";
     }
 

@@ -14,7 +14,6 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningTreatmentHistory.
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 
-import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -134,14 +133,16 @@ public final class PrEPScreeningHypertension {
         }
     }
 
+    public static boolean validReading(Object reading) {
+        return reading != null && reading.toString().matches("[0-9]{1,3}");
+    }
+
     /** Called by Native Form relevance rules, which may pass either numbers or strings. */
     public static String screenedResult(Object systolic, Object diastolic) {
-        String upper = systolic == null ? "" : systolic.toString();
-        String lower = diastolic == null ? "" : diastolic.toString();
-        if (!upper.matches("[0-9]+") || !lower.matches("[0-9]+")) {
+        if (!validReading(systolic) || !validReading(diastolic)) {
             return "";
         }
-        return new BigInteger(upper).compareTo(BigInteger.valueOf(140)) > 0
-                || new BigInteger(lower).compareTo(BigInteger.valueOf(90)) > 0 ? "high" : "normal";
+        return Integer.parseInt(systolic.toString()) > 140 || Integer.parseInt(diastolic.toString()) > 90
+                ? "high" : "normal";
     }
 }

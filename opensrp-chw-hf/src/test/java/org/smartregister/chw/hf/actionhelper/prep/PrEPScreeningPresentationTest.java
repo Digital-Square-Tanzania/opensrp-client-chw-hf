@@ -13,6 +13,8 @@ import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTe
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.widget;
 
 import android.app.Application;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
@@ -24,6 +26,7 @@ import android.widget.TextView;
 
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
+import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
 import org.json.JSONObject;
@@ -35,6 +38,7 @@ import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.clientandeventmodel.Event;
@@ -105,6 +109,88 @@ public class PrEPScreeningPresentationTest {
                 assertFalse(row(activity, "hypertension_high").isShown());
             }
         }
+    }
+
+    @Test
+    public void readingLengthKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            boolean sw = "sw".equals(language);
+            String glucoseError = sw
+                    ? "Tumia herufi zisizozidi tano kwa kiwango cha sukari, pamoja na nukta ya desimali."
+                    : "Enter at most five characters for blood glucose, including the decimal point.";
+            String systolicError = sw
+                    ? "Tumia tarakimu zisizozidi tatu kwa kiwango cha juu cha shinikizo la damu."
+                    : "Enter at most three digits for systolic blood pressure.";
+            String diastolicError = sw
+                    ? "Tumia tarakimu zisizozidi tatu kwa kiwango cha chini cha shinikizo la damu."
+                    : "Enter at most three digits for diastolic blood pressure.";
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                for (boolean known : List.of(false, true)) {
+                    String branch = known ? "_known" : "_screened";
+                    String glucose = "diabetes_glucose" + branch;
+                    select(activity, "diabetes_screening", known ? "already_has_diabetes" : "screened");
+                    EditText glucoseInput = widget(activity, EditText.class, glucose, null);
+                    enter(activity, glucose, "11.1");
+                    glucoseInput.append("0");
+                    settle(activity);
+                    assertEquals("11.10", glucoseInput.getText().toString());
+                    assertTrue(row(activity, "diabetes_high").isShown());
+                    assertInvalidPaste(activity, glucose, "11.100", glucoseError, "diabetes_high");
+                    enter(activity, glucose, "11.10");
+                    assertEquals("11.10", field(activity, glucose).getString("value"));
+                    assertTrue(row(activity, "diabetes_high").isShown());
+                    enter(activity, glucose, "11.00");
+                    assertFalse(row(activity, "diabetes_high").isShown());
+                }
+
+                select(activity, "diabetes_screening", "not_screened");
+                for (boolean known : List.of(false, true)) {
+                    String branch = known ? "_known" : "_screened";
+                    select(activity, "hypertension_screening", known ? "already_has_hypertension" : "screened");
+                    String systolic = "hypertension_systolic" + branch;
+                    String diastolic = "hypertension_diastolic" + branch;
+                    enter(activity, systolic, "14");
+                    widget(activity, EditText.class, systolic, null).append("1");
+                    settle(activity);
+                    enter(activity, diastolic, "091");
+                    assertEquals("141", field(activity, "hypertension_systolic").getString("value"));
+                    assertEquals("091", field(activity, "hypertension_diastolic").getString("value"));
+                    assertEquals(!known, row(activity, "hypertension_high").isShown());
+                    assertInvalidPaste(activity, systolic, "1410", systolicError, "hypertension_high");
+                    assertFalse(PrEPScreeningHypertension.validReading(
+                            field(activity, "hypertension_systolic").optString("value")));
+                    enter(activity, systolic, "141");
+                    assertEquals("141", field(activity, "hypertension_systolic").getString("value"));
+                    assertEquals(!known, row(activity, "hypertension_high").isShown());
+                    assertInvalidPaste(activity, diastolic, "0910", diastolicError, "hypertension_high");
+                    assertFalse(PrEPScreeningHypertension.validReading(
+                            field(activity, "hypertension_diastolic").optString("value")));
+                    enter(activity, diastolic, "091");
+                    assertEquals("091", field(activity, "hypertension_diastolic").getString("value"));
+                    assertEquals(!known, row(activity, "hypertension_high").isShown());
+                }
+            }
+        }
+    }
+
+    private static void assertInvalidPaste(KvpJsonWizardFormActivity form, String key, String value,
+                                           String error, String referral) throws Exception {
+        EditText input = widget(form, EditText.class, key, null);
+        ClipboardManager clipboard = form.getSystemService(ClipboardManager.class);
+        clipboard.setPrimaryClip(ClipData.newPlainText("measurement", value));
+        input.selectAll();
+        assertTrue(input.onTextContextMenuItem(android.R.id.paste));
+        settle(form);
+        assertEquals(value, input.getText().toString());
+        assertFalse(row(form, referral).isShown());
+        JsonFormFragment fragment = (JsonFormFragment) form.getSupportFragmentManager().findFragmentById(R.id.container);
+        fragment.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(R.id.action_save));
+        settle(form);
+        assertNull(Shadow.<ShadowActivity>extract(form).getResultIntent());
+        var invalid = fragment.getPresenter().getInvalidFields().entrySet().stream()
+                .filter(entry -> entry.getKey().endsWith(":" + key)).findFirst().orElseThrow();
+        assertEquals(error, invalid.getValue().getErrorMessage());
     }
 
     @Test

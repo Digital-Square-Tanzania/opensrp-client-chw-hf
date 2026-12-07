@@ -83,6 +83,7 @@ import org.smartregister.util.FormUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -220,9 +221,15 @@ public class PrEPCreatininePendingFormTest {
         glucoseSubmit("screened", "7.5", "no_history", false, null, "sw");
     }
 
+    @Test
+    public void fiveCharacterGlucoseRetainsTrailingZeroThroughSaveAndProcess() throws Exception {
+        glucoseSubmit("screened", "11.10", "no_history", true, "referred", "en");
+    }
+
     private void glucoseSubmit(String status, String glucose, String evidence, boolean treatmentShown,
                                String treatment, String language) throws Exception {
         boolean known = status.equals("already_has_diabetes");
+        boolean aboveThreshold = new BigDecimal(glucose).compareTo(new BigDecimal("11.0")) > 0;
         String readingKey = known ? "diabetes_glucose_known" : "diabetes_glucose_screened";
         String branch = known ? "diabetes_treatment_known" : "diabetes_treatment_new";
         long today = Instant.now().toEpochMilli();
@@ -262,7 +269,8 @@ public class PrEPCreatininePendingFormTest {
             reading.setText(glucose);
             settleGlucoseRules(form);
             assertEquals(scenario, treatmentShown, widget(form, View.class, branch, null).isShown());
-            assertEquals(glucose.equals("11.1"), widget(form, View.class, "diabetes_high", null).isShown());
+            assertEquals(aboveThreshold,
+                    widget(form, View.class, "diabetes_high", null).isShown());
             if (treatment != null) {
                 chooseGlucoseFixture(form, branch, treatment);
             }
@@ -326,7 +334,7 @@ public class PrEPCreatininePendingFormTest {
         String key = PrEPDiabetesScreening.HIDDEN_TREATMENT_EVIDENCE;
         JSONObject snapshot = new JSONObject(saved.getJson());
         JSONObject eventDetails = snapshot.getJSONObject("details");
-        boolean intentionallyHidden = "unverified".equals(evidence) && (known || "11.1".equals(glucose));
+        boolean intentionallyHidden = "unverified".equals(evidence) && (known || aboveThreshold);
         if (intentionallyHidden) {
             String expected = status + "|" + glucose;
             assertEquals(expected, eventDetails.getString(key));
@@ -343,7 +351,7 @@ public class PrEPCreatininePendingFormTest {
         var assessment = PrEPDiabetesScreening.readDraft(visits, saved);
         assertNotNull(scenario, assessment);
         assertEquals(treatment, assessment.treatment);
-        assertEquals(known || "11.1".equals(glucose), assessment.diabetesContext);
+        assertEquals(known || aboveThreshold, assessment.diabetesContext);
         try (Screening reopened = launch(saved, "returning_client", language)) {
             var form = reopened.form();
             settleGlucoseRules(form);

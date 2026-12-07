@@ -34,14 +34,14 @@ description: save one canonical hypertension systolic value
 priority: 1
 condition: "true"
 actions:
-  - "calculation = (step1_hypertension_screening == 'screened' && step1_hypertension_systolic_screened != '') ? step1_hypertension_systolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_systolic_known != '') ? step1_hypertension_systolic_known : '\u2003')"
+  - "calculation = (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_systolic_screened)) ? step1_hypertension_systolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_systolic_known)) ? step1_hypertension_systolic_known : '\u2003')"
 ---
 name: step1_hypertension_diastolic
 description: save one canonical hypertension diastolic value
 priority: 1
 condition: "true"
 actions:
-  - "calculation = (step1_hypertension_screening == 'screened' && step1_hypertension_diastolic_screened != '') ? step1_hypertension_diastolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_diastolic_known != '') ? step1_hypertension_diastolic_known : '\u2003')"
+  - "calculation = (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_diastolic_screened)) ? step1_hypertension_diastolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_diastolic_known)) ? step1_hypertension_diastolic_known : '\u2003')"
 ---
 name: step1_hypertension_treatment
 description: save one canonical hypertension treatment value

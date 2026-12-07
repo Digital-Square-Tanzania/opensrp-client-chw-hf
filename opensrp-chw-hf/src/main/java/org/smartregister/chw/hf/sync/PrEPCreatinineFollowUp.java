@@ -15,6 +15,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineTiming;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.hf.dao.HfKvpDao;
@@ -137,7 +138,7 @@ public final class PrEPCreatinineFollowUp {
 
     private static boolean qualified(Object status, Object glucose, Object weight) {
         return "screened".equals(status)
-                && Boolean.FALSE.equals(PrEPDiabetesScreening.screenedContext(glucose == null ? null : glucose.toString()))
+                && "absent".equals(PrEPScreeningDiabetes.screenedResult(glucose))
                 && PrEPScreeningWeightCriterion.evaluate(weight == null ? null : weight.toString())
                     != PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID;
     }

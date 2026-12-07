@@ -517,6 +517,10 @@
         "v_regex": {
           "value": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)?$",
           "err": "{{prep_diabetes_glucose_numeric}}"
+        },
+        "v_max_length": {
+          "value": "5",
+          "err": "{{prep_glucose_length}}"
         }
       },
       {
@@ -540,6 +544,10 @@
         "v_regex": {
           "value": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)?$",
           "err": "{{prep_diabetes_glucose_numeric}}"
+        },
+        "v_max_length": {
+          "value": "5",
+          "err": "{{prep_glucose_length}}"
         }
       },
       {
@@ -828,6 +836,10 @@
         "v_required": {
           "value": "true",
           "err": "{{prep_hypertension_bp_required}}"
+        },
+        "v_max_length": {
+          "value": "3",
+          "err": "{{prep_systolic_length}}"
         }
       },
       {
@@ -851,6 +863,10 @@
         "v_required": {
           "value": "true",
           "err": "{{prep_hypertension_bp_required}}"
+        },
+        "v_max_length": {
+          "value": "3",
+          "err": "{{prep_diastolic_length}}"
         }
       },
       {
@@ -870,6 +886,10 @@
         "v_numeric_integer": {
           "value": "true",
           "err": "{{prep_hypertension_bp_numeric}}"
+        },
+        "v_max_length": {
+          "value": "3",
+          "err": "{{prep_systolic_length}}"
         }
       },
       {
@@ -889,6 +909,10 @@
         "v_numeric_integer": {
           "value": "true",
           "err": "{{prep_hypertension_bp_numeric}}"
+        },
+        "v_max_length": {
+          "value": "3",
+          "err": "{{prep_diastolic_length}}"
         }
       },
       {

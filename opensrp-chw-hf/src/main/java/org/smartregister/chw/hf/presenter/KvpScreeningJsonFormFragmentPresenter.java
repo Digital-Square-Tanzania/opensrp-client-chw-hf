@@ -42,6 +42,7 @@ import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.family.util.JsonFormUtils;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
@@ -54,6 +55,10 @@ import timber.log.Timber;
 public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmentPresenter {
     private static final List<String> CLEARANCE_INPUTS = Arrays.asList(PrEPScreeningWeightCriterion.FIELD,
             "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl", "prep_crcl_lab_ml_min");
+    private static final List<String> VITAL_INPUTS = Arrays.asList(
+            "diabetes_glucose_screened", "diabetes_glucose_known",
+            "hypertension_systolic_screened", "hypertension_diastolic_screened",
+            "hypertension_systolic_known", "hypertension_diastolic_known");
     private static final List<String> PREP_INITIATION_CHECKLISTS =
             Arrays.asList("poor_prep_adherence_reason", PrEPInitiationActionHelper.SIDE_EFFECTS);
     private final KvpScreeningJsonFormFragment formFragment;
@@ -296,7 +301,9 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         if (!isPrEPScreening(api.getmJSONObject())) {
             return;
         }
-        List<String> inputs = isNumericScreening(api) ? CLEARANCE_INPUTS : Collections.singletonList(PrEPScreeningWeightCriterion.FIELD);
+        List<String> inputs = new ArrayList<>(VITAL_INPUTS);
+        inputs.addAll(isNumericScreening(api) ? CLEARANCE_INPUTS
+                : Collections.singletonList(PrEPScreeningWeightCriterion.FIELD));
         for (String key : inputs) {
             View view = api.getFormDataView(STEP1 + ":" + key);
             if (view instanceof EditText) {
