@@ -105,9 +105,10 @@ actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_high
-description: show the positive screening result
+description: show the high glucose referral prompt for the active reading
 priority: 1
-condition: "step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive'"
+condition: "(step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive')
+            || (step1_diabetes_screening == 'already_has_diabetes' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_known) == 'positive')"
 actions:
   - "isRelevant = true"
 ---
