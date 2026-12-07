@@ -2,8 +2,6 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.open;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.save;
@@ -21,6 +19,7 @@ import android.widget.RadioButton;
 import android.widget.TextView;
 
 import com.vijay.jsonwizard.R;
+import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
 import org.json.JSONObject;
@@ -28,6 +27,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
@@ -40,6 +40,7 @@ import org.smartregister.util.JsonFormUtils;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -61,13 +62,13 @@ public class PrEPScreeningPresentationTest {
                 enter(activity, "diabetes_glucose_screened", "11.0");
                 assertFalse(row(activity, "diabetes_high").isShown());
                 enter(activity, "diabetes_glucose_screened", "11.1");
-                assertReferral(activity, "diabetes_high", prompt);
+                assertProblemNotice(activity, "diabetes_high", prompt);
 
                 select(activity, "diabetes_screening", "already_has_diabetes");
                 enter(activity, "diabetes_glucose_known", "11.0");
                 assertFalse(row(activity, "diabetes_high").isShown());
                 enter(activity, "diabetes_glucose_known", "11.1");
-                assertReferral(activity, "diabetes_high", prompt);
+                assertProblemNotice(activity, "diabetes_high", prompt);
                 select(activity, "diabetes_screening", "not_screened");
                 settle(activity);
                 assertFalse(row(activity, "diabetes_high").isShown());
@@ -88,11 +89,11 @@ public class PrEPScreeningPresentationTest {
                 enter(activity, "hypertension_systolic_screened", "141");
                 assertFalse(row(activity, "hypertension_high").isShown());
                 enter(activity, "hypertension_diastolic_screened", "90");
-                assertReferral(activity, "hypertension_high", prompt);
+                assertProblemNotice(activity, "hypertension_high", prompt);
                 enter(activity, "hypertension_systolic_screened", "140");
                 assertFalse(row(activity, "hypertension_high").isShown());
                 enter(activity, "hypertension_diastolic_screened", "91");
-                assertReferral(activity, "hypertension_high", prompt);
+                assertProblemNotice(activity, "hypertension_high", prompt);
 
                 select(activity, "hypertension_screening", "already_has_hypertension");
                 enter(activity, "hypertension_systolic_known", "141");
@@ -103,7 +104,7 @@ public class PrEPScreeningPresentationTest {
     }
 
     @Test
-    public void historyShowsOnlyTheApplicableInlineNoteOrTreatmentQuestionInBothLanguages() throws Exception {
+    public void historyShowsOnlyTheApplicableProblemNoticeOrTreatmentQuestionInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             for (String evidence : List.of("unverified", "legacy", "verified")) {
                 JSONObject form = screening(language);
@@ -130,6 +131,79 @@ public class PrEPScreeningPresentationTest {
                     assertHistory(activity, "diabetes", evidence, true, true);
                     assertHistory(activity, "hypertension", evidence, true, true);
                 }
+            }
+        }
+    }
+
+    @Test
+    public void weightTitleAndAnswersAreLocalizedAndKeepExistingEligibilityPaths() throws Exception {
+        assertEquals(PrEPScreeningWeightCriterion.Result.FAILS_WEIGHT,
+                PrEPScreeningWeightCriterion.evaluate("35.0"));
+        assertEquals(PrEPScreeningWeightCriterion.Result.PASSES_WEIGHT,
+                PrEPScreeningWeightCriterion.evaluate("35.01"));
+        for (String language : LANGUAGES) {
+            boolean sw = "sw".equals(language);
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_part18_ordinary_screening", true);
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                assertEquals("PrEP Screening", activity.getmJSONObject().getString("encounter_type"));
+                assertEquals(sw ? "Uchunguzi wa ustahili wa dawa kinga" : "PrEP Screening",
+                        activity.getToolbar().getTitle().toString());
+                select(activity, "prep_hiv_testing", "tested_received_results");
+                select(activity, "prep_hiv_result", "negative");
+                select(activity, "diabetes_screening", "not_screened");
+                select(activity, "hypertension_screening", "not_screened");
+                select(activity, "kidney_disease", "not_treated");
+                enter(activity, "client_weight", "35.0");
+                String key = "weight_35_or_above";
+                TextView heading = row(activity, key).findViewById(R.id.label_text);
+                assertTrue(heading.isShown());
+                assertEquals(sw ? "Je, uzito wa mteja ni zaidi ya kilo 35.0?"
+                                : "Does the client weigh more than 35.0 kg?",
+                        heading.getText().toString().replaceFirst("\\s*\\*$", ""));
+                RadioButton yes = widget(activity, RadioButton.class, key, "yes");
+                RadioButton no = widget(activity, RadioButton.class, key, "no");
+                assertEquals(sw ? "Ndiyo" : "Yes", yes.getText().toString());
+                assertEquals(sw ? "Hapana" : "No", no.getText().toString());
+                assertEquals(sw ? "Tafadhali chagua jibu" : "Please select an answer",
+                        field(activity, key).getJSONObject("v_required").getString("err"));
+
+                // The legacy radio branch uses the selected code independently of the numeric criterion.
+                select(activity, key, "no");
+                settle(activity);
+                assertEquals("no", field(activity, key).getString("value"));
+                assertProblemNotice(activity, "prompt_for_prep_ineligibility",
+                        sw ? "Mteja huyu hastahili kupewa PrEP." : "This client is ineligible for PrEP");
+                select(activity, key, "yes");
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertEquals("yes", field(activity, key).getString("value"));
+                assertProblemNotice(activity, "prompt_for_prep_eligibility",
+                        sw ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
+                assertFalse(row(activity, "prompt_for_prep_ineligibility").isShown());
+            }
+        }
+    }
+
+    @Test
+    public void runtimePrefillAndRestrictionUseProblemsAndRenderOnceInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            JSONObject form = screening(language);
+            Application app = RuntimeEnvironment.getApplication();
+            assertTrue(PrEPScreeningStiPrefill.addReviewNotice(form, app));
+            assertTrue(PrEPScreeningStiPrefill.addReviewNotice(form, app));
+            var reasons = Set.of(PrEPScreeningInjectableRestriction.Reason.NEPHROTOXIC_MEDICINE);
+            PrEPInitiationRestrictionNotice.appendAcceptedScreening(form, reasons, app);
+            String prefill = language.equals("sw")
+                    ? "Baadhi ya majibu yamejazwa kutoka taarifa zilizokwisha rekodiwa. Yahakiki na ubadilishe kama inahitajika."
+                    : "Some answers were filled in from information already recorded. Check them and change if needed.";
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                settle(activity);
+                assertProblemNotice(activity, "marp_prefill_prompt", prefill);
+                assertProblemNotice(activity, "prep_screening_injectable_only_notice",
+                        PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, app));
             }
         }
     }
@@ -188,28 +262,30 @@ public class PrEPScreeningPresentationTest {
         }
     }
 
-    private static void assertReferral(KvpJsonWizardFormActivity activity, String key, String prompt) {
-        View referral = row(activity, key);
-        TextView text = referral.findViewById(R.id.label_text);
-        ImageView icon = referral.findViewById(R.id.label_info);
+    static void assertProblemNotice(KvpJsonWizardFormActivity activity, String key, String prompt) {
+        ToasterLinearLayout referral = widget(activity, ToasterLinearLayout.class, key, null);
+        TextView text = assertProblemWidget(referral);
         assertTrue(text.isShown());
         assertEquals(prompt, text.getText().toString());
-        assertTrue(icon.isShown());
-        assertNotNull(icon.getDrawable());
-        assertEquals(prompt, icon.getTag(R.id.label_dialog_info));
-        assertNull(referral.findViewById(R.id.toaster_notes_layout));
         assertEquals(1, countVisibleText(activity.findViewById(R.id.container), prompt));
+    }
+
+    private static TextView assertProblemWidget(View row) {
+        View panel = row.findViewById(R.id.toaster_notes_layout);
+        ImageView icon = row.findViewById(R.id.toaster_notes_image);
+        assertEquals(R.drawable.toaster_notes_danger, Shadows.shadowOf(panel.getBackground()).getCreatedFromResId());
+        assertEquals(R.drawable.ic_icon_danger, Shadows.shadowOf(icon.getDrawable()).getCreatedFromResId());
+        assertEquals(View.GONE, row.findViewById(R.id.toaster_notes_info).getVisibility());
+        return row.findViewById(R.id.toaster_notes_text);
     }
 
     private static void assertHistory(KvpJsonWizardFormActivity activity, String condition,
                                       String evidence, boolean applicable, boolean known) {
         for (String reason : List.of("unverified", "legacy")) {
-            View note = row(activity, condition + "_" + reason + "_treatment");
+            View note = widget(activity, ToasterLinearLayout.class, condition + "_" + reason + "_treatment", null);
             assertEquals(applicable && evidence.equals(reason), note.isShown());
-            assertFalse(note.findViewById(R.id.label_info).isShown());
-            assertNull(note.findViewById(R.id.toaster_notes_layout));
+            TextView text = assertProblemWidget(note);
             if (note.isShown()) {
-                TextView text = note.findViewById(R.id.label_text);
                 assertTrue(text.getText().toString().endsWith(
                         "sw".equals(activity.getResources().getConfiguration().getLocales().get(0).getLanguage())
                                 ? "hivyo swali kuhusu matibabu ya leo halijaonyeshwa."
@@ -240,6 +316,11 @@ public class PrEPScreeningPresentationTest {
 
     private static View row(KvpJsonWizardFormActivity activity, String key) {
         return widget(activity, View.class, key, null);
+    }
+
+    private static JSONObject field(KvpJsonWizardFormActivity activity, String key) throws Exception {
+        return JsonFormUtils.getFieldJSONObject(
+                activity.getmJSONObject().getJSONObject("step1").getJSONArray("fields"), key);
     }
 
     private static JSONObject screening(String language) throws Exception {

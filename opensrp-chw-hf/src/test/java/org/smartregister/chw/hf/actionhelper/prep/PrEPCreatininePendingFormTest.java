@@ -663,7 +663,8 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(visibleText(screening.form(), reminder));
             assertEquals(noCaption, widget(screening.form(), RadioButton.class, GIVEN, "no").getText().toString());
             select(screening.form(), GIVEN, "no");
-            assertTrue(visibleText(screening.form(), reminder));
+            PrEPScreeningPresentationTest.assertProblemNotice(screening.form(),
+                    "prep_crcl_pending_lab_reminder", reminder);
             assertFalse(widget(screening.form(), RadioButton.class, "prep_crcl_method", "lab").isShown());
             finishEligibleAnswers(screening.form());
             saved = screening.save();

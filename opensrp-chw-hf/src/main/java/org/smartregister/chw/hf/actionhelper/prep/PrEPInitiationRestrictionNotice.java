@@ -24,7 +24,7 @@ public final class PrEPInitiationRestrictionNotice {
             return;
         }
 
-        JSONObject notice = notice("prep_injectable_only_notice",
+        JSONObject notice = notice("prep_injectable_only_notice", "warning",
                 message(reasons, context, "initiation", "<br>"));
 
         PrEPInitiationOralOptions.apply(form, true);
@@ -42,7 +42,7 @@ public final class PrEPInitiationRestrictionNotice {
             throws JSONException {
         if (!reasons.isEmpty()) {
             JSONArray fields = form.getJSONObject("step" + form.getInt("count")).getJSONArray("fields");
-            fields.put(notice("prep_screening_injectable_only_notice",
+            fields.put(notice("prep_screening_injectable_only_notice", "problem",
                     message(reasons, context, "screening", "<br>")));
         }
     }
@@ -51,9 +51,9 @@ public final class PrEPInitiationRestrictionNotice {
         return message(reasons, context, "screening", "\n");
     }
 
-    private static JSONObject notice(String key, String message) throws JSONException {
+    private static JSONObject notice(String key, String toasterType, String message) throws JSONException {
         return new JSONObject().put("key", key).put("type", "toaster_notes")
-                .put("toaster_type", "warning").put("text", message);
+                .put("toaster_type", toasterType).put("text", message);
     }
 
     private static String message(Set<Reason> reasons, Context context, String heading, String separator) {
