@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Package Kituoni tester `1.5.0-Beta5` (versionCode 67) with MARP and PrEP notice severity calibrated to the provider action. Recalculate the Screening injectable-only guidance from current and verified historical renal evidence (UCSW-451).
+
 - Package the December Kituoni tester as `1.5.0-Beta4` (versionCode 67) with measured-weight eligibility and Screening reading length validation (UCSW-455).
 
 - Validate the entry length for PrEP Screening blood pressure and glucose readings (UCSW-455).
