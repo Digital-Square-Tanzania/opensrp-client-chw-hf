@@ -35,7 +35,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
-import org.smartregister.util.AllSharedPreferences;
+import org.smartregister.repository.AllSharedPreferences;
 
 import java.io.BufferedReader;
 import java.io.IOException;
