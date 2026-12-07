@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Label the duration as days of PrEP dispensed in Initiation and visit History (#334, #339).
 
+- Accept ten-digit phone numbers starting with zero in All Clients and All Families registration (#327).
+
+- Show each recorded health education topic and delivery mode in the selected MARP visit History (#328).
+
+- Use the localized Hepatitis heading in MARP Test Results (#329).
+
+- Use the localized MARP Reports title in the Facility report viewer (#335).
+
 - Preserve the verified ineligible PrEP Screening outcome when a dated History correction still meets an independent ineligibility criterion, so the corrected visit can be processed (UCSW-327).
 
 - Refresh Facility monthly PrEP follow-up counts from committed visits, including late projections for earlier months (UCSW-80).
