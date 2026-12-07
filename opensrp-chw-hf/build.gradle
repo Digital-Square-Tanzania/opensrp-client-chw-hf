@@ -231,6 +231,7 @@ android {
             force 'androidx.appcompat:appcompat:1.0.0'
             force 'com.google.android.material:material:1.0.0'
             force 'com.google.guava:guava:31.1-android'
+            force 'org.mozilla:rhino:1.7.13'
             // Keep all Kotlin stdlib variants on the same version to avoid duplicate classes
             force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.10'
             force 'org.jetbrains.kotlin:kotlin-stdlib-common:1.8.10'
@@ -295,13 +296,6 @@ flavors.each { productFlavorName ->
     testDependencies.add("create${productFlavorName.capitalize()}DebugCoverageReport")
 }
 
-// Keep the Native Form Java bridge compatible with Android's runtime on this variant.
-configurations.matching {
-    it.name in ['nacpDebugCompileClasspath', 'nacpDebugRuntimeClasspath']
-}.configureEach {
-    resolutionStrategy.force 'org.mozilla:rhino:1.7.13'
-}
-
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
     implementation('org.smartregister:opensrp-client-chw-core:2.2.8-KITUONI-UCSW-366-PQ04-R1-SNAPSHOT@aar') {
@@ -349,13 +343,12 @@ dependencies {
         exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
         exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
     }
-    implementation 'org.mozilla:rhino:1.7.13' // or a newer stable version
 
     implementation 'net.zetetic:sqlcipher-android:4.10.0'
 
     implementation group: 'io.realm', name: 'realm-android-library', version: '10.19.0'
     implementation group: 'io.realm', name: 'realm-annotations', version: '10.19.0'
-    implementation 'org.mozilla:rhino:1.7.13' // or a newer stable version
+    implementation 'org.mozilla:rhino:1.7.13'
     implementation 'com.facebook.soloader:soloader:0.12.1'
     implementation('org.smartregister:opensrp-client-chw-ld:1.0.31-NACP-SNAPSHOT@aar') {
         transitive = true
@@ -405,6 +398,7 @@ dependencies {
     implementation 'com.github.lecho:hellocharts-library:1.5.8@aar'
 
     testImplementation 'junit:junit:4.13'
+    testImplementation 'org.json:json:20180813'
     testImplementation 'org.mockito:mockito-core:3.1.0'
     testImplementation 'org.robolectric:robolectric:4.13'
     testImplementation 'androidx.test:core:1.2.0'
