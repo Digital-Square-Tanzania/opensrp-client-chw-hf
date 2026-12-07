@@ -16,6 +16,8 @@ import java.util.ResourceBundle;
 import java.util.Set;
 
 public final class PrEPInitiationRestrictionNotice {
+    public static final String SCREENING_NOTICE = "prep_screening_injectable_only_notice";
+
     private PrEPInitiationRestrictionNotice() {
     }
 
@@ -42,7 +44,7 @@ public final class PrEPInitiationRestrictionNotice {
             throws JSONException {
         if (!reasons.isEmpty()) {
             JSONArray fields = form.getJSONObject("step" + form.getInt("count")).getJSONArray("fields");
-            fields.put(notice("prep_screening_injectable_only_notice", "problem",
+            fields.put(notice(SCREENING_NOTICE, "info",
                     message(reasons, context, "screening", "<br>")));
         }
     }

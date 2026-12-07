@@ -2,7 +2,11 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice.SCREENING_NOTICE;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.open;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.save;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
@@ -187,25 +191,155 @@ public class PrEPScreeningPresentationTest {
     }
 
     @Test
-    public void runtimePrefillAndRestrictionUseProblemsAndRenderOnceInBothLanguages() throws Exception {
+    public void runtimeRestrictionFollowsOrdinaryEligibilityAndKeepsPrefillStyleInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_part18_ordinary_screening", true);
             Application app = RuntimeEnvironment.getApplication();
             assertTrue(PrEPScreeningStiPrefill.addReviewNotice(form, app));
             assertTrue(PrEPScreeningStiPrefill.addReviewNotice(form, app));
-            var reasons = Set.of(PrEPScreeningInjectableRestriction.Reason.NEPHROTOXIC_MEDICINE);
-            PrEPInitiationRestrictionNotice.appendAcceptedScreening(form, reasons, app);
-            String prefill = language.equals("sw")
+            PrEPInitiationRestrictionNotice.appendAcceptedScreening(form,
+                    Set.of(DIABETES_WITHOUT_QUALIFYING_CLEARANCE, KIDNEY_DISEASE), app);
+            boolean sw = "sw".equals(language);
+            String prefill = sw
                     ? "Baadhi ya majibu yamejazwa kutoka taarifa zilizokwisha rekodiwa. Yahakiki na ubadilishe kama inahitajika."
                     : "Some answers were filled in from information already recorded. Check them and change if needed.";
+            String guidance = sw
+                    ? "PrEP ya sindano tu (si ya vidonge):\nugonjwa wa figo (CrCl chini ya 60 mL/min au ugonjwa unaojulikana)"
+                            + "\nkisukari bila majibu ya Creatinine Clearance ya 60 mL/min au zaidi"
+                    : "Injectable PrEP only (not oral):\nkidney disease (CrCl below 60 mL/min or known)"
+                            + "\ndiabetes without a creatinine clearance result of 60 mL/min or above";
+            String generic = sw ? "Mteja huyu hastahili kupewa PrEP." : "This client is ineligible for PrEP";
+            String acute = sw ? "Hastahili: dalili za maambukizi mapya ya VVU"
+                    : "Not eligible: symptoms of acute HIV infection";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 settle(activity);
                 assertProblemNotice(activity, "marp_prefill_prompt", prefill);
-                assertProblemNotice(activity, "prep_screening_injectable_only_notice",
-                        PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, app));
+                assertFalse(row(activity, SCREENING_NOTICE).isShown());
+                answerOrdinaryEligibility(activity);
+                assertInfoNotice(activity, guidance);
+
+                select(activity, "acute_hiv", "yes");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility_acute_hiv", acute);
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertInfoNotice(activity, guidance);
+
+                select(activity, "weight_35_or_above", "no");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
+                select(activity, "weight_35_or_above", "yes");
+                select(activity, "acute_hiv", "no");
+                select(activity, "prep_hiv_result", "positive");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
+                select(activity, "prep_hiv_testing", "refused_testing");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
+                select(activity, "prep_hiv_testing", "tested_received_results");
+                select(activity, "prep_hiv_result", "negative");
+                settle(activity);
+                assertInfoNotice(activity, guidance);
             }
         }
+    }
+
+    @Test
+    public void runtimeRestrictionFollowsInitialDispositionInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            boolean sw = "sw".equals(language);
+            JSONObject form = screening(language);
+            JSONObject global = form.getJSONObject("global");
+            global.put("prep_part17_initial_screening", true).put("prep_part17_age_under_15", false);
+            var reasons = Set.of(KIDNEY_DISEASE, DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
+            Application app = RuntimeEnvironment.getApplication();
+            PrEPInitiationRestrictionNotice.appendAcceptedScreening(form, reasons, app);
+            String guidance = PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, app);
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                assertFalse(row(activity, SCREENING_NOTICE).isShown());
+                select(activity, "prep_hiv_testing", "tested_received_results");
+                select(activity, "prep_hiv_result", "negative");
+                enter(activity, "client_weight", "60");
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertInfoNotice(activity, guidance);
+
+                enter(activity, "client_weight", "35");
+                select(activity, "acute_hiv", "yes");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
+                        ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
+                        : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection");
+                enter(activity, "client_weight", "60");
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertInfoNotice(activity, guidance);
+
+                select(activity, "prep_hiv_result", "indeterminate");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
+                        ? "Hastahili: majibu ya kipimo cha VVU si Hasi"
+                        : "Not eligible: HIV test result is not Negative");
+                select(activity, "prep_hiv_testing", "refused_testing");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
+                        ? "Hastahili: kipimo cha VVU ni lazima katika hudhurio hili na hakuna majibu"
+                        : "Not eligible: HIV test is required at this visit and there is no result");
+            }
+            global.put("prep_part17_age_under_15", true);
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
+                        ? "Hastahili: umri chini ya miaka 15" : "Not eligible: age below 15 years");
+            }
+        }
+    }
+
+    @Test
+    public void runtimeRestrictionIsAbsentForEligibleClientsWithoutReasonsInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_part18_ordinary_screening", true)
+                    .put("should_record_crcl_tests", false);
+            PrEPInitiationRestrictionNotice.appendAcceptedScreening(form, Set.of(), RuntimeEnvironment.getApplication());
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                select(activity, "prep_hiv_testing", "tested_received_results");
+                select(activity, "prep_hiv_result", "negative");
+                select(activity, "diabetes_screening", "not_screened");
+                select(activity, "hypertension_screening", "not_screened");
+                select(activity, "kidney_disease", "no_disease");
+                select(activity, "nephrotoxic_drugs", "no");
+                enter(activity, "client_weight", "60");
+                select(activity, "weight_35_or_above", "yes");
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
+                assertNull(field(activity, SCREENING_NOTICE));
+            }
+        }
+    }
+
+    private static void answerOrdinaryEligibility(KvpJsonWizardFormActivity activity) throws Exception {
+        select(activity, "prep_hiv_testing", "tested_received_results");
+        select(activity, "prep_hiv_result", "negative");
+        select(activity, "diabetes_screening", "not_screened");
+        select(activity, "hypertension_screening", "not_screened");
+        select(activity, "kidney_disease", "not_treated");
+        enter(activity, "client_weight", "60");
+        select(activity, "weight_35_or_above", "yes");
+        select(activity, "acute_hiv", "no");
+        settle(activity);
+    }
+
+    private static void assertWarningSuppressesRestriction(KvpJsonWizardFormActivity activity, String key,
+                                                            String message) {
+        assertProblemNotice(activity, key, message);
+        assertFalse(row(activity, SCREENING_NOTICE).isShown());
     }
 
     @Test
@@ -270,11 +404,23 @@ public class PrEPScreeningPresentationTest {
         assertEquals(1, countVisibleText(activity.findViewById(R.id.container), prompt));
     }
 
+    static void assertInfoNotice(KvpJsonWizardFormActivity activity, String prompt) {
+        ToasterLinearLayout notice = widget(activity, ToasterLinearLayout.class, SCREENING_NOTICE, null);
+        TextView text = assertToasterWidget(notice, R.drawable.toaster_notes_info, R.drawable.ic_icon_info);
+        assertTrue(text.isShown());
+        assertEquals(prompt, text.getText().toString());
+        assertEquals(1, countVisibleText(activity.findViewById(R.id.container), prompt));
+    }
+
     private static TextView assertProblemWidget(View row) {
+        return assertToasterWidget(row, R.drawable.toaster_notes_danger, R.drawable.ic_icon_danger);
+    }
+
+    private static TextView assertToasterWidget(View row, int background, int iconDrawable) {
         View panel = row.findViewById(R.id.toaster_notes_layout);
         ImageView icon = row.findViewById(R.id.toaster_notes_image);
-        assertEquals(R.drawable.toaster_notes_danger, Shadows.shadowOf(panel.getBackground()).getCreatedFromResId());
-        assertEquals(R.drawable.ic_icon_danger, Shadows.shadowOf(icon.getDrawable()).getCreatedFromResId());
+        assertEquals(background, Shadows.shadowOf(panel.getBackground()).getCreatedFromResId());
+        assertEquals(iconDrawable, Shadows.shadowOf(icon.getDrawable()).getCreatedFromResId());
         assertEquals(View.GONE, row.findViewById(R.id.toaster_notes_info).getVisibility());
         return row.findViewById(R.id.toaster_notes_text);
     }
@@ -340,7 +486,7 @@ public class PrEPScreeningPresentationTest {
         settle(activity);
     }
 
-    private static void settle(KvpJsonWizardFormActivity activity) throws Exception {
+    static void settle(KvpJsonWizardFormActivity activity) throws Exception {
         for (int i = 0; i < 2; i++) {
             CountDownLatch queued = new CountDownLatch(1);
             activity.getAppExecutors().diskIO().execute(queued::countDown);

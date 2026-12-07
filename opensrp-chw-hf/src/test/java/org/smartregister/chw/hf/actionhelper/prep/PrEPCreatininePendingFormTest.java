@@ -701,6 +701,55 @@ public class PrEPCreatininePendingFormTest {
         checkRestrictedScreeningHandoff("sw", "PrEP ya sindano tu (si ya vidonge)");
     }
 
+    @Test
+    public void restrictedScreeningReopensWithOnlyTheSavedDecisionInEnglish() throws Exception {
+        checkRestrictedScreeningReopen("en",
+                "Injectable PrEP only (not oral):\nuses medicine that affects the kidneys (nephrotoxic drugs)",
+                "Not eligible: symptoms of acute HIV infection");
+    }
+
+    @Test
+    public void restrictedScreeningReopensWithOnlyTheSavedDecisionInKiswahili() throws Exception {
+        checkRestrictedScreeningReopen("sw",
+                "PrEP ya sindano tu (si ya vidonge):\nanatumia dawa zinazoathiri figo",
+                "Hastahili: dalili za maambukizi mapya ya VVU");
+    }
+
+    private void checkRestrictedScreeningReopen(String language, String restricted, String ineligible) throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit initial = draft("restriction-reopen", "returning_client");
+        Visit saved;
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            select(form, "kidney_disease", "no_disease");
+            select(form, "nephrotoxic_drugs", "yes");
+            finishEligibleAnswers(form);
+            saved = screening.save();
+        }
+        assertEquals("yes", answer(saved, "should_initiate"));
+        try (Screening screening = launch(saved, "returning_client", language)) {
+            var form = screening.form();
+            PrEPScreeningPresentationTest.settle(form);
+            PrEPScreeningPresentationTest.assertInfoNotice(form, restricted);
+            select(form, "acute_hiv", "yes");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(widget(form, View.class, PrEPInitiationRestrictionNotice.SCREENING_NOTICE, null).isShown());
+            PrEPScreeningPresentationTest.assertProblemNotice(form, "prompt_for_prep_ineligibility_acute_hiv", ineligible);
+            saved = screening.save();
+        }
+        assertEquals("no", answer(saved, "should_initiate"));
+        assertEquals("yes", answer(saved, "nephrotoxic_drugs"));
+        try (Screening screening = launch(saved, "returning_client", language)) {
+            var form = screening.form();
+            PrEPScreeningPresentationTest.settle(form);
+            PrEPScreeningPresentationTest.assertProblemNotice(form, "prompt_for_prep_ineligibility_acute_hiv", ineligible);
+            assertNull(field(form.getmJSONObject(), PrEPInitiationRestrictionNotice.SCREENING_NOTICE));
+        }
+    }
+
     private void checkRestrictedScreeningHandoff(String language, String noticePrefix) throws Exception {
         // The restriction compares saved detail timestamps against the exact ordinary visit day.
         clock(Instant.now().toString());

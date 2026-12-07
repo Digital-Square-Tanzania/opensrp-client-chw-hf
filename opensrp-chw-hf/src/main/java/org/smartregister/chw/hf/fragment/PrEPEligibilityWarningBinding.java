@@ -2,6 +2,7 @@ package org.smartregister.chw.hf.fragment;
 
 import static com.vijay.jsonwizard.constants.JsonFormConstants.ENCOUNTER_TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice.SCREENING_NOTICE;
 
 import android.view.View;
 
@@ -28,6 +29,7 @@ public final class PrEPEligibilityWarningBinding {
     private static final String WARNING_ADDRESS = "step1:prompt_for_prep_ineligibility";
     private static final String ACUTE_HIV_ADDRESS = "step1:prompt_for_prep_ineligibility_acute_hiv";
     private static final String ELIGIBLE_ADDRESS = "step1:prompt_for_prep_eligibility";
+    private static final String INJECTABLE_ONLY_ADDRESS = STEP1 + ":" + SCREENING_NOTICE;
 
     private final Executor mainThread;
     private final BiConsumer<View, Boolean> nativeVisibility;
@@ -79,6 +81,8 @@ public final class PrEPEligibilityWarningBinding {
 
         Map<View, Boolean> legacyVisibility = new LinkedHashMap<>();
         ToasterLinearLayout warning = null;
+        View eligible = null;
+        View injectableOnly = null;
         for (View view : views) {
             if (!(view instanceof ToasterLinearLayout) || !Boolean.FALSE.equals(view.getTag(R.id.extraPopup))) {
                 continue;
@@ -86,13 +90,20 @@ public final class PrEPEligibilityWarningBinding {
             Object address = view.getTag(R.id.address);
             if (WARNING_ADDRESS.equals(address)) {
                 warning = (ToasterLinearLayout) view;
-            } else if (!ACUTE_HIV_ADDRESS.equals(address) && !ELIGIBLE_ADDRESS.equals(address)) {
+            } else if (ELIGIBLE_ADDRESS.equals(address)) {
+                eligible = view;
+            } else if (INJECTABLE_ONLY_ADDRESS.equals(address)) {
+                injectableOnly = view;
+                // Its presence verifies a saved restriction, but this page must first establish eligibility.
+                view.setVisibility(View.GONE);
+                continue;
+            } else if (!ACUTE_HIV_ADDRESS.equals(address)) {
                 continue;
             }
             legacyVisibility.put(view, view.getVisibility() == View.VISIBLE);
         }
         if (warning != null) {
-            Page page = new Page(form, root, warning, legacyVisibility);
+            Page page = new Page(form, root, warning, eligible, injectableOnly, legacyVisibility);
             currentPage = page;
             root.addOnAttachStateChangeListener(page);
             refresh(form);
@@ -130,6 +141,9 @@ public final class PrEPEligibilityWarningBinding {
             return false;
         }
         page.legacyVisibility.put(view, visible);
+        if (page.injectableOnly != null) {
+            refresh(page.form);
+        }
         return page.showingDisposition;
     }
 
@@ -153,22 +167,37 @@ public final class PrEPEligibilityWarningBinding {
             page.warning.setText(page.legacyText);
             page.legacyVisibility.forEach(nativeVisibility);
         }
+        if (page.injectableOnly != null) {
+            boolean eligible = reasons != null ? reasons.isEmpty() : page.isOrdinarilyEligible();
+            page.injectableOnly.setVisibility(eligible ? View.VISIBLE : View.GONE);
+        }
     }
 
     private final class Page implements View.OnAttachStateChangeListener {
         private final JSONObject form;
         private final View root;
         private final ToasterLinearLayout warning;
+        private final View eligible;
+        private final View injectableOnly;
         private final Map<View, Boolean> legacyVisibility;
         private final CharSequence legacyText;
         private boolean showingDisposition;
 
-        private Page(JSONObject form, View root, ToasterLinearLayout warning, Map<View, Boolean> legacyVisibility) {
+        private Page(JSONObject form, View root, ToasterLinearLayout warning, View eligible,
+                     View injectableOnly, Map<View, Boolean> legacyVisibility) {
             this.form = form;
             this.root = root;
             this.warning = warning;
+            this.eligible = eligible;
+            this.injectableOnly = injectableOnly;
             this.legacyVisibility = legacyVisibility;
             this.legacyText = warning.getText();
+        }
+
+        private boolean isOrdinarilyEligible() {
+            return eligible != null && Boolean.TRUE.equals(eligible.getTag(R.id.relevance_decided))
+                    && legacyVisibility.entrySet().stream()
+                            .noneMatch(entry -> entry.getKey() != eligible && entry.getValue());
         }
 
         @Override
