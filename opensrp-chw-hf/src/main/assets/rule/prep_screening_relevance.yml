@@ -263,14 +263,14 @@ actions:
 name: step1_tested_hbv
 description: tested_hbv relevance
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hbv_tests"
+condition: "global_should_record_hbv_tests"
 actions:
   - "isRelevant = true "
 ---
 name: step1_tested_hcv
 description: tested_hcv relevance
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'  && global_should_record_hcv_tests"
+condition: "global_should_record_hcv_tests"
 actions:
   - "isRelevant = true "
 ---
@@ -583,28 +583,28 @@ actions:
 name: step1_hbv_result_given
 description: ask whether the hepatitis result returned after testing
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hbv_tests && step1_tested_hbv == 'yes'"
+condition: "global_should_record_hbv_tests && step1_tested_hbv == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hbv_results
 description: ask for the hepatitis result after it returned
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hbv_tests && step1_tested_hbv == 'yes' && step1_hbv_result_given == 'yes'"
+condition: "global_should_record_hbv_tests && step1_tested_hbv == 'yes' && step1_hbv_result_given == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hcv_result_given
 description: ask whether the hepatitis result returned after testing
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hcv_tests && step1_tested_hcv == 'yes'"
+condition: "global_should_record_hcv_tests && step1_tested_hcv == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hcv_results
 description: ask for the hepatitis result after it returned
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hcv_tests && step1_tested_hcv == 'yes' && step1_hcv_result_given == 'yes'"
+condition: "global_should_record_hcv_tests && step1_tested_hcv == 'yes' && step1_hcv_result_given == 'yes'"
 actions:
   - "isRelevant = true"
 ---

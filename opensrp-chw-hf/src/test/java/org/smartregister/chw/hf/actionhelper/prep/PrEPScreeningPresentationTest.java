@@ -29,6 +29,7 @@ import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -57,6 +58,84 @@ import java.util.concurrent.TimeUnit;
 public class PrEPScreeningPresentationTest {
     private static final List<String> LANGUAGES = List.of("en", "sw");
     private static final List<String> KIDNEY_OPTIONS = List.of("treated", "not_treated", "no_disease");
+
+    @Test
+    public void hepatitisPanelsFollowIndependentDueFlagsAndIgnoreRenalAnswers() throws Exception {
+        for (String language : LANGUAGES) {
+            for (int due = 0; due < 4; due++) {
+                JSONObject form = screening(language);
+                boolean hbvDue = (due & 1) != 0;
+                boolean hcvDue = (due & 2) != 0;
+                form.getJSONObject("global").put("should_record_hbv_tests", hbvDue)
+                        .put("should_record_hcv_tests", hcvDue);
+                try (var controller = open(form)) {
+                    var activity = controller.get();
+                    settle(activity);
+                    assertEquals(hbvDue, row(activity, "tested_hbv").isShown());
+                    assertEquals(hcvDue, row(activity, "tested_hcv").isShown());
+                    for (String virus : List.of("hbv", "hcv")) {
+                        if (!row(activity, "tested_" + virus).isShown()) {
+                            assertFalse(row(activity, virus + "_result_given").isShown());
+                            assertFalse(row(activity, virus + "_results").isShown());
+                            continue;
+                        }
+                        select(activity, "tested_" + virus, "no");
+                        settle(activity);
+                        assertTrue(row(activity, "should_test_for_" + virus).isShown());
+                        select(activity, "tested_" + virus, "yes");
+                        select(activity, virus + "_result_given", "no");
+                        settle(activity);
+                        assertFalse(row(activity, "should_test_for_" + virus).isShown());
+                        assertFalse(row(activity, virus + "_results").isShown());
+                        select(activity, virus + "_result_given", "yes");
+                        select(activity, virus + "_results", "negative");
+                    }
+                    select(activity, "diabetes_screening", "not_screened");
+                    select(activity, "hypertension_screening", "not_screened");
+                    select(activity, "kidney_disease", "no_disease");
+                    for (String medication : List.of("yes", "no")) {
+                        select(activity, "nephrotoxic_drugs", medication);
+                        settle(activity);
+                        assertEquals(hbvDue, row(activity, "hbv_results").isShown());
+                        assertEquals(hcvDue, row(activity, "hcv_results").isShown());
+                    }
+                    select(activity, "kidney_disease", "not_treated");
+                    settle(activity);
+                    assertFalse(row(activity, "nephrotoxic_drugs").isShown());
+                    for (String virus : List.of("hbv", "hcv")) {
+                        boolean virusDue = "hbv".equals(virus) ? hbvDue : hcvDue;
+                        assertEquals(virusDue, row(activity, virus + "_results").isShown());
+                        assertEquals(virusDue, widget(activity, RadioButton.class, virus + "_results", "negative").isChecked());
+                    }
+                    assertFalse(row(activity, "tested_crcl").isShown());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void preparedMarpHepatitisAnswersRenderBeforeKidneyAnswers() throws Exception {
+        for (String language : LANGUAGES) {
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("should_record_hbv_tests", true).put("should_record_hcv_tests", true);
+            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+            for (String virus : List.of("hbv", "hcv")) {
+                String type = "hbv".equals(virus) ? "hep_b" : "hep_c";
+                form.put(org.smartregister.chw.kvp.util.PrEPMarpHepatitis.key(type), "marp-" + type + ":registered");
+                JsonFormUtils.getFieldJSONObject(fields, "tested_" + virus).put("value", "yes");
+                JsonFormUtils.getFieldJSONObject(fields, virus + "_result_given").put("value", "hbv".equals(virus) ? "yes" : "no");
+            }
+            JsonFormUtils.getFieldJSONObject(fields, "hbv_results").put("value", "negative");
+            try (var controller = open(form)) {
+                var activity = controller.get();
+                settle(activity);
+                assertTrue(widget(activity, RadioButton.class, "hbv_results", "negative").isChecked());
+                assertTrue(widget(activity, RadioButton.class, "hcv_result_given", "no").isChecked());
+                assertFalse(row(activity, "hcv_results").isShown());
+                assertFalse(row(activity, "nephrotoxic_drugs").isShown());
+            }
+        }
+    }
 
     @Test
     public void glucoseReferralUsesOnlyTheActiveReadingInBothLanguages() throws Exception {
