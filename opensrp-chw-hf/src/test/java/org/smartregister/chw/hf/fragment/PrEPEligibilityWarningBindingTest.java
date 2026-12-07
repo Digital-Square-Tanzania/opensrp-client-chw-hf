@@ -8,6 +8,7 @@ import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.preference.PreferenceManager;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -20,6 +21,7 @@ import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.rules.RulesEngineFactory;
 import com.vijay.jsonwizard.utils.AppExecutors;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 import com.vijay.jsonwizard.widgets.ToasterNotesFactory;
 
 import org.json.JSONArray;
@@ -33,6 +35,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
+import org.smartregister.util.AllSharedPreferences;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -86,7 +89,7 @@ public class PrEPEligibilityWarningBindingTest {
             fixture.drain();
             assertNote(page.warning, View.GONE, "");
             assertEquals(false, page.warning.getTag(R.id.relevance_decided));
-            assertEquals(STATIC_WARNING, fixture.activity.getFormFieldsMap()
+            assertEquals(swahili ? "Mteja huyu hastahili kupewa PrEP." : STATIC_WARNING, fixture.activity.getFormFieldsMap()
                     .get(STEP + "_" + WARNING).getString("text"));
         }
     }
@@ -233,7 +236,10 @@ public class PrEPEligibilityWarningBindingTest {
             Configuration configuration = new Configuration(window.getResources().getConfiguration());
             configuration.setLocale(Locale.forLanguageTag(language));
             noteContext = window.createConfigurationContext(configuration);
-            JSONObject retainedForm = new JSONObject(readAsset("json.form/prep_screening.json"));
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(noteContext))
+                    .saveLanguagePreference(language);
+            JSONObject retainedForm = new JSONObject(NativeFormLangUtils.getTranslatedString(
+                    readAsset("json.form/prep_screening.json"), noteContext));
             retainedFields = retainedForm.getJSONObject(STEP).getJSONArray("fields");
             activity.configure(ui::addLast, retainedForm.getJSONObject("global"));
             replaceForm(encounter);
