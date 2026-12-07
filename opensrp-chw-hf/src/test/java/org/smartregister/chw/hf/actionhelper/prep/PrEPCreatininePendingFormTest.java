@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.actionhelper.prep;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -70,6 +71,7 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.AppExecutors;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.NCUtil;
+import org.smartregister.chw.kvp.util.PrEPDiabetesScreening;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.chw.kvp.util.VisitUtils;
 import org.smartregister.clientandeventmodel.Event;
@@ -89,6 +91,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
@@ -174,6 +177,251 @@ public class PrEPCreatininePendingFormTest {
     public void tearDown() {
         DateTimeUtils.setCurrentMillisSystem();
         if (db != null) db.close();
+    }
+
+    @Test
+    public void ucsw452KnownUnverifiedAt11_1() throws Exception {
+        glucoseSubmit("already_has_diabetes", "11.1", "unverified", false, null, "en");
+    }
+
+    @Test
+    public void ucsw452KnownUnverifiedAt11_0() throws Exception {
+        glucoseSubmit("already_has_diabetes", "11.0", "unverified", false, null, "sw");
+    }
+
+    @Test
+    public void ucsw452ScreenedHighUnverified() throws Exception {
+        glucoseSubmit("screened", "11.1", "unverified", false, null, "sw");
+    }
+
+    @Test
+    public void ucsw452ScreenedLowUnverified() throws Exception {
+        glucoseSubmit("screened", "11.0", "unverified", false, null, "en");
+    }
+
+    @Test
+    public void ucsw452VerifiedChoiceSavesAndReopens() throws Exception {
+        glucoseSubmit("already_has_diabetes", "11.1", "verified", true, "continuing", "en");
+    }
+
+    @Test
+    public void ucsw452HighScreenedVisibleChoiceRejectsBlank() throws Exception {
+        glucoseSubmit("screened", "11.1", "no_history", true, null, "en");
+    }
+
+    @Test
+    public void ucsw452HighScreenedVisibleChoiceSaves() throws Exception {
+        glucoseSubmit("screened", "11.1", "no_history", true, "referred", "sw");
+    }
+
+    @Test
+    public void ucsw452ScreenedLowWithoutHistory() throws Exception {
+        glucoseSubmit("screened", "7.5", "no_history", false, null, "sw");
+    }
+
+    private void glucoseSubmit(String status, String glucose, String evidence, boolean treatmentShown,
+                               String treatment, String language) throws Exception {
+        boolean known = status.equals("already_has_diabetes");
+        String readingKey = known ? "diabetes_glucose_known" : "diabetes_glucose_screened";
+        String branch = known ? "diabetes_treatment_known" : "diabetes_treatment_new";
+        long today = Instant.now().toEpochMilli();
+        if (!"no_history".equals(evidence)) {
+            // An earlier exact coded answer, or the same evidence with an unverified state.
+            DateTimeUtils.setCurrentMillisFixed(today - TimeUnit.DAYS.toMillis(1));
+            Visit prior = draft("prior", "returning_client");
+            var priorObs = obs("diabetes_treatment", "continuing");
+            var priorEvent = GSON.fromJson(prior.getJson(), Event.class);
+            priorEvent.addObs(priorObs);
+            db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
+                    new Object[]{GSON.toJson(priorEvent), prior.getVisitId()});
+            db.execSQL("UPDATE prep_visit_state SET submitted = ? WHERE visit_id = ?",
+                    new Object[]{"verified".equals(evidence) ? 1 : 2, prior.getVisitId()});
+            db.execSQL("INSERT INTO visit_details (visit_id, visit_key, details, json_details,"
+                            + " visit_details_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    new Object[]{prior.getVisitId(), "diabetes_treatment", "continuing", GSON.toJson(priorObs),
+                            "prior-treatment-detail", prior.getCreatedAt().getTime(), prior.getCreatedAt().getTime()});
+        }
+        assertTrue(SystemClock.setCurrentTimeMillis(today));
+        // Advance through the actual Submit transaction and keep the attestation after the database writes.
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+
+        // Complete the two unrelated cards in the synthetic draft so local Process can run.
+        Visit initial = draft("screening-submit", "returning_client",
+                obs("prep_status", "continuing"), obs("condoms_given", "no"));
+        String scenario = language + " " + status + " " + glucose + " " + evidence;
+        Visit saved;
+        try (Screening screening = launch(initial, "returning_client", language)) {
+            var form = screening.form();
+            assertEquals(evidence, form.getmJSONObject().getJSONObject("global").getString("prep_diabetes_evidence"));
+            chooseGlucoseFixture(form, "prep_hiv_testing", "tested_received_results");
+            chooseGlucoseFixture(form, "prep_hiv_result", "negative");
+            chooseGlucoseFixture(form, "diabetes_screening", status);
+            EditText reading = widget(form, EditText.class, readingKey, null);
+            assertTrue(reading.isShown());
+            reading.setText(glucose);
+            settleGlucoseRules(form);
+            assertEquals(scenario, treatmentShown, widget(form, View.class, branch, null).isShown());
+            assertEquals(glucose.equals("11.1"), widget(form, View.class, "diabetes_high", null).isShown());
+            if (treatment != null) {
+                chooseGlucoseFixture(form, branch, treatment);
+            }
+            chooseGlucoseFixture(form, "hypertension_screening", "not_screened");
+            chooseGlucoseFixture(form, "kidney_disease", "no_disease");
+            chooseGlucoseFixture(form, "nephrotoxic_drugs", "no");
+            for (String field : List.of("tested_hbv", "tested_hcv", "tested_crcl")) {
+                if (widget(form, RadioButton.class, field, "no").isShown()) {
+                    chooseGlucoseFixture(form, field, "no");
+                }
+            }
+            widget(form, EditText.class, "client_weight", null).setText("60");
+            settleGlucoseRules(form);
+            if (widget(form, RadioButton.class, "weight_35_or_above", "yes").isShown()) {
+                chooseGlucoseFixture(form, "weight_35_or_above", "yes");
+            }
+            if (widget(form, RadioButton.class, "acute_hiv", "no").isShown()) {
+                chooseGlucoseFixture(form, "acute_hiv", "no");
+            }
+            chooseGlucoseFixture(form, "health_edu_sti_provided", "no");
+            chooseGlucoseFixture(form, "sti_rti_screening", "not_screened");
+
+            if (treatmentShown && treatment == null) {
+                var fragment = (com.vijay.jsonwizard.fragments.JsonFormFragment)
+                        form.getSupportFragmentManager().findFragmentById(com.vijay.jsonwizard.R.id.container);
+                fragment.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
+                idle();
+                assertNull(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                assertTrue(fragment.getPresenter().getInvalidFields().keySet().toString(),
+                        fragment.getPresenter().getInvalidFields().keySet().stream()
+                                .anyMatch(key -> key.endsWith(":" + branch)));
+                assertTrue(visits.isPrEPVisitDraft(initial.getVisitId()));
+                assertEquals(initial.getFormSubmissionId(), screening.submission());
+                System.out.println(scenario + " | visible unanswered treatment blocks native form Save");
+                return;
+            }
+
+            var returned = PrEPPreferredTypeFormTest.save(form);
+            assertEquals(status, field(returned, "diabetes_screening").getString("value"));
+            assertEquals(glucose, field(returned, readingKey).getString("value"));
+            var canonical = field(returned, "diabetes_treatment");
+            if ("unverified".equals(evidence)) {
+                assertNull(canonical);
+            } else if (treatment != null) {
+                assertEquals(treatment, canonical.getString("value"));
+            }
+            screening.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+            idle();
+            assertNull(screening.host.error, screening.host.error);
+            saved = visits.getPrEPVisit(CLIENT, initial.getVisitId(), screening.submission());
+            assertNotNull(saved);
+        }
+
+        assertEquals(status, answer(saved, "diabetes_screening"));
+        assertEquals(glucose, answer(saved, readingKey));
+        assertNull(answer(saved, known ? "diabetes_glucose_screened" : "diabetes_glucose_known"));
+        assertEquals(treatment, answer(saved, "diabetes_treatment"));
+        var treatmentDetails = details.getPrEPVisitDetails(saved.getVisitId()).stream()
+                .filter(row -> "diabetes_treatment".equals(row.getVisitKey())).collect(java.util.stream.Collectors.toList());
+        assertEquals(treatment == null ? 0 : 1, treatmentDetails.size());
+        if (treatment != null) {
+            assertEquals(treatment, treatmentDetails.get(0).getDetails());
+        }
+        String key = PrEPDiabetesScreening.HIDDEN_TREATMENT_EVIDENCE;
+        JSONObject snapshot = new JSONObject(saved.getJson());
+        JSONObject eventDetails = snapshot.getJSONObject("details");
+        boolean intentionallyHidden = "unverified".equals(evidence) && (known || "11.1".equals(glucose));
+        if (intentionallyHidden) {
+            String expected = status + "|" + glucose;
+            assertEquals(expected, eventDetails.getString(key));
+            // The same exact clinical observations cannot supply the missing evidence on their own.
+            eventDetails.remove(key);
+            assertNull(PrEPDiabetesScreening.readDraft(visits, replaceScreeningSnapshots(saved, snapshot)));
+            eventDetails.put(key, status + "|12.0");
+            assertNull(PrEPDiabetesScreening.readDraft(visits, replaceScreeningSnapshots(saved, snapshot)));
+            eventDetails.put(key, expected);
+            saved = replaceScreeningSnapshots(saved, snapshot);
+        } else {
+            assertFalse(eventDetails.has(key));
+        }
+        var assessment = PrEPDiabetesScreening.readDraft(visits, saved);
+        assertNotNull(scenario, assessment);
+        assertEquals(treatment, assessment.treatment);
+        assertEquals(known || "11.1".equals(glucose), assessment.diabetesContext);
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            var form = reopened.form();
+            settleGlucoseRules(form);
+            assertEquals(glucose, widget(form, EditText.class, readingKey, null).getText().toString());
+            assertEquals(scenario + " reopened visibility", treatmentShown, widget(form, View.class, branch, null).isShown());
+            if (treatment != null) {
+                assertTrue(widget(form, RadioButton.class, branch, treatment).isChecked());
+            }
+            var visitType = mock(BaseKvpVisitAction.class);
+            when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
+            reopened.host.addVisitType(visitType);
+            reopened.host.submitVisit();
+            assertTrue(scenario + " Submit toast " + reopened.host.error, reopened.host.closedAfterSubmit);
+            assertFalse(visits.isPrEPVisitDraft(saved.getVisitId()));
+        }
+
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(saved.getVisitId(), submitted.getVisitId());
+        assertNotEquals(saved.getFormSubmissionId(), submitted.getFormSubmissionId());
+        assertEquals(treatment, PrEPDiabetesScreening.readSubmitted(visits, submitted).treatment);
+        assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+        processGlucoseFixture(submitted);
+        Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+        assertTrue(processed.getProcessed());
+        assertEquals(glucose, answer(processed, readingKey));
+        assertEquals(treatment, PrEPDiabetesScreening.readSubmitted(visits, processed).treatment);
+        System.out.println(scenario + " | visible=" + treatmentShown + " | saved and reopened reading=" + glucose
+                + " treatment=" + treatment + " | Submit and local Process passed");
+    }
+
+    private Visit replaceScreeningSnapshots(Visit visit, JSONObject snapshot) {
+        String json = snapshot.toString();
+        db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = ? WHERE visit_id = ?",
+                new Object[]{json, json, visit.getVisitId()});
+        return visits.getPrEPVisit(CLIENT, visit.getVisitId(), visit.getFormSubmissionId());
+    }
+
+    private void processGlucoseFixture(Visit visit) throws Exception {
+        // Use the local manual-Process path with a SQLite queue and a projection boundary recorder.
+        Class<?> writerType = Class.forName(PrEPVisitsUtil.class.getName() + "$EventWriter");
+        Class<?> processorType = Class.forName(PrEPVisitsUtil.class.getName() + "$PendingProcessor");
+        var writer = Proxy.newProxyInstance(writerType.getClassLoader(), new Class<?>[]{writerType},
+                (proxy, method, args) -> {
+                    Event event = (Event) args[0];
+                    db.execSQL("INSERT INTO event (formSubmissionId, baseEntityId, eventType, syncStatus, json)"
+                                    + " VALUES (?, ?, ?, ?, ?)",
+                            new Object[]{event.getFormSubmissionId(), event.getBaseEntityId(), event.getEventType(),
+                                    org.smartregister.repository.BaseRepository.TYPE_Unprocessed, GSON.toJson(event)});
+                    return null;
+                });
+        var projected = new ArrayList<String>();
+        var processor = Proxy.newProxyInstance(processorType.getClassLoader(), new Class<?>[]{processorType},
+                (proxy, method, args) -> {
+                    projected.addAll((List<String>) args[0]);
+                    return null;
+                });
+        var process = PrEPVisitsUtil.class.getDeclaredMethod("manualProcessVisit",
+                VisitRepository.class, Visit.class, writerType, processorType);
+        process.setAccessible(true);
+        process.invoke(null, visits, visit, writer, processor);
+        assertEquals(List.of(visit.getFormSubmissionId()), projected);
+    }
+
+    private static void chooseGlucoseFixture(KvpJsonWizardFormActivity form, String key, String answer)
+            throws Exception {
+        select(form, key, answer);
+        settleGlucoseRules(form);
+    }
+
+    private static void settleGlucoseRules(KvpJsonWizardFormActivity form) throws Exception {
+        for (int i = 0; i < 2; i++) {
+            var settled = new java.util.concurrent.CountDownLatch(1);
+            form.getAppExecutors().diskIO().execute(settled::countDown);
+            assertTrue(settled.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            idle();
+        }
     }
 
     @Test
@@ -872,7 +1120,7 @@ public class PrEPCreatininePendingFormTest {
         return state;
     }
 
-    private Visit draft(String id, String type) throws Exception {
+    private Visit draft(String id, String type, Obs... additional) throws Exception {
         Date instant = new Date(DateTimeUtils.currentTimeMillis());
         Event event = new Event();
         event.setBaseEntityId(CLIENT);
@@ -882,6 +1130,9 @@ public class PrEPCreatininePendingFormTest {
         event.addObs(obs("place", "facility"));
         event.addObs(obs("visit_type", type));
         event.addObs(obs("should_initiate", "yes"));
+        for (Obs observation : additional) {
+            event.addObs(observation);
+        }
         PrEPVisitsUtil.markCondomCompletionRule(event);
         Visit visit = NCUtil.eventToVisit(event, id);
         visit.setCreatedAt(instant);
@@ -1176,6 +1427,16 @@ public class PrEPCreatininePendingFormTest {
 
     public static class ScreeningHostActivity extends PrEPVisitActivity {
         private String error;
+        private boolean closedAfterSubmit;
+
+        void addVisitType(BaseKvpVisitAction action) {
+            actionList.put(getString(R.string.prep_visit_type), action);
+        }
+
+        @Override public void submittedAndClose() {
+            closedAfterSubmit = true;
+        }
+
 
         @SuppressWarnings("unchecked")
         void open(PrEPVisitInteractor interactor, BaseKvpVisitAction action) throws Exception {

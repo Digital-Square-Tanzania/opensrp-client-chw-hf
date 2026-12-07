@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Allow PrEP visit submission after Screening intentionally hides the diabetes treatment question. Use Core `2.2.8-KITUONI-UCSW-452-SNAPSHOT` (UCSW-452, #338).
+
 - Show the latest PrEP visit first in History across long gaps so its Edit action stays on the correct visit (UCSW-343).
 
 - Show the MARP monthly report title and Reports icon accessibility label in the selected app language (UCSW-24, #222).

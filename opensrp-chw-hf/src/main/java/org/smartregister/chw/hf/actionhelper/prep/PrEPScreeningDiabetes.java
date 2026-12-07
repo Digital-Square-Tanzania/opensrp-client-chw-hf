@@ -125,6 +125,15 @@ public final class PrEPScreeningDiabetes {
         removeField(fields, TREATMENT);
     }
 
+    /** Uses the history decision from the prepared card supplied by the visit activity. */
+    public static boolean treatmentHiddenByHistory(JSONObject prepared) throws JSONException {
+        JSONObject global = prepared.getJSONObject("global");
+        String evidence = global.optString(EVIDENCE);
+        return "ordinary".equals(global.optString(MODE))
+                && (HOLD_UNVERIFIED.equals(evidence) || "legacy".equals(evidence))
+                && getFieldJSONObject(prepared.getJSONObject("step1").getJSONArray("fields"), TREATMENT) == null;
+    }
+
     private static String savedValue(Map<String, List<VisitDetail>> details, String key) {
         List<VisitDetail> rows = details == null ? null : details.get(key);
         if (rows == null || rows.size() != 1 || rows.get(0) == null || rows.get(0).getDetails() == null) {

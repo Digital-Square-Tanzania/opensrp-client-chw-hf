@@ -298,7 +298,7 @@ flavors.each { productFlavorName ->
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation('org.smartregister:opensrp-client-chw-core:2.2.8-KITUONI-UCSW-366-PQ04-R1-SNAPSHOT@aar') {
+    implementation('org.smartregister:opensrp-client-chw-core:2.2.8-KITUONI-UCSW-452-SNAPSHOT@aar') {
 //    implementation(project(":opensrp-chw-core")) {
         transitive = true
         exclude group: 'com.android.support', module: 'appcompat-v7'

@@ -38,6 +38,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationDate;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHepatitis;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
@@ -1210,6 +1211,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         for (Map.Entry<String, CardSave> entry : cards.entrySet()) {
             String formName = entry.getKey();
             CardSave card = entry.getValue();
+            boolean diabetesTreatmentHidden = false;
             Event savedCard = prepareVisitEvent(memberObject.getBaseEntityId(), getEncounterType(),
                     Collections.singletonMap(formName, card.savedForm), "");
             if (savedCard == null) {
@@ -1218,6 +1220,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 JSONObject returned = new JSONObject(card.savedForm);
+                diabetesTreatmentHidden = !historyEdit && PrEPScreeningDiabetes.treatmentHiddenByHistory(prepared);
                 if (historyEdit) {
                     JSONObject globals = prepared.optJSONObject("global");
                     historicalHivCorrection = globals != null && globals.optBoolean("prep_hiv_historical_edit");
@@ -1415,6 +1418,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     PrEPScreeningKidneyTreatment.applyProof(event, savedCard);
                 }
             }
+            if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+                updateDiabetesTreatmentEvidence(event, diabetesTreatmentHidden);
+            }
         }
         if (event == null || (!historyEdit && action == PrEPVisitWrite.SUBMIT && !hasVisitType(event))) {
             throw new IllegalStateException("Save Visit Type before submitting the PrEP visit");
@@ -1577,6 +1583,24 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             return value.equals(APPOINTMENT_DATE.print(date)) ? date : null;
         } catch (IllegalArgumentException e) {
             return null;
+        }
+    }
+
+    private static void updateDiabetesTreatmentEvidence(Event event, boolean hiddenByHistory) {
+        String key = PrEPDiabetesScreening.HIDDEN_TREATMENT_EVIDENCE;
+        if (event.getDetails() != null) {
+            event.getDetails().remove(key);
+        }
+        if (hiddenByHistory && event.getObs().stream().noneMatch(obs ->
+                PrEPDiabetesScreening.TREATMENT.equalsIgnoreCase(obs.getFormSubmissionField())
+                        || PrEPDiabetesScreening.TREATMENT.equalsIgnoreCase(obs.getFieldCode()))) {
+            String evidence = PrEPDiabetesScreening.hiddenTreatmentEvidence(
+                    singleAnswer(event, PrEPDiabetesScreening.STATUS),
+                    singleAnswer(event, PrEPDiabetesScreening.SCREENED_GLUCOSE),
+                    singleAnswer(event, PrEPDiabetesScreening.KNOWN_GLUCOSE));
+            if (evidence != null) {
+                event.addDetails(key, evidence);
+            }
         }
     }
 
