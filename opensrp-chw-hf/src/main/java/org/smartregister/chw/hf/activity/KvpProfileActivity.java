@@ -26,6 +26,7 @@ import org.smartregister.chw.core.activity.CoreKvpProfileActivity;
 import org.smartregister.chw.core.utils.CoreConstants;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.listener.KvpServiceActionHandler;
 import org.smartregister.chw.hf.utils.AllClientsUtils;
 import org.smartregister.chw.hf.utils.MarpPrepRegistrationEntry;
@@ -59,6 +60,7 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
 
     private static final String EXTRA_OPENED_FROM_ENROLLMENT = "opened_from_marp_enrollment";
     private TextView enrollmentDateView;
+    private TextView prepRegisteredBadge;
     private final BroadcastReceiver deviceDateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -194,21 +196,23 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
     }
 
     void renderPrEPRegistration(MarpPrepRegistrationEntry entry) {
-        pendingPrEPRegistration.setVisibility(entry == MarpPrepRegistrationEntry.HIDDEN ? View.GONE : View.VISIBLE);
-        textview_register.setVisibility(entry.canRegister() ? View.VISIBLE : View.GONE);
-        TextView label = pendingPrEPRegistration.findViewById(org.smartregister.chw.kvp.R.id.textview_pending_registration);
-        switch (entry) {
-            case PENDING:
-                label.setText(R.string.marp_prep_registration_pending);
-                break;
-            case CONSENT_DECLINED:
-                label.setText(R.string.marp_prep_registration_declined);
-                break;
-            case REGISTERED:
-                label.setText(R.string.marp_prep_registered);
-                break;
-            default:
-                break;
+        boolean canRegister = entry.canRegister();
+        pendingPrEPRegistration.setVisibility(canRegister ? View.VISIBLE : View.GONE);
+        textview_register.setVisibility(canRegister ? View.VISIBLE : View.GONE);
+        if (canRegister) {
+            TextView label = pendingPrEPRegistration.findViewById(org.smartregister.chw.kvp.R.id.textview_pending_registration);
+            label.setText(entry == MarpPrepRegistrationEntry.PENDING
+                    ? R.string.marp_prep_registration_pending : R.string.marp_prep_registration_declined);
+        }
+
+        boolean registered = entry == MarpPrepRegistrationEntry.REGISTERED;
+        if (registered && prepRegisteredBadge == null) {
+            ViewGroup header = findViewById(org.smartregister.chw.kvp.R.id.profile_name_layout);
+            prepRegisteredBadge = (TextView) getLayoutInflater().inflate(R.layout.marp_profile_prep_registered, header, false);
+            header.addView(prepRegisteredBadge);
+        }
+        if (prepRegisteredBadge != null) {
+            prepRegisteredBadge.setVisibility(registered ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -220,6 +224,9 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
             if (!entry.canRegister()) {
                 return;
             }
+            PrEPRegisterActivity.startFromMarp(this, memberObject.getBaseEntityId(),
+                    memberObject.getGender(), memberObject.getAge());
+            return;
         }
         PrEPRegisterActivity.startMe(this, memberObject.getBaseEntityId(), memberObject.getGender(), memberObject.getAge());
     }
@@ -469,7 +476,10 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
         refreshMarpEnrollmentDate();
         fetchProfileData();
         profilePresenter.refreshProfileBottom();
-        if (KvpDao.hasTestResults(memberObject.getBaseEntityId())) {
+        String clientId = memberObject.getBaseEntityId();
+        boolean hasPrepHepatitis = PrepTestResults.hasHepatitis(clientId);
+        if (hasPrepHepatitis || KvpDao.hasTestResults(clientId)) {
+            ((TextView) findViewById(R.id.textview_baseline_results)).setText(R.string.kvp_heptitis_test);
             rlTestResults.setVisibility(View.VISIBLE);
             viewSeparator1.setVisibility(View.VISIBLE);
         } else {
@@ -491,8 +501,13 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
 
     @Override
     public void openTestResults() {
+        String clientId = memberObject.getBaseEntityId();
+        if (PrepTestResults.hasHepatitis(clientId)) {
+            PrepTestResultsViewActivity.startList(this, clientId, true);
+            return;
+        }
         Intent intent = new Intent(this, KvpTestResultsViewActivity.class);
-        intent.putExtra(org.smartregister.chw.cecap.util.Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, memberObject.getBaseEntityId());
+        intent.putExtra(org.smartregister.chw.cecap.util.Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, clientId);
         startActivity(intent);
     }
 }

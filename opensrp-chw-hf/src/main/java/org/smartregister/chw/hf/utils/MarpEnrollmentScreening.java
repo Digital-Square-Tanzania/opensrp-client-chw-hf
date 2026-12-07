@@ -21,7 +21,9 @@ import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.kvp.util.Constants;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class MarpEnrollmentScreening {
@@ -45,9 +47,12 @@ public final class MarpEnrollmentScreening {
         Map<String, Integer> eligible = eligibleGroups(form);
         JSONObject group = field(step, CLIENT_GROUP);
         JSONArray options = new JSONArray();
+        List<String> groupLabels = new ArrayList<>();
         for (Map.Entry<String, Integer> entry : eligible.entrySet()) {
             String code = entry.getKey();
-            options.put(new JSONObject().put(KEY, code).put(TEXT, context.getString(entry.getValue()))
+            String label = context.getString(entry.getValue());
+            groupLabels.add(label);
+            options.put(new JSONObject().put(KEY, code).put(TEXT, label)
                     .put(OPENMRS_ENTITY_PARENT, "").put(OPENMRS_ENTITY, "concept").put(OPENMRS_ENTITY_ID, code));
         }
         group.put(OPTIONS_FIELD_NAME, options);
@@ -62,6 +67,12 @@ public final class MarpEnrollmentScreening {
         JSONObject outcome = field(step, SHOULD_ENROLL);
         outcome.remove("calculation");
         outcome.put(VALUE, eligible.isEmpty() ? "no" : "yes");
+        JSONObject prompt = field(step, "prompt_for_enrollment");
+        if (prompt != null) {
+            // Keep the translated template when the same step is prepared again after an edit.
+            prompt.put(TEXT, eligible.isEmpty() ? "" : prompt.getString("text_template")
+                    .replace("{groups}", String.join(", ", groupLabels)));
+        }
         // A restored form snapshot can still include Screening 11's secondary-group rule.
         field(step, SECONDARY_GROUPS).remove("calculation");
     }

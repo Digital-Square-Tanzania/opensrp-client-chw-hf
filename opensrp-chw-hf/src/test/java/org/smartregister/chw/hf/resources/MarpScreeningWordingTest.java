@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Locale;
+import java.util.ResourceBundle;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -31,13 +32,42 @@ public class MarpScreeningWordingTest {
             "infected_with_sexual_disease", "unprotected_sex_last_three_months");
 
     @Test
-    public void rendersEveryEnrollmentOutcomeInEnglish() throws IOException {
-        assertEnrollmentWording(Locale.ENGLISH, "MARP Enrollment", "The client");
+    public void rendersScreeningWordingInEnglish() throws IOException {
+        assertScreeningWording(Locale.ENGLISH, "MARP Enrollment",
+                "Does the client have sexual intercourse with a man, woman, or both?",
+                "In the last 6 months, has the client had sex to get things, money or favors?",
+                "Is sex work the main source of income?",
+                "The client falls in {groups} MARP group. The client should be enrolled to MARP friendly services",
+                "The client does not fall in any of the MARP groups and won't be enrolled to MARP friendly services",
+                "Pregnant or breastfeeding women at high risk");
     }
 
     @Test
-    public void rendersEveryEnrollmentOutcomeInKiswahili() throws IOException {
-        assertEnrollmentWording(new Locale("sw"), "Usajili wa MARP", "Mteja");
+    public void rendersScreeningWordingInKiswahili() throws IOException {
+        assertScreeningWording(new Locale("sw"), "Usajili wa MARP",
+                "Je, mteja anashiriki ngono na mwanaume, mwanamke au wote?",
+                "Ndani ya miezi 6 iliyopita, mteja amefanya ngono ili apate vitu, fedha au upendeleo?",
+                "Je biashara ya ngono ndiyo njia kuu ya kupata kipato?",
+                "Mteja yupo kwenye kundi la MARP la {groups}. Mteja anapaswa kusajiliwa kwenye huduma rafiki za MARP",
+                "Mteja hayupo kwenye kundi lolote la MARP na hatasajiliwa kwenye huduma rafiki za MARP",
+                "Wajawazito na wanaonyonyesha walio katika hatari");
+    }
+
+    @Test
+    public void selectedEnglishInheritsRootCopyOnAKiswahiliSystem() {
+        Locale originalLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(new Locale("sw"));
+            ResourceBundle english = ResourceBundle.getBundle("marp_screening", Locale.ENGLISH);
+            ResourceBundle root = ResourceBundle.getBundle("marp_screening", Locale.ROOT);
+            assertEquals(Locale.ENGLISH, english.getLocale());
+            assertEquals(root.keySet(), english.keySet());
+            for (String key : root.keySet()) {
+                assertEquals(key, root.getString(key), english.getString(key));
+            }
+        } finally {
+            Locale.setDefault(originalLocale);
+        }
     }
 
     @Test
@@ -199,7 +229,7 @@ public class MarpScreeningWordingTest {
     }
 
     @Test
-    public void enrollmentFieldsFollowEligibilityInBothForms() throws Exception {
+    public void negativeOutcomeAndEnrollmentFieldsFollowEligibilityInBothForms() throws Exception {
         for (String sex : List.of("male", "female")) {
             String step = "male".equals(sex) ? "step8" : "step9";
             Facts client = new Facts();
@@ -207,44 +237,17 @@ public class MarpScreeningWordingTest {
                     "kvp_screening_" + sex + "_relevance.yml"))) {
                 int checked = 0;
                 for (Rule rule : new MVELRuleFactory(new YamlRuleDefinitionReader()).createRules(reader)) {
-                    if (List.of(step + "_birth_region", step + "_client_group").contains(rule.getName())) {
+                    if (List.of(step + "_prompt_no_group", step + "_birth_region",
+                            step + "_client_group").contains(rule.getName())) {
+                        boolean negative = rule.getName().endsWith("_prompt_no_group");
                         client.put(step + "_should_enroll", "no");
-                        assertFalse(rule.evaluate(client));
+                        assertEquals(negative, rule.evaluate(client));
                         client.put(step + "_should_enroll", "yes");
-                        assertTrue(rule.evaluate(client));
+                        assertEquals(!negative, rule.evaluate(client));
                         checked++;
                     }
                 }
-                assertEquals(2, checked);
-            }
-        }
-    }
-
-    @Test
-    public void enrollmentShowsOnlyTheMatchingDrugOutcomeInBothForms() throws Exception {
-        for (String sex : List.of("male", "female")) {
-            String step = "male".equals(sex) ? "step8" : "step9";
-            try (Reader reader = Files.newBufferedReader(Paths.get("src", "main", "assets", "rule",
-                    "kvp_screening_" + sex + "_relevance.yml"))) {
-                int checked = 0;
-                for (Rule rule : new MVELRuleFactory(new YamlRuleDefinitionReader()).createRules(reader)) {
-                    boolean pwid = (step + "_prompt_for_pwid_kvp").equals(rule.getName());
-                    if (pwid || (step + "_prompt_for_pwud_kvp").equals(rule.getName())) {
-                        Facts client = new Facts();
-                        client.put("step1_drug_use", "yes");
-                        client.put("step2_drug_injection", "yes");
-                        assertEquals(pwid, rule.evaluate(client));
-                        client.put("step2_drug_injection", "no");
-                        assertEquals(!pwid, rule.evaluate(client));
-                        client.put("step2_drug_injection", "");
-                        assertFalse(rule.evaluate(client));
-                        client.put("step1_drug_use", "no");
-                        client.put("step2_drug_injection", "yes");
-                        assertFalse(rule.evaluate(client));
-                        checked++;
-                    }
-                }
-                assertEquals(2, checked);
+                assertEquals(3, checked);
             }
         }
     }
@@ -304,36 +307,65 @@ public class MarpScreeningWordingTest {
         assertEquals(label, option.get("text").getAsString());
     }
 
-    private static void assertEnrollmentWording(Locale locale, String title, String outcomePrefix) throws IOException {
+    private static void assertScreeningWording(Locale locale, String title, String mhr, String whr, String income,
+                                               String positive, String negative, String pregnancyGroup) throws IOException {
         Locale originalLocale = Locale.getDefault();
         try {
             Locale.setDefault(locale);
-            assertEnrollmentForm("kvp_screening_male", "step8", 6, title, outcomePrefix);
-            assertEnrollmentForm("kvp_screening_female", "step9", 7, title, outcomePrefix);
+            JsonObject male = loadTranslatedForm("kvp_screening_male");
+            JsonObject female = loadTranslatedForm("kvp_screening_female");
+            JsonObject mhrQuestion = field(male, "step5", "sexual_intercourse_with");
+            JsonObject whrQuestion = field(female, "step5", "sex_for_money");
+            assertEquals(mhr, mhrQuestion.get("label").getAsString());
+            assertEquals(whr, whrQuestion.get("label").getAsString());
+            assertAnswer(mhrQuestion.getAsJsonArray("options").get(0).getAsJsonObject(), "man", "Man");
+            assertAnswer(mhrQuestion.getAsJsonArray("options").get(1).getAsJsonObject(), "woman", "Woman");
+            assertAnswer(mhrQuestion.getAsJsonArray("options").get(2).getAsJsonObject(), "both", "Both");
+            assertAnswer(whrQuestion.getAsJsonArray("options").get(0).getAsJsonObject(), "yes", "Yes");
+            assertAnswer(whrQuestion.getAsJsonArray("options").get(1).getAsJsonObject(), "no", "No");
+            JsonObject incomeQuestion = field(female, "step5", "main_income_source_is_sex");
+            assertEquals(income, incomeQuestion.get("label").getAsString());
+            assertAnswer(incomeQuestion.getAsJsonArray("options").get(0).getAsJsonObject(), "yes", "Yes");
+            assertAnswer(incomeQuestion.getAsJsonArray("options").get(1).getAsJsonObject(), "no", "No");
+            assertEnrollmentForm(male, "step8", title, positive, negative);
+            assertEnrollmentForm(female, "step9", title, positive, negative);
+            assertEquals(positive.replace("{groups}", pregnancyGroup),
+                    field(female, "step12", "prompt_for_pregnant_breastfeeding_high_risk").get("text").getAsString());
+            assertEquals(negative, field(female, "step13", "prompt_no_group").get("text").getAsString());
         } finally {
             Locale.setDefault(originalLocale);
         }
     }
 
-    private static void assertEnrollmentForm(String formName, String step, int expectedOutcomes,
-                                             String title, String outcomePrefix) throws IOException {
-        JsonObject json = loadTranslatedForm(formName);
+    private static void assertEnrollmentForm(JsonObject json, String step, String title, String positive,
+                                             String negative) {
         assertEquals("KVP Registration", json.get("encounter_type").getAsString());
         JsonObject enrollment = json.getAsJsonObject(step);
         assertEquals(title, enrollment.get("title").getAsString());
 
+        JsonObject prompt = field(json, step, "prompt_for_enrollment");
+        assertEquals(positive, prompt.get("text_template").getAsString());
+        assertEquals(negative, field(json, step, "prompt_no_group").get("text").getAsString());
+        assertEquals("equalTo(., \"yes\")", prompt.getAsJsonObject("relevance")
+                .getAsJsonObject(step + ":should_enroll").get("ex").getAsString());
+
         int outcomes = 0;
         for (JsonElement element : enrollment.getAsJsonArray("fields")) {
-            JsonObject field = element.getAsJsonObject();
-            if ("toaster_notes".equals(field.get("type").getAsString())) {
-                String text = field.get("text").getAsString();
-                assertTrue(text, text.startsWith(outcomePrefix));
-                assertTrue(text, text.contains("MARP"));
-                assertFalse(text, text.contains("KVP"));
+            if ("toaster_notes".equals(element.getAsJsonObject().get("type").getAsString())) {
                 outcomes++;
             }
         }
-        assertEquals(expectedOutcomes, outcomes);
+        assertEquals(2, outcomes);
+    }
+
+    private static JsonObject field(JsonObject form, String step, String key) {
+        for (JsonElement element : form.getAsJsonObject(step).getAsJsonArray("fields")) {
+            JsonObject field = element.getAsJsonObject();
+            if (key.equals(field.get("key").getAsString())) {
+                return field;
+            }
+        }
+        throw new AssertionError("Missing " + step + ":" + key);
     }
 
     private static JsonObject loadTranslatedForm(String name) throws IOException {

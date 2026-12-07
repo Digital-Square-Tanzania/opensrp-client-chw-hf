@@ -1,6 +1,8 @@
 package org.smartregister.chw.hf.activity;
 
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
@@ -27,7 +29,9 @@ import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 public class KvpProfileVisitStatusTest {
@@ -41,6 +45,12 @@ public class KvpProfileVisitStatusTest {
     private final VisitRepository repository = mock(VisitRepository.class);
     private final TextView record = mock(TextView.class);
     private final RelativeLayout continueVisit = mock(RelativeLayout.class);
+    private final RelativeLayout registrationRow = mock(RelativeLayout.class);
+    private final TextView register = mock(TextView.class);
+    private final TextView registrationLabel = mock(TextView.class);
+    private final LinearLayout header = mock(LinearLayout.class);
+    private final LayoutInflater inflater = mock(LayoutInflater.class);
+    private final TextView badge = mock(TextView.class);
     private TestProfile profile;
     private Calendar now;
 
@@ -177,16 +187,9 @@ public class KvpProfileVisitStatusTest {
 
     @Test
     public void registerTapRefreshesTheDecisionAfterAnAllowedRowBecomesIneligible() {
-        RelativeLayout registrationRow = mock(RelativeLayout.class);
-        TextView register = mock(TextView.class);
-        TextView label = mock(TextView.class);
-        when(registrationRow.findViewById(org.smartregister.chw.kvp.R.id.textview_pending_registration))
-                .thenReturn(label);
-        doCallRealMethod().when(profile).bindRegistrationViews(registrationRow, register);
-        doCallRealMethod().when(profile).renderPrEPRegistration(any(MarpPrepRegistrationEntry.class));
+        bindPrepRegistrationViews();
         doCallRealMethod().when(profile).startPrEPRegistration();
         when(profile.readPrEPRegistration()).thenReturn(MarpPrepRegistrationEntry.HIDDEN);
-        profile.bindRegistrationViews(registrationRow, register);
         profile.renderPrEPRegistration(MarpPrepRegistrationEntry.CONSENT_DECLINED);
 
         profile.startPrEPRegistration();
@@ -197,6 +200,71 @@ public class KvpProfileVisitStatusTest {
         order.verify(register).setVisibility(View.VISIBLE);
         order.verify(registrationRow).setVisibility(View.GONE);
         order.verify(register).setVisibility(View.GONE);
+    }
+
+    @Test
+    public void registeredProfileShowsOneBadgeAndKeepsFollowUpClickRouting() {
+        bindPrepRegistrationViews();
+        setVisits(BIOMEDICAL, submittedAt(22));
+        when(record.getId()).thenReturn(org.smartregister.chw.kvp.R.id.textview_record_kvp);
+        doCallRealMethod().when(profile).onClick(record);
+
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.REGISTERED);
+        renderProfile();
+        profile.onClick(record);
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.REGISTERED);
+
+        verify(header).addView(badge);
+        verify(badge, times(2)).setVisibility(View.VISIBLE);
+        verify(registrationRow, times(2)).setVisibility(View.GONE);
+        verify(register, times(2)).setVisibility(View.GONE);
+        verifyNoInteractions(registrationLabel);
+        verify(record).setText(R.string.record_kvp_followup_visit);
+        verify(record).setVisibility(View.VISIBLE);
+        verify(profile).openFollowupVisit();
+    }
+
+    @Test
+    public void pendingAndDeclinedProfilesKeepTheirRegisterActionAndLabels() {
+        bindPrepRegistrationViews();
+        when(register.getId()).thenReturn(org.smartregister.chw.kvp.R.id.textview_register);
+        doCallRealMethod().when(profile).onClick(register);
+
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.PENDING);
+        profile.onClick(register);
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.CONSENT_DECLINED);
+        profile.onClick(register);
+
+        verify(registrationRow, times(2)).setVisibility(View.VISIBLE);
+        verify(register, times(2)).setVisibility(View.VISIBLE);
+        verify(registrationLabel).setText(R.string.marp_prep_registration_pending);
+        verify(registrationLabel).setText(R.string.marp_prep_registration_declined);
+        verify(profile, times(2)).startPrEPRegistration();
+        verifyNoInteractions(inflater, header);
+    }
+
+    @Test
+    public void refreshingRegistrationClearsTheBadgeOnHiddenOrDeclinedStates() {
+        bindPrepRegistrationViews();
+
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.HIDDEN);
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.REGISTERED);
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.CONSENT_DECLINED);
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.REGISTERED);
+        profile.renderPrEPRegistration(MarpPrepRegistrationEntry.HIDDEN);
+
+        InOrder order = inOrder(badge, registrationRow, register);
+        order.verify(registrationRow).setVisibility(View.GONE);
+        order.verify(register).setVisibility(View.GONE);
+        order.verify(badge).setVisibility(View.VISIBLE);
+        order.verify(registrationRow).setVisibility(View.VISIBLE);
+        order.verify(register).setVisibility(View.VISIBLE);
+        order.verify(badge).setVisibility(View.GONE);
+        order.verify(badge).setVisibility(View.VISIBLE);
+        order.verify(registrationRow).setVisibility(View.GONE);
+        order.verify(register).setVisibility(View.GONE);
+        order.verify(badge).setVisibility(View.GONE);
+        verify(header).addView(badge);
     }
 
     @Test
@@ -278,6 +346,17 @@ public class KvpProfileVisitStatusTest {
     private void renderProfile() {
         profile.setupButtons();
         profile.renderMarpVisitStatus(readStatus());
+    }
+
+    private void bindPrepRegistrationViews() {
+        when(registrationRow.findViewById(org.smartregister.chw.kvp.R.id.textview_pending_registration))
+                .thenReturn(registrationLabel);
+        when(profile.findViewById(org.smartregister.chw.kvp.R.id.profile_name_layout)).thenReturn(header);
+        when(profile.getLayoutInflater()).thenReturn(inflater);
+        when(inflater.inflate(R.layout.marp_profile_prep_registered, header, false)).thenReturn(badge);
+        doCallRealMethod().when(profile).bindRegistrationViews(registrationRow, register);
+        doCallRealMethod().when(profile).renderPrEPRegistration(any(MarpPrepRegistrationEntry.class));
+        profile.bindRegistrationViews(registrationRow, register);
     }
 
     private void setVisits(String type, Visit... visits) {

@@ -108,6 +108,9 @@ public class KvpScreeningEnrollmentFilteringTest {
             assertGroupOption(group, 0, "pwid", swahili ? PWID_SW : PWID_EN);
             assertGroupOption(group, 1, "msm", swahili ? MHR_SW : MHR_EN);
             assertFalse(group.has("value"));
+            String pwidLabel = swahili ? PWID_SW : PWID_EN;
+            String mhrLabel = swahili ? MHR_SW : MHR_EN;
+            assertPositivePrompt(enrollment, locale, pwidLabel + ", " + mhrLabel);
 
             String dominant = swahili ? "pwid" : "msm";
             String secondary = swahili ? "msm" : "pwid";
@@ -122,9 +125,21 @@ public class KvpScreeningEnrollmentFilteringTest {
             Event event = assertEnrollmentEvent(submitted, dominant);
             assertSecondaryGroups(event, "[" + secondary + "]");
 
-            JSONObject reopened = renderEnrollment(submitted, step, locale, formActivity(submitted));
+            KvpJsonWizardFormActivity reopenedActivity = formActivity(submitted);
+            JSONObject reopened = renderEnrollment(submitted, step, locale, reopenedActivity);
             assertEquals(dominant, field(reopened, "client_group").getString("value"));
             assertEquals("[" + secondary + "]", field(reopened, "other_screened_client_group").getString("value"));
+            assertPositivePrompt(reopened, locale, pwidLabel + ", " + mhrLabel);
+
+            writeAnswer(reopenedActivity, "step5", "sexual_intercourse_with", "woman");
+            JSONObject edited = renderEnrollment(submitted, step, locale, reopenedActivity);
+            assertPositivePrompt(edited, locale, pwidLabel);
+            assertEquals("pwid", field(edited, "client_group").getString("value"));
+
+            writeAnswer(reopenedActivity, "step1", "drug_use", "no");
+            edited = renderEnrollment(submitted, step, locale, reopenedActivity);
+            assertEquals("no", field(edited, "should_enroll").getString("value"));
+            assertEquals("", field(edited, "prompt_for_enrollment").getString("text"));
         }
     }
 
@@ -949,6 +964,7 @@ public class KvpScreeningEnrollmentFilteringTest {
         setMalePartner(form, "man");
         assertEnrollmentOptions(form, "step8", locale, title, "msm",
                 KISWAHILI.equals(locale) ? MHR_SW : MHR_EN, "msm");
+        assertPositivePrompt(form.getJSONObject("step8"), locale, KISWAHILI.equals(locale) ? MHR_SW : MHR_EN);
     }
 
     private static void assertOnlyFemaleWhr(Locale locale, String title) throws Exception {
@@ -960,6 +976,15 @@ public class KvpScreeningEnrollmentFilteringTest {
         field(form.getJSONObject("step5"), "main_income_source_is_sex").put("value", "yes");
         assertEnrollmentOptions(form, "step9", locale, title, "fsw",
                 KISWAHILI.equals(locale) ? WHR_SW : WHR_EN, "fsw");
+        assertPositivePrompt(form.getJSONObject("step9"), locale, KISWAHILI.equals(locale) ? WHR_SW : WHR_EN);
+    }
+
+    private static void assertPositivePrompt(JSONObject step, Locale locale, String groups) throws Exception {
+        String expected = KISWAHILI.equals(locale)
+                ? "Mteja yupo kwenye kundi la MARP la " + groups
+                        + ". Mteja anapaswa kusajiliwa kwenye huduma rafiki za MARP"
+                : "The client falls in " + groups + " MARP group. The client should be enrolled to MARP friendly services";
+        assertEquals(expected, field(step, "prompt_for_enrollment").getString("text"));
     }
 
     private static void assertHighRiskEnrollment(Locale locale, String title, String label) throws Exception {

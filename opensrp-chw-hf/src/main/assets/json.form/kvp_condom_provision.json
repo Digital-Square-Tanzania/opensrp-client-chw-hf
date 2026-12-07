@@ -57,14 +57,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{condoms_given_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{condoms_given_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -88,14 +88,14 @@
         "options": [
           {
             "key": "male_condoms",
-            "text": "Male Condoms",
+            "text": "{{condoms_issued_type_male}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "male_condoms"
           },
           {
             "key": "female_condoms",
-            "text": "Female Condoms",
+            "text": "{{condoms_issued_type_female}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "female_condoms"

@@ -1,23 +1,29 @@
 package org.smartregister.chw.hf.actionhelper.prep;
 
-import static com.vijay.jsonwizard.constants.JsonFormConstants.TYPE;
-import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
+import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
 import android.content.Context;
 
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.DateTimeUtils;
+import org.joda.time.DateTimeZone;
+import org.joda.time.LocalDate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
-import org.smartregister.family.util.JsonFormUtils;
+import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.NCUtil;
 
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import timber.log.Timber;
@@ -25,23 +31,68 @@ import timber.log.Timber;
 public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitActionHelper {
 
     protected String should_initiate;
+    private boolean firstHivTestRequired = true;
+    private boolean hivAllowsInitiation;
     private String jsonPayload;
-    private String baseEntityId;
+    private Map<String, List<VisitDetail>> details;
+    private final String baseEntityId;
+    private final boolean allowMarpPrefill;
+    private final boolean usesCondomCompletion;
+    private boolean ordinaryScreening;
+    private String selectedVisitId;
+    private String selectedSubmissionId;
 
     public PrEPScreeningActionHelper(String baseEntityId) {
+        this(baseEntityId, false);
+    }
+
+    public PrEPScreeningActionHelper(String baseEntityId, boolean allowMarpPrefill) {
+        this(baseEntityId, allowMarpPrefill, false);
+    }
+
+    protected PrEPScreeningActionHelper(String baseEntityId, boolean allowMarpPrefill, boolean usesCondomCompletion) {
         this.baseEntityId = baseEntityId;
+        this.allowMarpPrefill = allowMarpPrefill;
+        this.usesCondomCompletion = usesCondomCompletion;
+    }
+
+    public void setFollowUpSelection(String visitId, String submissionId) {
+        this.ordinaryScreening = true;
+        this.selectedVisitId = visitId;
+        this.selectedSubmissionId = submissionId;
     }
 
     @Override
     public void onJsonFormLoaded(String jsonPayload, Context context, Map<String, List<VisitDetail>> map) {
         this.jsonPayload = jsonPayload;
+        this.details = map;
     }
 
     @Override
     public String getPreProcessed() {
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            if (!usesCondomCompletion) {
+                PrEPOtherServicesActionHelper.removeStiFields(jsonObject);
+            }
             JSONObject global = jsonObject.getJSONObject("global");
+
+            boolean firstTestConfirmedRequired = setHivScreeningFacts(global);
+            applyFollowUpHivRequirement(jsonObject);
+            PrEPInitialScreeningReasons.prepare(jsonObject, baseEntityId, details,
+                    allowMarpPrefill && usesCondomCompletion && firstTestConfirmedRequired,
+                    selectedVisitId, selectedSubmissionId);
+            if ("PrEP Screening".equals(jsonObject.optString("encounter_type"))
+                    && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(jsonObject.optString("properties_file_name"))) {
+                VisitRepository visits = ordinaryScreening ? KvpLibrary.getInstance().visitRepository() : null;
+                long now = DateTimeUtils.currentTimeMillis();
+                PrEPScreeningDiabetes.prepare(jsonObject, details, ordinaryScreening, visits,
+                        baseEntityId, selectedVisitId, selectedSubmissionId, now);
+                PrEPScreeningHypertension.prepare(jsonObject, details, ordinaryScreening, visits,
+                        baseEntityId, selectedVisitId, selectedSubmissionId, now);
+                PrEPScreeningCreatinineResult.prepare(jsonObject, ordinaryScreening, visits, baseEntityId,
+                        PrEPScreeningHivHistory.clinicDay(now));
+            }
 
             Date hbvTestDate = HfKvpDao.getHbvTestDate(baseEntityId);
             if (hbvTestDate != null) {
@@ -76,6 +127,17 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
             }
 
 
+            if (allowMarpPrefill) {
+                try {
+                    PrEPScreeningHepatitis.prefill(jsonObject,
+                            KvpLibrary.getInstance().visitRepository().getReadableDatabase(),
+                            baseEntityId, details, new Date(), TimeZone.getDefault());
+                } catch (JSONException | RuntimeException e) {
+                    Timber.w(e);
+                }
+            }
+            PrEPOtherServicesActionHelper.markStiFieldsPrepared(
+                    jsonObject, Constants.PrEP_FOLLOWUP_FORMS.SCREENING, usesCondomCompletion);
             return jsonObject.toString();
         } catch (Exception e) {
             Timber.e(e);
@@ -85,14 +147,155 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         return null;
     }
 
+    private void applyFollowUpHivRequirement(JSONObject form) throws JSONException {
+        if (selectedVisitId == null || selectedSubmissionId == null || details == null
+                || !"PrEP Screening".equals(form.optString("encounter_type"))
+                || !Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString("properties_file_name"))) {
+            return;
+        }
+        List<VisitDetail> types = details.get(PrEPScreeningPriorSupply.VISIT_TYPE);
+        if (types == null || types.size() != 1) {
+            return;
+        }
+        VisitDetail type = types.get(0);
+        if (type == null || !PrEPScreeningPriorSupply.VISIT_TYPE.equals(type.getVisitKey())
+                || !PrEPScreeningPriorSupply.FOLLOW_UP.equals(type.getDetails())
+                || !selectedVisitId.equals(type.getVisitId())
+                || (type.getBaseEntityId() != null && !baseEntityId.equals(type.getBaseEntityId()))) {
+            return;
+        }
+
+        Date now = new Date(DateTimeUtils.currentTimeMillis());
+        TimeZone zone = TimeZone.getDefault();
+        DateTimeZone dateZone = DateTimeZone.forTimeZone(zone);
+        PrEPScreeningPriorSupply.Result supply;
+        try {
+            VisitRepository visits = KvpLibrary.getInstance().visitRepository();
+            if (visits.getPrEPDraft(baseEntityId, selectedVisitId, selectedSubmissionId, now, zone) == null) {
+                return;
+            }
+            // A verified earlier Screening can establish follow-up without a dated HIV result.
+            if (firstHivTestRequired && PrEPScreeningHistory.priorSubmission(visits, baseEntityId,
+                    selectedVisitId, selectedSubmissionId, now.getTime()) == null) {
+                return;
+            }
+            supply = PrEPScreeningPriorSupply.read(visits.getReadableDatabase(), baseEntityId, selectedVisitId,
+                    selectedSubmissionId, now.getTime(), dateZone);
+        } catch (RuntimeException e) {
+            Timber.w("Could not verify previous PrEP dispensing (%s)", e.getClass().getSimpleName());
+            return;
+        }
+        LocalDate requiredFrom = supply.requiredFrom();
+        if (requiredFrom == null && supply != PrEPScreeningPriorSupply.Result.MISSING_DURATION) {
+            return;
+        }
+
+        boolean required = requiredFrom == null || !new LocalDate(now.getTime(), dateZone).isBefore(requiredFrom);
+        firstHivTestRequired = false;
+        form.getJSONObject("global").put("prep_hiv_first_test_required", false);
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JSONObject testing = getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING);
+        if (testing != null) {
+            // Native Form supplies the same localized required feedback throughout the window and later.
+            testing.getJSONObject("v_required").put("value", required);
+        }
+        if (requiredFrom != null) {
+            form.getJSONObject("global").put("prep_hiv_follow_up_timing", required ? "required" : "optional");
+            if (!required) {
+                JSONObject note = getFieldJSONObject(fields, "prep_hiv_follow_up_optional");
+                if (note != null) {
+                    note.put("text", note.getString("text").replace("{date}", requiredFrom.toString("dd-MM-yyyy")));
+                }
+            }
+        }
+    }
+
+    private boolean setHivScreeningFacts(JSONObject global) throws JSONException {
+        String selectedVisitId = null;
+        String savedDate = "";
+        if (details != null) {
+            for (List<VisitDetail> values : details.values()) {
+                for (VisitDetail detail : values) {
+                    // Part 3 loads these details by the already validated visit ID. Its combined
+                    // observation conversion leaves the detail's own client ID unset.
+                    if (detail.getBaseEntityId() == null || baseEntityId.equals(detail.getBaseEntityId())) {
+                        selectedVisitId = detail.getVisitId();
+                        if (PrEPScreeningHivHistory.TEST_DATE.equals(detail.getVisitKey())
+                                && !isUnsetHivTestDate(detail)) {
+                            String formDate = NCUtil.getFormattedDate(
+                                    NCUtil.getSaveDateFormat(), NCUtil.getSourceDateFormat(), detail.getDetails());
+                            LocalDate date = PrEPScreeningHivHistory.parseFormDate(formDate);
+                            if (date != null) {
+                                savedDate = date.toString("dd-MM-yyyy");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        global.put("prep_hiv_existing_test_date", savedDate);
+        boolean testHistoryRead = false;
+        try {
+            LocalDate lastTest = PrEPScreeningHivHistory.latestTest(
+                    KvpLibrary.getInstance().visitRepository().getReadableDatabase(),
+                    baseEntityId, selectedVisitId, new LocalDate(DateTimeZone.forTimeZone(TimeZone.getDefault())));
+            firstHivTestRequired = lastTest == null;
+            testHistoryRead = true;
+        } catch (RuntimeException e) {
+            Timber.e(e);
+            firstHivTestRequired = true;
+        }
+        global.put("prep_hiv_first_test_required", firstHivTestRequired);
+        return testHistoryRead && firstHivTestRequired;
+    }
+
+    private static boolean isUnsetHivTestDate(VisitDetail detail) {
+        if ("0".equals(detail.getDetails())) {
+            return true;
+        }
+        String rawObservation = detail.getJsonDetails();
+        if (StringUtils.isBlank(rawObservation)) {
+            return false;
+        }
+        // KVP date normalization turns the hidden form's no-date value into the epoch.
+        // The original observation identifies that sentinel without discarding a stored date.
+        try {
+            JSONArray values = new JSONObject(rawObservation).optJSONArray("values");
+            return values != null && values.length() == 1 && "0".equals(values.optString(0));
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
     @Override
     public void onPayloadReceived(String jsonPayload) {
+        should_initiate = "";
+        hivAllowsInitiation = false;
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
             should_initiate = CoreJsonFormUtils.getValue(jsonObject, "should_initiate");
+            hivAllowsInitiation = hivAllowsInitiation(
+                    CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.TESTING),
+                    CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.RESULT),
+                    firstHivTestRequired);
         } catch (JSONException e) {
-            e.printStackTrace();
+            Timber.e(e);
         }
+    }
+
+    static boolean hivAllowsInitiation(String testing, String result, boolean testRequired) {
+        if (StringUtils.isBlank(testing)) {
+            return true; // Retained Screening assessments predate the required question.
+        }
+        if ("tested_received_results".equals(testing)) {
+            return "negative".equals(result);
+        }
+        return !testRequired && ("refused_testing".equals(testing)
+                || "refused_results".equals(testing) || "not_tested".equals(testing));
+    }
+
+    protected boolean hivAllowsInitiation() {
+        return hivAllowsInitiation;
     }
 
     @Override
@@ -119,7 +322,7 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
     public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
         if (StringUtils.isBlank(should_initiate)) {
             return BaseKvpVisitAction.Status.PENDING;
-        } else if (should_initiate.equalsIgnoreCase("no")) {
+        } else if (should_initiate.equalsIgnoreCase("no") || !hivAllowsInitiation()) {
             return BaseKvpVisitAction.Status.PARTIALLY_COMPLETED;
         } else {
             return BaseKvpVisitAction.Status.COMPLETED;

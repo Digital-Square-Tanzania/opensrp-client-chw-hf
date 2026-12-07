@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.presenter;
 
+import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
 import static com.vijay.jsonwizard.utils.FormUtils.NATIIVE_FORM_DATE_FORMAT_PATTERN;
 import static org.smartregister.chw.core.utils.CoreJsonFormUtils.ENCOUNTER_TYPE;
 import static org.smartregister.client.utils.constants.JsonFormConstants.V_MAX;
@@ -7,8 +8,11 @@ import static org.smartregister.util.JsonFormUtils.FIELDS;
 import static org.smartregister.util.JsonFormUtils.VALUE;
 
 import android.app.ProgressDialog;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 
 import com.vijay.jsonwizard.constants.JsonFormConstants;
@@ -16,13 +20,15 @@ import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.interactors.JsonFormInteractor;
 import com.vijay.jsonwizard.interfaces.JsonApi;
 import com.vijay.jsonwizard.presenters.JsonWizardFormFragmentPresenter;
-import com.vijay.jsonwizard.rules.RulesEngineDateUtil;
 import com.vijay.jsonwizard.utils.Utils;
 import com.vijay.jsonwizard.utils.ValidationStatus;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.utils.MarpAgywScreening;
 import org.smartregister.chw.hf.utils.MarpDiscordantCoupleScreening;
@@ -34,6 +40,7 @@ import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.family.util.JsonFormUtils;
 
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
@@ -42,6 +49,8 @@ import java.util.Locale;
 import timber.log.Timber;
 
 public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmentPresenter {
+    private static final List<String> CLEARANCE_INPUTS = Arrays.asList(PrEPScreeningWeightCriterion.FIELD,
+            "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl", "prep_crcl_lab_ml_min");
     private final KvpScreeningJsonFormFragment formFragment;
     private boolean cleanupAndExit = false;
 
@@ -64,6 +73,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
     }
 
     @Override
+    public void validateAndWriteValues() {
+        JsonApi api = formFragment.getJsonApi();
+        clearNotScreenedCreatinineDate(api);
+        PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
+        super.validateAndWriteValues();
+    }
+
+    @Override
     public void addFormElements() {
         addFormElements(getView().getArguments().getString(JsonFormConstants.STEPNAME));
     }
@@ -80,6 +97,11 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         if (step == null) {
             return;
         }
+        JSONObject staleDate = notScreenedCreatinineDate(formFragment.getJsonApi());
+        if (staleDate != null) {
+            // Strip a saved default before Native Form hydrates the hidden widget on Continue.
+            staleDate.remove(VALUE);
+        }
 
         try {
             if (MarpAgywScreening.ENROLLMENT_STEP.equals(mStepName)) {
@@ -94,7 +116,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                     && MarpPregnancyScreening.ENROLLMENT_STEP.equals(mStepName)) {
                 JSONObject clientGroup = JsonFormUtils.getFieldJSONObject(step.optJSONArray(FIELDS), "client_group");
                 clientGroup.put(VALUE, MarpPregnancyScreening.GROUP_CODE);
-            } else if (currentJsonState.getString(ENCOUNTER_TYPE).equalsIgnoreCase(formFragment.getString(R.string.prep_initiation)) && mStepName.equals("step2")) {
+            } else if ("PrEP Initiation".equals(currentJsonState.optString(ENCOUNTER_TYPE)) && mStepName.equals("step2")) {
                     JSONObject prepStatusObj = JsonFormUtils.getFieldJSONObject(currentJsonState.getJSONObject("step1").getJSONArray(FIELDS), "prep_status");
                     String prepStatus = "";
                     if (prepStatusObj.has(VALUE)) {
@@ -106,9 +128,11 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                         originalPrepInitiationDate = originalPrepInitiationDateObj.getString(VALUE);
                     }
 
-                    JSONObject prepInitiationDateObj = JsonFormUtils.getFieldJSONObject(step.getJSONArray(FIELDS), "prep_initiation_date");
+                    JSONObject prepInitiationDateObj = JsonFormUtils.getFieldJSONObject(step.getJSONArray(FIELDS), PrEPInitiationDate.FIELD);
                     if (prepStatus.equalsIgnoreCase("initiated")) {
-                        prepInitiationDateObj.put(VALUE, new RulesEngineDateUtil().getDateToday());
+                        JSONObject global = currentJsonState.optJSONObject("global");
+                        prepInitiationDateObj.put(VALUE, global == null ? ""
+                                : global.optString(PrEPInitiationDate.FORM_DAY));
                     } else if (prepStatus.equalsIgnoreCase("continuing") || prepStatus.equalsIgnoreCase("re_start")) {
                         prepInitiationDateObj.put(VALUE, originalPrepInitiationDate);
                     } else {
@@ -117,8 +141,8 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
                     try {
                         JSONObject numberOfPillsObj = JsonFormUtils.getFieldJSONObject(step.getJSONArray(FIELDS), "prep_pills_number");
-                        if (prepInitiationDateObj.has(VALUE)) {
-                            int monthsBetween = monthsBetween(new SimpleDateFormat(
+                        if (prepStatus.equalsIgnoreCase("initiated") || prepInitiationDateObj.has(VALUE)) {
+                            int monthsBetween = prepStatus.equalsIgnoreCase("initiated") ? 0 : monthsBetween(new SimpleDateFormat(
                                     NATIIVE_FORM_DATE_FORMAT_PATTERN, Locale.ENGLISH).parse(prepInitiationDateObj.getString(VALUE)));
                             if (monthsBetween >= 6) {
                                 numberOfPillsObj.put(V_MAX, new JSONObject("{\"value\":\"90\",\"err\":\"Number of pills must be equal to or less than  90\"}"));
@@ -164,6 +188,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                         dismissDialog(dialog);
                         if (getView() != null && !cleanupAndExit) {
                             getView().addFormElements(views);
+                            attachClearanceInputWatchers();
                             formFragment.getJsonApi().invokeRefreshLogic(null, false, null, null, mStepName, false);
                             if (formFragment.getJsonApi().skipBlankSteps()) {
                                 Utils.checkIfStepHasNoSkipLogic(formFragment);
@@ -190,6 +215,91 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             dialog.dismiss();
         }
 
+    }
+
+    private boolean isNumericScreening(JsonApi api) {
+        return hasScreeningFlag(api, "prep_crcl_numeric");
+    }
+
+    private boolean hasScreeningFlag(JsonApi api, String flag) {
+        JSONObject form = api.getmJSONObject();
+        JSONObject global = form.optJSONObject("global");
+        return STEP1.equals(mStepName) && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
+                && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString("properties_file_name"))
+                && global != null && global.optBoolean(flag);
+    }
+
+    private JSONObject notScreenedCreatinineDate(JsonApi api) {
+        if (!hasScreeningFlag(api, "prep_crcl_ordinary")) {
+            return null;
+        }
+        org.json.JSONArray fields = api.getStep(STEP1).optJSONArray(FIELDS);
+        JSONObject tested = JsonFormUtils.getFieldJSONObject(fields, "tested_crcl");
+        if (tested != null && "no".equals(Utils.getValueAfterTranslation(tested))) {
+            return JsonFormUtils.getFieldJSONObject(fields, "crcl_test_date");
+        }
+        return null;
+    }
+
+    private void clearNotScreenedCreatinineDate(JsonApi api) {
+        JSONObject date = notScreenedCreatinineDate(api);
+        if (date != null) {
+            try {
+                View dateInput = api.getFormDataView(STEP1 + ":crcl_test_date");
+                if (dateInput instanceof EditText && ((EditText) dateInput).length() > 0) {
+                    // Reset the hidden widget so reselecting Tested can write the same day's default again.
+                    ((EditText) dateInput).setText("");
+                }
+                org.smartregister.chw.hf.utils.JsonFormUtils.clearFormValue(api, STEP1, date);
+            } catch (JSONException e) {
+                Timber.e(e, "Could not clear the current Not Screened creatinine date");
+            }
+        }
+    }
+
+    private void attachClearanceInputWatchers() {
+        JsonApi api = formFragment.getJsonApi();
+        if (!isNumericScreening(api)) {
+            return;
+        }
+        for (String key : CLEARANCE_INPUTS) {
+            View view = api.getFormDataView(STEP1 + ":" + key);
+            if (view instanceof EditText) {
+                EditText input = (EditText) view;
+                input.addTextChangedListener(new TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                    }
+
+                    @Override
+                    public void onTextChanged(CharSequence text, int start, int before, int count) {
+                    }
+
+                    @Override
+                    public void afterTextChanged(Editable text) {
+                        clearRejectedClearanceInput(api, key, input);
+                    }
+                });
+            }
+        }
+    }
+
+    private void clearRejectedClearanceInput(JsonApi api, String key, EditText input) {
+        if (cleanupAndExit || !input.isShown() || !input.isEnabled()
+                || api.getFormDataView(STEP1 + ":" + key) != input) {
+            return;
+        }
+        JSONObject field = JsonFormUtils.getFieldJSONObject(api.getStep(STEP1).optJSONArray(FIELDS), key);
+        String stored = field == null ? "" : field.optString(VALUE);
+        if (!stored.isEmpty() && !stored.contentEquals(input.getText())
+                && !validate(formFragment, input, false).isValid()) {
+            try {
+                // Native Form keeps the previous fact when its text watcher rejects the new text.
+                org.smartregister.chw.hf.utils.JsonFormUtils.clearFormValue(api, STEP1, field);
+            } catch (JSONException e) {
+                Timber.e(e, "Could not clear the previous creatinine calculation input");
+            }
+        }
     }
 
     @Override
@@ -230,6 +340,24 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         super.onCheckedChanged(button, isChecked);
         String checklistKey = getRequiredChecklistKey();
         Object changedKey = button.getTag(com.vijay.jsonwizard.R.id.key);
+        if (isChecked && PrEPDispensing.DRUG.equals(changedKey)) {
+            formFragment.refreshPrEPInjectionSiteOptions(mStepName);
+        }
+        if (isChecked && "tested_crcl".equals(changedKey)) {
+            clearNotScreenedCreatinineDate(formFragment.getJsonApi());
+        }
+        if (isChecked && button.isShown()
+                && ("prep_crcl_method".equals(changedKey) || "prep_crcl_serum_unit".equals(changedKey))) {
+            JsonApi api = formFragment.getJsonApi();
+            if (isNumericScreening(api)) {
+                for (String key : CLEARANCE_INPUTS) {
+                    View view = api.getFormDataView(STEP1 + ":" + key);
+                    if (view instanceof EditText) {
+                        clearRejectedClearanceInput(api, key, (EditText) view);
+                    }
+                }
+            }
+        }
         boolean changedSchool = MarpAgywScreening.CHECKLIST_FIELD.equals(checklistKey)
                 && MarpAgywScreening.SCHOOL_FIELD.equals(changedKey);
         if (isChecked && checklistKey != null && (checklistKey.equals(changedKey) || changedSchool)) {

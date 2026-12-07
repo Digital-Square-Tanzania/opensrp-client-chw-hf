@@ -1,14 +1,24 @@
 package org.smartregister.chw.hf.activity;
 
+import static com.vijay.jsonwizard.constants.JsonFormConstants.ENCOUNTER_TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.FIELDS;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.IS_VISIBLE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.KEY;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.MLS.PROPERTIES_FILE_NAME;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.OPTIONS_FIELD_NAME;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
 import static org.smartregister.chw.hf.utils.JsonFormUtils.getFieldJSONObject;
 
+import android.content.Intent;
+import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.RadioButton;
+import android.widget.RadioGroup;
+
+import androidx.annotation.MainThread;
+import androidx.annotation.Nullable;
 
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.utils.Utils;
@@ -16,19 +26,53 @@ import com.vijay.jsonwizard.utils.Utils;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.smartregister.chw.hf.dao.PrepTestResults;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
+import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
+import org.smartregister.chw.hf.fragment.PrEPEligibilityWarningBinding;
 import org.smartregister.chw.hf.utils.JsonFormUtils;
 import org.smartregister.chw.hf.utils.MarpAgywScreening;
 import org.smartregister.chw.hf.utils.MarpDiscordantCoupleScreening;
 import org.smartregister.chw.hf.utils.MarpOtherGroupsScreening;
 import org.smartregister.chw.hf.utils.MarpPregnancyScreening;
 import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.PrEPMarpHepatitis;
 import org.smartregister.family.activity.FamilyWizardFormActivity;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 
 public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
+    private static final String STOPPING_REASON_STEP = "step2";
+    public static final String STOPPING_REASON_FIELD = "reasons_stopping_prep";
+    private static final String OTHER_STOPPING_REASON_FIELD = "other_reason_stopping_prep";
+    public static final String STOPPING_REASON_LAUNCH = "prep_history_stopping_launch";
+    public static final String STOPPING_REASONS_EDITED = "prep_history_stopping_edited";
+
+    private static final String PENDING_HBV_WAITING = "pending_hbv_waiting";
+    private static final String PENDING_HEPATITIS_WAITING = "pending_hepatitis_waiting";
+    private static final String PENDING_HBV_CODE = "pending_hbv_code";
+    private static final String PENDING_HCV_CODE = "pending_hcv_code";
+    private static final String HBV_TESTED = "tested_hbv";
+    private static final String HBV_RETURNED = "hbv_result_given";
+    private static final String HBV_RESULT = "hbv_results";
+    private static final String HCV_TESTED = "tested_hcv";
+    private static final String HCV_RETURNED = "hcv_result_given";
+    private static final String HCV_RESULT = "hcv_results";
+    private static final int RESTORE_HBV_TESTED = 1;
+    private static final int RESTORE_HBV_RETURNED = 2;
+    private static final int RESTORE_HCV_TESTED = 4;
+    private static final int RESTORE_HCV_RETURNED = 8;
+    private static final int RESTORE_HCV_RESULT = 16;
+    private static final int RESTORE_HBV_RESULT = 32;
+    private static final int RESTORE_HBV_WAITING = RESTORE_HBV_TESTED | RESTORE_HBV_RETURNED;
+    private static final int RESTORE_HCV_WAITING = RESTORE_HCV_TESTED | RESTORE_HCV_RETURNED;
+    private static final int RESTORE_HBV = RESTORE_HBV_WAITING | RESTORE_HBV_RESULT;
+    private static final int RESTORE_HCV = RESTORE_HCV_WAITING | RESTORE_HCV_RESULT;
+
     private static final List<String> RETIRED_GROUPS = Arrays.asList(
             "prisoner", "rumandee", "mobile_population", "other_vulnerable_population");
     private static final List<String> RETIRED_QUESTIONS = Arrays.asList(
@@ -37,12 +81,204 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     private static final List<String> RETIRED_PROMPTS = Arrays.asList(
             "prompt_for_prisoners_kvp", "prompt_for_rumandee_kvp", "prompt_for_mobile_population_kvp");
 
+    private final PrEPEligibilityWarningBinding prepWarning = new PrEPEligibilityWarningBinding(
+            task -> getAppExecutors().mainThread().execute(task),
+            (view, visible) -> super.toggleViewVisibility(view, visible, false));
+
+    private boolean stoppingReasonsEdited;
+    private boolean awaitingInitialForm = true;
+    @Nullable
+    private Bundle restoredFormState;
+    private int pendingHepatitis;
+    @Nullable
+    private String pendingHbvCode;
+    @Nullable
+    private String pendingHcvCode;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        stoppingReasonsEdited = savedInstanceState != null && savedInstanceState.getBoolean(STOPPING_REASONS_EDITED);
+        restoredFormState = savedInstanceState;
+        super.onCreate(savedInstanceState);
+        restoredFormState = null;
+    }
+
+    static boolean isPrEPInitiationForm(String payload) {
+        try {
+            return isPrEPInitiationForm(new JSONObject(payload));
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    static boolean isPrEPInitiationForm(JSONObject form) {
+        return stoppingReasonsField(form) != null;
+    }
+
+    @Nullable
+    private static JSONObject stoppingReasonsField(JSONObject form) {
+        if (form == null || !"PrEP Initiation".equals(form.optString("encounter_type"))
+                || !Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(form.optString(PROPERTIES_FILE_NAME))) {
+            return null;
+        }
+        JSONObject step = form.optJSONObject(STOPPING_REASON_STEP);
+        JSONArray fields = step == null ? null : step.optJSONArray(FIELDS);
+        JSONObject field = fields == null ? null : getFieldJSONObject(fields, STOPPING_REASON_FIELD);
+        return field != null && "check_box".equals(field.optString("type")) ? field : null;
+    }
+
+    static boolean hasMixedStoppingReasons(JSONObject form) {
+        JSONObject reasons = stoppingReasonsField(form);
+        JSONArray options = reasons == null ? null : reasons.optJSONArray(OPTIONS_FIELD_NAME);
+        boolean hiv = false;
+        boolean other = false;
+        for (int i = 0; options != null && i < options.length(); i++) {
+            JSONObject option = options.optJSONObject(i);
+            if (option != null && option.optBoolean(VALUE)) {
+                if ("hiv_positive".equals(option.optString(KEY))) {
+                    hiv = true;
+                } else {
+                    other = true;
+                }
+            }
+        }
+        return hiv && other;
+    }
+
+    public boolean isHistoryStoppingReasonsPage(String step) {
+        return STOPPING_REASON_STEP.equals(step) && getIntent().getStringExtra(STOPPING_REASON_LAUNCH) != null
+                && stoppingReasonsField(getmJSONObject()) != null;
+    }
+
+    public boolean restoresMixedStoppingReasons() {
+        return hasMixedStoppingReasons(getmJSONObject());
+    }
+
+    public void recordStoppingReasonClick() {
+        stoppingReasonsEdited = true;
+    }
+
+    public void includeStoppingReasonResult(Intent result) {
+        result.putExtra(STOPPING_REASON_LAUNCH, getIntent().getStringExtra(STOPPING_REASON_LAUNCH));
+        result.putExtra(STOPPING_REASONS_EDITED, stoppingReasonsEdited);
+    }
+
     @Override
     public void setmJSONObject(JSONObject form) {
+        if (form != getmJSONObject()) {
+            pendingHbvCode = null;
+            pendingHcvCode = null;
+            pendingHepatitis = awaitingInitialForm
+                    ? initialLinkedHepatitis(form, "hbv", PrepTestResults.HBV, RESTORE_HBV_WAITING)
+                    | initialLinkedHepatitis(form, "hcv", PrepTestResults.HCV, RESTORE_HCV_WAITING)
+                    : 0;
+            awaitingInitialForm = false;
+        }
         if (form != null && Constants.EVENT_TYPE.KVP_REGISTRATION.equalsIgnoreCase(form.optString("encounter_type"))) {
             discardRetiredScreeningGroups(form);
         }
+        prepWarning.setForm(form);
         super.setmJSONObject(form);
+        if (PrEPInitialScreeningReasons.hasContext(form)) {
+            setPrEPScreeningReasonSource(form, () -> PrEPInitialScreeningReasons.currentReasons(form));
+        }
+    }
+
+    private int initialLinkedHepatitis(@Nullable JSONObject form, String virus, String resultType, int waitingMask) {
+        if (form == null || !"PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
+                || form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty()) {
+            return 0;
+        }
+        JSONObject global = form.optJSONObject("global");
+        JSONObject step = form.optJSONObject(STEP1);
+        if (global == null || !global.optBoolean("should_record_" + virus + "_tests") || step == null) {
+            return 0;
+        }
+        boolean hcv = PrepTestResults.HCV.equals(resultType);
+        int restoreMask = hcv ? RESTORE_HCV : RESTORE_HBV;
+        if (restoredFormState != null) {
+            // Native Form saves the live answers, including any cleared when a field was hidden.
+            int pending = restoredFormState.getInt(PENDING_HEPATITIS_WAITING,
+                    restoredFormState.getInt(PENDING_HBV_WAITING));
+            if (hcv) {
+                pendingHcvCode = restoredFormState.getString(PENDING_HCV_CODE);
+            } else {
+                pendingHbvCode = restoredFormState.getString(PENDING_HBV_CODE);
+            }
+            return pending & restoreMask;
+        }
+        // The prepared launch supplies the verified specimen link and answers.
+        JSONArray fields = step.optJSONArray(FIELDS);
+        JSONObject result = getFieldJSONObject(fields, virus + "_results");
+        if (result == null
+                || !"yes".equals(Utils.getValueAfterTranslation(getFieldJSONObject(fields, "tested_" + virus)))) {
+            return 0;
+        }
+        String returned = Utils.getValueAfterTranslation(getFieldJSONObject(fields, virus + "_result_given"));
+        String code = Utils.getValueAfterTranslation(result);
+        if ("no".equals(returned) && code.isEmpty()) {
+            return waitingMask;
+        }
+        if ("yes".equals(returned) && !code.trim().isEmpty()
+                && getFieldJSONObject(result.optJSONArray(OPTIONS_FIELD_NAME), code) != null) {
+            if (hcv) {
+                pendingHcvCode = code;
+            } else {
+                pendingHbvCode = code;
+            }
+            return restoreMask;
+        }
+        return 0;
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STOPPING_REASONS_EDITED, stoppingReasonsEdited);
+        if (pendingHepatitis != 0) {
+            outState.putInt(PENDING_HEPATITIS_WAITING, pendingHepatitis);
+            if ((pendingHepatitis & RESTORE_HBV) != 0 && pendingHbvCode != null) {
+                outState.putString(PENDING_HBV_CODE, pendingHbvCode);
+            }
+            if ((pendingHepatitis & RESTORE_HCV) != 0 && pendingHcvCode != null) {
+                outState.putString(PENDING_HCV_CODE, pendingHcvCode);
+            }
+        }
+    }
+
+    /**
+     * Supplies the current authoritative reasons for this exact Screening form. The source runs on
+     * the main thread and returns a complete, stable set for the latest committed state. Return
+     * null while a result is unavailable, or an empty set when the result has no reasons. Call
+     * again to refresh after a source update outside the widget write path.
+     */
+    @MainThread
+    public void setPrEPScreeningReasonSource(JSONObject form, @Nullable Supplier<Set<Reason>> source) {
+        prepWarning.setReasonSource(form, source);
+    }
+
+    @MainThread
+    public void onPrEPScreeningPageCreated(JSONObject form, View page, String step) {
+        prepWarning.openPage(form, page, step);
+    }
+
+    @MainThread
+    public void attachPrEPScreeningWarning(View page, List<View> views) {
+        prepWarning.attach(page, views);
+    }
+
+    @MainThread
+    public void detachPrEPScreeningWarning(View page) {
+        prepWarning.detach(page);
+    }
+
+    @Override
+    protected void onDestroy() {
+        pendingHepatitis = 0;
+        pendingHbvCode = null;
+        pendingHcvCode = null;
+        prepWarning.setForm(null);
+        super.onDestroy();
     }
 
     // Remove answers from older form snapshots before Native Forms indexes fields or restores the UI.
@@ -105,6 +341,13 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     @Override
     protected void widgetsWriteValue(String step, String key, String value, String entityParent,
                                      String entity, String entityId, boolean popup) throws JSONException {
+        if (!popup && STEP1.equals(step) && "no".equals(value)) {
+            if (HBV_TESTED.equals(key) || (HBV_RETURNED.equals(key) && pendingHbvCode != null)) {
+                pendingHepatitis &= ~RESTORE_HBV;
+            } else if (HCV_TESTED.equals(key) || (HCV_RETURNED.equals(key) && pendingHcvCode != null)) {
+                pendingHepatitis &= ~RESTORE_HCV;
+            }
+        }
         JSONObject form = getmJSONObject();
         if (!popup && MarpPregnancyScreening.isIntakeStep(form, step)) {
             String previousRoute = MarpPregnancyScreening.nextStep(form);
@@ -125,6 +368,16 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
                     JsonFormUtils.clearFormValue(this, "step2", JsonFormUtils.getFieldJSONObject(
                             injectionStep.optJSONArray("fields"), "is_pwid"));
                 }
+            }
+        }
+        if (!popup && STEP1.equals(step)) {
+            prepWarning.refresh(form);
+        }
+        if (!popup && OTHER_STOPPING_REASON_FIELD.equals(key) && isHistoryStoppingReasonsPage(step)) {
+            JSONObject other = getFieldJSONObject(form.getJSONObject(step).optJSONArray(FIELDS), key);
+            if (other != null) {
+                // Native Forms trims field writes. Keep the History input verbatim in the wizard state.
+                other.put(VALUE, value);
             }
         }
     }
@@ -156,10 +409,60 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
 
     @Override
     protected void toggleViewVisibility(View view, boolean visible, boolean popup) {
+        if (!popup && prepWarning.handlesNativeVisibility(view, visible)) {
+            return;
+        }
         super.toggleViewVisibility(view, visible, popup);
+        if (visible && !popup && pendingHepatitis != 0) {
+            restoreLinkedAnswer(view, HBV_TESTED, RESTORE_HBV_TESTED, "yes");
+            restoreLinkedAnswer(view, HBV_RETURNED, RESTORE_HBV_RETURNED, pendingHbvCode == null ? "no" : "yes");
+            if (pendingHbvCode != null) {
+                restoreLinkedAnswer(view, HBV_RESULT, RESTORE_HBV_RESULT, pendingHbvCode);
+            }
+            restoreLinkedAnswer(view, HCV_TESTED, RESTORE_HCV_TESTED, "yes");
+            restoreLinkedAnswer(view, HCV_RETURNED, RESTORE_HCV_RETURNED, pendingHcvCode == null ? "no" : "yes");
+            if (pendingHcvCode != null) {
+                restoreLinkedAnswer(view, HCV_RESULT, RESTORE_HCV_RESULT, pendingHcvCode);
+            }
+        }
         if (visible && !popup && view instanceof ViewGroup && "client_group".equals(view.getTag(R.id.key))
                 && Constants.EVENT_TYPE.KVP_REGISTRATION.equalsIgnoreCase(getmJSONObject().optString("encounter_type"))) {
             selectSoleEnrollmentOption((ViewGroup) view);
+        }
+    }
+
+    private void restoreLinkedAnswer(View view, String key, int pending, String answer) {
+        String address = STEP1 + ":" + key;
+        if ((pendingHepatitis & pending) == 0 || !address.equals(view.getTag(R.id.address))) {
+            return;
+        }
+        // A callback for an old page cannot supply the currently registered radio group.
+        View group = getFormDataView(address);
+        if (!(group instanceof RadioGroup) || (group != view && group.getParent() != view)
+                || !group.isEnabled() || group.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        JSONObject step = getmJSONObject().optJSONObject(STEP1);
+        JSONObject field = step == null ? null : getFieldJSONObject(step.optJSONArray(FIELDS), key);
+        if (field == null || !field.optBoolean(IS_VISIBLE)) {
+            return;
+        }
+        // Consume before the stock listener writes the answer and re-evaluates relevance.
+        pendingHepatitis &= ~pending;
+        if (!Utils.getValueAfterTranslation(field).isEmpty()) {
+            return;
+        }
+        RadioButton suggested = null;
+        for (RadioButton option : Utils.getRadioButtons((RadioGroup) group)) {
+            if (option.isChecked()) {
+                return;
+            }
+            if (option.isEnabled() && answer.equals(option.getTag(R.id.childKey))) {
+                suggested = option;
+            }
+        }
+        if (suggested != null) {
+            suggested.setChecked(true);
         }
     }
 

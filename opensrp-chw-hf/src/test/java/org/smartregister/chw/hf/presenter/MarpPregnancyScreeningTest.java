@@ -335,7 +335,7 @@ public class MarpPregnancyScreeningTest {
         assertHighRiskCopy(new Locale("sw"), "Mjamzito/Anayenyonyesha mwenye hatari kubwa",
                 "Wajawazito na wanaonyonyesha wasio na VVU walio katika hatari kubwa ya kupata VVU",
                 "Yuko kwenye ndoa ya wake wengi", "Hakuna",
-                "Mteja hayuko kwenye kundi lolote la MARP na hatasajiliwa kwenye huduma rafiki za MARP");
+                "Mteja hayupo kwenye kundi lolote la MARP na hatasajiliwa kwenye huduma rafiki za MARP");
     }
 
     private static KvpScreeningJsonFormFragmentPresenter presenter(JsonApi api, KvpScreeningJsonFormFragment fragment,

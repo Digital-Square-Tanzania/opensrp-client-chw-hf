@@ -9,6 +9,7 @@ import org.smartregister.chw.hf.activity.KvpBehavioralServiceActivity;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.KvpOtherServiceActivity;
 import org.smartregister.chw.hf.activity.KvpStructuralServiceActivity;
+import org.smartregister.chw.hf.sync.HfClientProcessor;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.ServiceCard;
@@ -18,6 +19,8 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.KvpVisitsUtil;
 import org.smartregister.chw.kvp.util.MarpVisitProcessing;
+import org.smartregister.chw.kvp.util.NCUtil;
+import org.smartregister.sync.ClientProcessorForJava;
 
 import java.util.Calendar;
 
@@ -25,7 +28,12 @@ import timber.log.Timber;
 
 public class KvpServiceActionHandler extends BaseServiceActionHandler {
     public boolean canOfferProcessVisit(Visit candidate) {
-        return candidate != null && canEnqueue(localOutcome(candidate));
+        if (candidate == null) {
+            return false;
+        }
+        MarpVisitProcessing.Outcome outcome = localOutcome(candidate);
+        return Boolean.TRUE.equals(candidate.getProcessed())
+                ? outcome == MarpVisitProcessing.Outcome.PROJECTION_FAILED : canEnqueue(outcome);
     }
 
     static boolean canEnqueue(MarpVisitProcessing.Outcome outcome) {
@@ -60,7 +68,7 @@ public class KvpServiceActionHandler extends BaseServiceActionHandler {
             return;
         }
         Visit current = MarpVisitStatus.findProcessableCard(repository, baseEntityId,
-                selected.getVisitType(), sameDayOnly ? now : null);
+                selected.getVisitType(), now, sameDayOnly);
         if (current == null || !current.getBaseEntityId().equals(selected.getBaseEntityId())
                 || !current.getVisitId().equals(selected.getVisitId())
                 || !current.getFormSubmissionId().equals(selected.getFormSubmissionId())
@@ -68,7 +76,11 @@ public class KvpServiceActionHandler extends BaseServiceActionHandler {
                 || !canOfferProcessVisit(current)) {
             return;
         }
-        processCard(current);
+        if (Boolean.TRUE.equals(current.getProcessed())) {
+            retryProjection(current);
+        } else {
+            processCard(current);
+        }
     }
 
     MarpVisitProcessing.Outcome localOutcome(Visit visit) {
@@ -77,6 +89,13 @@ public class KvpServiceActionHandler extends BaseServiceActionHandler {
 
     void processCard(Visit visit) throws Exception {
         KvpVisitsUtil.manualProcessVisit(visit);
+    }
+
+    void retryProjection(Visit visit) throws Exception {
+        ClientProcessorForJava processor = NCUtil.getClientProcessorForJava();
+        if (processor instanceof HfClientProcessor) {
+            ((HfClientProcessor) processor).retryMarpProjection(visit);
+        }
     }
 
     @Override
@@ -93,7 +112,8 @@ public class KvpServiceActionHandler extends BaseServiceActionHandler {
             isEditMode = MarpVisitStatus.isOnDate(latest.getDate(), Calendar.getInstance());
         }
         if (serviceCard.getServiceId().equals(Constants.SERVICES.KVP_BIO_MEDICAL)) {
-            KvpBioMedicalServiceActivity.startKvpBioMedicalServiceActivity((Activity) context, baseEntityId, isEditMode);
+            KvpBioMedicalServiceActivity.startServiceVisit((Activity) context, baseEntityId,
+                    isEditMode ? latest : null);
             return;
         }
         else if (serviceCard.getServiceId().equals(Constants.SERVICES.KVP_BEHAVIORAL)) {

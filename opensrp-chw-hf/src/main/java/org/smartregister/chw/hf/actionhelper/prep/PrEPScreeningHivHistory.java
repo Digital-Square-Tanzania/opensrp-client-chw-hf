@@ -1,0 +1,180 @@
+package org.smartregister.chw.hf.actionhelper.prep;
+
+import android.database.Cursor;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
+
+import org.joda.time.DateTimeZone;
+import org.joda.time.LocalDate;
+import org.joda.time.format.DateTimeFormat;
+import org.joda.time.format.DateTimeFormatter;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.smartregister.chw.core.utils.CoreJsonFormUtils;
+import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
+
+public final class PrEPScreeningHivHistory {
+    static final String TESTING = "prep_hiv_testing";
+    static final String RESULT = "prep_hiv_result";
+    static final String TEST_DATE = "prep_hiv_test_date";
+
+    private static final String HISTORICAL_EDIT = "prep_hiv_historical_edit";
+    private static final String HISTORICAL_SAVED_RESULT = "prep_hiv_historical_saved_result";
+    private static final String EXISTING_TEST_DATE = "prep_hiv_existing_test_date";
+    static final String ACTUAL_TEST_DATE = "prep_hiv_actual_test_date";
+    private static final String RECEIVED_RESULTS = "tested_received_results";
+
+    private static final String ENCOUNTER = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
+    private static final String STATE_TABLE = "prep_visit_state";
+    private static final DateTimeZone CLINIC_ZONE = DateTimeZone.forID("Africa/Dar_es_Salaam");
+    private static final DateTimeFormatter FORM_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
+
+    private PrEPScreeningHivHistory() {
+    }
+
+    public static LocalDate clinicDay() {
+        return LocalDate.now(CLINIC_ZONE);
+    }
+
+    public static LocalDate clinicDay(long instant) {
+        return new LocalDate(instant, CLINIC_ZONE);
+    }
+
+    static LocalDate latestTest(SQLiteDatabase db, String clientId, String selectedVisitId, LocalDate asOf) {
+        // The Part 3 writer creates this table on its first save. Earlier visits have no Screening HIV fields.
+        try (Cursor cursor = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                new String[]{STATE_TABLE})) {
+            if (!cursor.moveToFirst()) {
+                return null;
+            }
+        }
+        // State 1 is explicit Submit. State 2 preserves an accepted retained History lock.
+        // Read the state and event together, without using the generic processed flag.
+        String query = "SELECT v.visit_id, v.form_submission_id, v.visit_json FROM "
+                + VisitRepository.VISIT_TABLE + " v JOIN " + STATE_TABLE + " s ON s.visit_id = v.visit_id"
+                + " WHERE v.base_entity_id = ? AND v.visit_type = ? AND s.submitted IN (1, 2)";
+        LocalDate latest = null;
+        Gson gson = new Gson();
+        try (Cursor cursor = db.rawQuery(query, new String[]{clientId, ENCOUNTER})) {
+            while (cursor.moveToNext()) {
+                if (selectedVisitId != null && selectedVisitId.equals(cursor.getString(0))) {
+                    continue;
+                }
+                Event event;
+                try {
+                    event = gson.fromJson(cursor.getString(2), Event.class);
+                } catch (JsonParseException e) {
+                    continue;
+                }
+                LocalDate date = qualifyingDate(event, clientId, cursor.getString(1), asOf);
+                if (date != null && (latest == null || date.isAfter(latest))) {
+                    latest = date;
+                }
+            }
+        }
+        return latest;
+    }
+
+    public static JSONObject prepareHistoricalEdit(JSONObject prepared, Event selected, LocalDate visitDay,
+                                                   LocalDate clinicDay) throws JSONException {
+        // The recorded visit day determines whether this is historical. The HIV date comes from its own observation.
+        LocalDate recordedDay = parseFormDate(value(selected, "kvp_visit_date"));
+        if (!(recordedDay == null ? visitDay : recordedDay).isBefore(clinicDay)) {
+            return prepared;
+        }
+        String testing = value(selected, TESTING);
+        if (!"refused_results".equals(testing) && !RECEIVED_RESULTS.equals(testing)) {
+            return prepared;
+        }
+        LocalDate savedDate = qualifyingDate(selected, selected.getBaseEntityId(),
+                selected.getFormSubmissionId(), clinicDay);
+        JSONObject launch = new JSONObject(prepared.toString());
+        JSONObject global = launch.getJSONObject("global");
+        global.put(HISTORICAL_EDIT, true);
+        global.put(HISTORICAL_SAVED_RESULT, savedDate == null ? "" : value(selected, RESULT));
+        global.put(EXISTING_TEST_DATE, savedDate == null ? "" : FORM_DATE.print(savedDate));
+        JSONObject actualDate = CoreJsonFormUtils.getFieldJSONObject(
+                launch.getJSONObject("step1").getJSONArray("fields"), ACTUAL_TEST_DATE);
+        actualDate.put("max_date", FORM_DATE.print(clinicDay));
+        return launch;
+    }
+
+    public static String prepareHistoricalSave(String preparedForm, String savedForm, LocalDate clinicDay)
+            throws JSONException {
+        JSONObject global = new JSONObject(preparedForm).optJSONObject("global");
+        if (global == null || !global.optBoolean(HISTORICAL_EDIT)) {
+            return savedForm;
+        }
+        JSONObject saved = new JSONObject(savedForm);
+        String result = CoreJsonFormUtils.getValue(saved, RESULT);
+        if (RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && isResult(result)) {
+            String savedDate = global.optString(EXISTING_TEST_DATE);
+            String actualDate = result.equals(global.optString(HISTORICAL_SAVED_RESULT)) && !savedDate.isEmpty()
+                    ? savedDate : CoreJsonFormUtils.getValue(saved, ACTUAL_TEST_DATE);
+            LocalDate date = parseFormDate(actualDate);
+            if (date == null || date.isAfter(clinicDay) || !actualDate.equals(CoreJsonFormUtils.getValue(saved, TEST_DATE))) {
+                throw new JSONException("Invalid historical PrEP HIV test date");
+            }
+        }
+        // Keep the picker transient. The established HIV test date field is the persisted observation.
+        JSONArray fields = saved.getJSONObject("step1").getJSONArray("fields");
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            if (ACTUAL_TEST_DATE.equals(fields.getJSONObject(i).optString("key"))) {
+                fields.remove(i);
+            }
+        }
+        return saved.toString();
+    }
+
+    static LocalDate qualifyingDate(Event event, String clientId, String submissionId, LocalDate asOf) {
+        if (event == null || !clientId.equals(event.getBaseEntityId()) || !ENCOUNTER.equals(event.getEventType())
+                || submissionId == null || !submissionId.equals(event.getFormSubmissionId())
+                || !RECEIVED_RESULTS.equals(value(event, TESTING))) {
+            return null;
+        }
+        String result = value(event, RESULT);
+        if (!isResult(result)) {
+            return null;
+        }
+        LocalDate date = parseFormDate(value(event, TEST_DATE));
+        return date != null && !date.isAfter(asOf) ? date : null;
+    }
+
+    private static boolean isResult(String result) {
+        return "positive".equals(result) || "negative".equals(result) || "indeterminate".equals(result);
+    }
+
+    static LocalDate parseFormDate(String value) {
+        if (value == null || !value.matches("[0-9]{2}-[0-9]{2}-[0-9]{4}")) {
+            return null;
+        }
+        try {
+            return FORM_DATE.parseLocalDate(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String value(Event event, String key) {
+        String value = null;
+        if (event.getObs() != null) {
+            for (Obs observation : event.getObs()) {
+                if (observation != null && key.equals(observation.getFormSubmissionField())) {
+                    if (value != null || observation.getValues() == null || observation.getValues().size() != 1
+                            || !(observation.getValues().get(0) instanceof String)) {
+                        return null;
+                    }
+                    value = (String) observation.getValues().get(0);
+                }
+            }
+        }
+        return value;
+    }
+}

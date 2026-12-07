@@ -53,6 +53,7 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
     private Date visitDate;
     protected Event originalEvent;
     protected Event peerEvent;
+    protected Map<String, List<VisitDetail>> draftPepDetails;
     protected BaseKvpVisitAction pepAction;
     protected String reviewTrigger;
     protected String reviewedTrigger;
@@ -66,7 +67,8 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
     @Override
     protected void getDetailsOnEdit(BaseKvpVisitContract.View view, MemberObject member) {
         String memberId = member.getBaseEntityId();
-        openedVisit = view.getEditMode() ? visitRepository().getLatestVisit(memberId, getEncounterType()) : null;
+        boolean editMode = view.getEditMode();
+        openedVisit = editMode ? selectEditedVisit(memberId) : null;
         visitDate = openedVisit == null ? new Date() : openedVisit.getDate();
         if (openedVisit != null) {
             details = visitDetails(openedVisit);
@@ -76,6 +78,45 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
             peerVisit = onlyVisit(sameDayVisits(memberId, peerType));
             peerEvent = readEvent(peerVisit);
         }
+        if (!editMode && BIOMEDICAL.equals(getEncounterType())) {
+            loadSharedPepDraft(memberId);
+        }
+    }
+
+    private void loadSharedPepDraft(String memberId) {
+        if (peerEvent == null || !memberId.equals(peerEvent.getBaseEntityId())
+                || !STRUCTURAL.equals(peerEvent.getEventType())
+                || StringUtils.isBlank(peerVisit.getFormSubmissionId())
+                || !peerVisit.getFormSubmissionId().equals(peerEvent.getFormSubmissionId())) {
+            return;
+        }
+        Visit draft = onlyVisit(sameDayVisits(memberId, BIOMEDICAL));
+        // A Structural-first assessment is staged with the exact Structural service instant.
+        if (!MarpVisitStatus.isDraft(draft) || !matchesDraftSelection(draft)
+                || !peerVisit.getDate().equals(draft.getDate())) {
+            return;
+        }
+        Event assessment = readEvent(draft);
+        if (assessment == null || !memberId.equals(assessment.getBaseEntityId())
+                || !BIOMEDICAL.equals(assessment.getEventType())
+                || StringUtils.isNotBlank(assessment.getFormSubmissionId())) {
+            return;
+        }
+        openedVisit = draft;
+        visitDate = draft.getDate();
+        draftPepDetails = visitDetails(draft);
+    }
+
+    protected boolean matchesDraftSelection(Visit draft) {
+        return false;
+    }
+
+    protected Visit selectEditedVisit(String memberId) {
+        return visitRepository().getLatestVisit(memberId, getEncounterType());
+    }
+
+    protected Visit getOpenedVisit() {
+        return openedVisit;
     }
 
     static Map<String, List<VisitDetail>> visitDetails(Visit visit) {
@@ -196,10 +237,15 @@ public abstract class MarpPepVisitInteractor extends BaseKvpVisitInteractor {
                          String parentEventType) throws Exception {
         List<Visit> currentCards = sameDayVisits(memberId, getEncounterType());
         List<Visit> otherCards = sameDayVisits(memberId, peerType);
-        Visit current = editMode ? visitRepository().getLatestVisit(memberId, getEncounterType())
+        Visit current = editMode ? selectEditedVisit(memberId)
                 : onlyVisit(currentCards);
-        if (currentCards.size() > 1 || otherCards.size() > 1
-                || !sameSnapshot(openedVisit, current) || !sameSnapshot(peerVisit, onlyVisit(otherCards))) {
+        Visit currentPeer = onlyVisit(otherCards);
+        if ((editMode && openedVisit == null) || currentCards.size() > 1 || otherCards.size() > 1
+                || !sameSnapshot(openedVisit, current) || !sameSnapshot(peerVisit, currentPeer)
+                || (!editMode && openedVisit != null && (!MarpVisitStatus.isDraft(current)
+                        || !visitDate.equals(current.getDate())
+                        || !visitDate.equals(currentPeer.getDate())
+                        || !Objects.equals(openedVisit.getUpdatedAt(), current.getUpdatedAt())))) {
             throw new IllegalStateException("The MARP visit changed while its card was open");
         }
         saveCard(editMode, memberId, actions, parentEventType);

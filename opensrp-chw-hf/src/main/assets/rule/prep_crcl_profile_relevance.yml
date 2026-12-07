@@ -1,0 +1,30 @@
+---
+name: step1_prep_crcl_lab_ml_min
+priority: 1
+condition: "step1_prep_crcl_method == 'lab'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_serum_unit
+priority: 1
+condition: "step1_prep_crcl_method == 'serum'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_weight_kg
+priority: 1
+condition: "step1_prep_crcl_method == 'serum'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_serum_umol_l
+priority: 1
+condition: "step1_prep_crcl_method == 'serum' && step1_prep_crcl_serum_unit == 'umol_l'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_crcl_serum_mg_dl
+priority: 1
+condition: "step1_prep_crcl_method == 'serum' && step1_prep_crcl_serum_unit == 'mg_dl'"
+actions:
+  - "isRelevant = true"

@@ -65,9 +65,14 @@ import org.smartregister.chw.hf.repository.HfChwRepository;
 import org.smartregister.chw.hf.repository.HfTaskRepository;
 import org.smartregister.chw.hf.sync.HfClientProcessor;
 import org.smartregister.chw.hf.sync.HfSyncConfiguration;
+import org.smartregister.chw.hf.utils.MarpBiomedicalCompletion;
 import org.smartregister.chw.hiv.HivLibrary;
 import org.smartregister.chw.hivst.HivstLibrary;
+import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.sync.PrEPCreatinineProfileStore;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.chw.lab.LabLibrary;
 import org.smartregister.chw.ld.LDLibrary;
 import org.smartregister.chw.malaria.MalariaLibrary;
@@ -107,7 +112,7 @@ import io.fabric.sdk.android.Fabric;
 import io.ona.kujaku.KujakuLibrary;
 import timber.log.Timber;
 
-public class HealthFacilityApplication extends CoreChwApplication implements CoreApplication {
+public class HealthFacilityApplication extends CoreChwApplication implements CoreApplication, PrepCreatinineResults.StoreProvider {
     private static final Flavor flavor = new DefaultHFApplicationFlv();
     private CommonFtsObject commonFtsObject;
     private String repositoryPassword;
@@ -225,6 +230,14 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
     }
 
     @Override
+    public PrepCreatinineResults.Store creatinineResults() {
+        if (!getApplicationFlavor().hasKvpPrEP()) {
+            return null;
+        }
+        return new PrEPCreatinineProfileStore(KvpLibrary.getInstance().visitRepository().getWritableDatabase());
+    }
+
+    @Override
     public void onCreate() {
         super.onCreate();
 
@@ -315,7 +328,9 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
         if (flavor.hasKvpPrEP()) {
             KvpLibrary.init(context, getRepository(), BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION,
                     HfKvpDao::isPregnantForBiomedicalVisit, HfKvpDao::isPregnantForBiomedicalVisit,
-                    KvpHealthEducationHelper::isSavedEducationComplete);
+                    KvpHealthEducationHelper::isSavedEducationComplete,
+                    MarpBiomedicalCompletion::isComplete);
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
         }
 
         try {
@@ -358,6 +373,10 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
         FamilyLibrary.getInstance().setClientProcessorForJava(facilityProcessor);
         if (flavor.hasKvpPrEP()) {
             KvpLibrary.getInstance().setClientProcessorForJava(facilityProcessor);
+            if (facilityProcessor instanceof HfClientProcessor) {
+                HfClientProcessor prepProcessor = (HfClientProcessor) facilityProcessor;
+                new org.smartregister.util.AppExecutors().diskIO().execute(prepProcessor::replayRetainedCreatinineMutations);
+            }
         }
 
         //initialize Map

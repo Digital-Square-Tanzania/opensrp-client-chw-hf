@@ -39,7 +39,7 @@ public class AllClientsRegisterFragment extends CoreAllClientsRegisterFragment {
                     AllClientsUtils.goToTbProfile(this.getActivity(),commonPersonObjectClient);
                     break;
                 case CoreConstants.REGISTER_TYPE.KVP:
-                    openGeneralProfileForMarpClient(commonPersonObjectClient);
+                    AllClientsUtils.goToKVPProfile(this.getActivity(), commonPersonObjectClient);
                     break;
                 default:
                     AllClientsUtils.goToClientProfile(this.getActivity(),commonPersonObjectClient);
@@ -48,10 +48,6 @@ public class AllClientsRegisterFragment extends CoreAllClientsRegisterFragment {
         }else {
             AllClientsUtils.goToClientProfile(this.getActivity(), commonPersonObjectClient);
         }
-    }
-
-    void openGeneralProfileForMarpClient(CommonPersonObjectClient client) {
-        AllClientsUtils.goToGeneralProfileForMarpClient(getActivity(), client);
     }
 
     @Override

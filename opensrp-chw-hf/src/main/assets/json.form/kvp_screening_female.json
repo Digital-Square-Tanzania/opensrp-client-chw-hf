@@ -440,7 +440,7 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sex_for_money",
-        "label": "In the last six months has the client had sex to get things, money or favors?",
+        "label": "{{whr_sex_for_money_label}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -476,7 +476,7 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "main_income_source_is_sex",
-        "label": "Is sex work the main source of income?",
+        "label": "{{whr_main_income_source_label}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -725,98 +725,18 @@
         "openmrs_entity_parent": ""
       },
       {
-        "key": "prompt_for_sdc_kvp",
+        "key": "prompt_for_enrollment",
         "type": "toaster_notes",
-        "text": "{{prompt_for_sdc_kvp}}",
+        "text": "",
+        "text_template": "{{prompt_for_enrollment}}",
         "openmrs_entity_id": "",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
         "toaster_type": "problem",
         "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "kvp_screening_female_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prompt_for_agyw_kvp",
-        "type": "toaster_notes",
-        "text": "{{prompt_for_agyw_kvp}}",
-        "openmrs_entity_id": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_parent": "",
-        "toaster_type": "problem",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "kvp_screening_female_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prompt_for_ovp_kvp",
-        "type": "toaster_notes",
-        "text": "{{prompt_for_ovp_kvp}}",
-        "openmrs_entity_id": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_parent": "",
-        "toaster_type": "problem",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "kvp_screening_female_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prompt_for_fsw_kvp",
-        "type": "toaster_notes",
-        "text": "{{prompt_for_fsw_kvp}}",
-        "openmrs_entity_id": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_parent": "",
-        "toaster_type": "problem",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "kvp_screening_female_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prompt_for_pwud_kvp",
-        "type": "toaster_notes",
-        "text": "{{prompt_for_pwud_kvp}}",
-        "openmrs_entity_id": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_parent": "",
-        "toaster_type": "problem",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "kvp_screening_female_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prompt_for_pwid_kvp",
-        "type": "toaster_notes",
-        "text": "{{prompt_for_pwid_kvp}}",
-        "openmrs_entity_id": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_parent": "",
-        "toaster_type": "problem",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "kvp_screening_female_relevance.yml"
-            }
+          "step9:should_enroll": {
+            "type": "string",
+            "ex": "equalTo(., \"yes\")"
           }
         }
       },

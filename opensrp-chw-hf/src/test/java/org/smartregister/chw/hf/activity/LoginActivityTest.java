@@ -19,12 +19,22 @@ import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 import org.robolectric.Robolectric;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.BaseActivityUnitTest;
+import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.view.contract.BaseLoginContract;
 
+@Config(application = LoginActivityTest.LoginTestApplication.class)
 public class LoginActivityTest extends BaseActivityUnitTest {
+
+    public static class LoginTestApplication extends HealthFacilityApplication {
+        @Override
+        public void onTerminate() {
+            // These pre-login tests never open the password-protected clinical database.
+        }
+    }
 
     private static final String STRING_SETTINGS = "Settings";
     private LoginActivity loginActivity;

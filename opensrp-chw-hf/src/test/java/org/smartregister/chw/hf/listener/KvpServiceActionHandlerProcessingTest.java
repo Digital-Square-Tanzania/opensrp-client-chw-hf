@@ -40,13 +40,14 @@ public class KvpServiceActionHandlerProcessingTest {
     private final KvpServiceActionHandler handler = mock(KvpServiceActionHandler.class);
 
     @Test
-    public void completedNonFinalAndFinalCardsCanBeProcessedWithoutReopeningAForm() {
+    public void completedNonFinalAndFinalCardsCanBeProcessedWithoutReopeningAForm() throws Exception {
+        useRealSelection();
         Visit other = otherCard(CLIENT, OTHER_CARD, SUBMISSION, false);
         readCard(other);
         when(repository.getVisits(CLIENT, OTHER)).thenReturn(Collections.singletonList(other));
 
         assertFalse(MarpVisitStatus.read(repository, CLIENT, today).isCompleteToday());
-        assertSame(other, MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today));
+        assertSame(other, MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today, true));
         for (String type : new String[]{Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT,
                 Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
                 Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT}) {
@@ -57,8 +58,20 @@ public class KvpServiceActionHandlerProcessingTest {
         assertTrue(MarpVisitStatus.read(repository, CLIENT, today).isCompleteToday());
         assertFalse(MarpVisitStatus.findProcessableCardsToday(repository, CLIENT, today).isEmpty());
         other.setProcessed(true);
+        other.setPreProcessedJson("");
+        when(handler.localOutcome(other)).thenReturn(Outcome.PROJECTION_FAILED);
         assertTrue(MarpVisitStatus.read(repository, CLIENT, today).isCompleteToday());
-        assertTrue(MarpVisitStatus.findProcessableCardsToday(repository, CLIENT, today).isEmpty());
+        assertTrue(MarpVisitStatus.findProcessableCardsToday(repository, CLIENT, today).stream()
+                .anyMatch(handler::canOfferProcessVisit));
+        confirm(other, today);
+        verify(handler).retryProjection(other);
+        verify(handler, never()).processCard(any());
+
+        when(handler.localOutcome(other)).thenReturn(Outcome.LOCAL_SUCCESS);
+        assertFalse(MarpVisitStatus.findProcessableCardsToday(repository, CLIENT, today).stream()
+                .anyMatch(handler::canOfferProcessVisit));
+        confirm(other, today);
+        verify(handler, times(1)).retryProjection(other);
     }
 
     @Test
@@ -132,12 +145,12 @@ public class KvpServiceActionHandlerProcessingTest {
         prior.setDate(serviceDay(25).getTime());
 
         readCard(draft);
-        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today));
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today, true));
         readCard(incomplete);
-        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today));
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today, true));
         readCard(prior);
-        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today));
-        assertSame(prior, MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, null));
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today, true));
+        assertSame(prior, MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, today, false));
     }
 
     @Test
@@ -183,8 +196,40 @@ public class KvpServiceActionHandlerProcessingTest {
 
         confirm(displayed, today);
 
-        verify(handler, never()).localOutcome(any());
         verify(handler, never()).processCard(any());
+    }
+
+    @Test
+    public void openOverviewRetriesExactSameDayCardAfterScheduledQueueing() throws Exception {
+        useRealSelection();
+        doCallRealMethod().when(handler).processSelectedCard(any(), anyString(), any(), any(), any(), eq(false));
+        Visit displayed = otherCard(CLIENT, OTHER_CARD, SUBMISSION, false);
+        Visit stored = otherCard(CLIENT, OTHER_CARD, SUBMISSION, true);
+        stored.setPreProcessedJson("");
+        readCard(stored);
+        when(repository.getVisits(CLIENT, OTHER)).thenReturn(Collections.singletonList(stored));
+
+        assertFalse(MarpVisitStatus.read(repository, CLIENT, today).isCompleteToday());
+        when(handler.localOutcome(stored)).thenReturn(Outcome.QUEUED);
+        assertFalse(handler.canOfferProcessVisit(MarpVisitStatus.findProcessableCard(
+                repository, CLIENT, OTHER, today, false)));
+        handler.processSelectedCard(repository, CLIENT, displayed, today, today, false);
+        verify(handler, never()).retryProjection(any());
+
+        when(handler.localOutcome(stored)).thenReturn(Outcome.PROJECTION_FAILED);
+        assertTrue(handler.canOfferProcessVisit(MarpVisitStatus.findProcessableCard(
+                repository, CLIENT, OTHER, today, false)));
+        handler.processSelectedCard(repository, CLIENT, displayed, today, today, false);
+        verify(handler).retryProjection(stored);
+        verify(handler, never()).processCard(any());
+
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, OTHER, serviceDay(27), false));
+        handler.processSelectedCard(repository, CLIENT, displayed, serviceDay(27), serviceDay(27), false);
+        Visit wrongClient = otherCard("another-client", OTHER_CARD, SUBMISSION, true);
+        handler.processSelectedCard(repository, CLIENT, wrongClient, today, today, false);
+        Visit replaced = otherCard(CLIENT, OTHER_CARD, "old-submission", true);
+        handler.processSelectedCard(repository, CLIENT, replaced, today, today, false);
+        verify(handler, times(1)).retryProjection(any());
     }
 
     @Test

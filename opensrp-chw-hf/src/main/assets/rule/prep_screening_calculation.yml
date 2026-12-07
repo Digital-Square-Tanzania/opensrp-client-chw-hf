@@ -4,13 +4,83 @@ description: check if client is eligible to initiate for prep
 priority: 1
 condition: "true"
 actions:
-  - "calculation= ((step1_diabetes != '' && step1_diabetes == 'not_treated')
-                    || (step1_blood_pressure != '' && step1_blood_pressure == 'not_treated')
-                    || (step1_kidney_disease != '' && step1_kidney_disease == 'not_treated')
-                    || (step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs == 'yes')
+  - "calculation= ((global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
+                    || (global_prep_hypertension_mode == 'legacy' && step1_blood_pressure == 'not_treated')
+                    || (!global_prep_part18_ordinary_screening && (step1_kidney_disease == 'not_treated'
+                        || step1_nephrotoxic_drugs == 'yes'))
+                    || (!global_prep_crcl_numeric && step1_crcl_results == 'less_than_60')
+                    || (global_prep_part18_ordinary_screening && step1_prep_hiv_testing != ''
+                        && (step1_prep_hiv_testing == 'tested_received_results'
+                            ? (step1_prep_hiv_result != '' && step1_prep_hiv_result != 'negative')
+                            : (global_prep_hiv_first_test_required || global_prep_hiv_follow_up_timing == 'required')))
                     || (step1_weight_35_or_above != '' && step1_weight_35_or_above == 'no')
-                    || (step1_crcl_results != '' && step1_crcl_results == 'less_than_60' )
                     || (step1_acute_hiv != '' && step1_acute_hiv == 'yes')) ? 'no' : 'yes'"
+---
+name: step1_diabetes_treatment
+description: save the treatment from the applicable verified diabetes branch
+priority: 1
+condition: "true"
+actions:
+  - "calculation = (global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive') && step1_diabetes_treatment_new != ''
+        ? step1_diabetes_treatment_new
+        : ((global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && step1_diabetes_screening == 'already_has_diabetes' && step1_diabetes_treatment_known != ''
+            ? step1_diabetes_treatment_known : '\u2003')"
+---
+# Native Form ignores an empty calculation. A Unicode space clears the prior value
+# and the event writer omits it as blank.
+name: step1_hypertension_systolic
+description: save one canonical hypertension systolic value
+priority: 1
+condition: "true"
+actions:
+  - "calculation = (step1_hypertension_screening == 'screened' && step1_hypertension_systolic_screened != '') ? step1_hypertension_systolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_systolic_known != '') ? step1_hypertension_systolic_known : '\u2003')"
+---
+name: step1_hypertension_diastolic
+description: save one canonical hypertension diastolic value
+priority: 1
+condition: "true"
+actions:
+  - "calculation = (step1_hypertension_screening == 'screened' && step1_hypertension_diastolic_screened != '') ? step1_hypertension_diastolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_diastolic_known != '') ? step1_hypertension_diastolic_known : '\u2003')"
+---
+name: step1_hypertension_treatment
+description: save one canonical hypertension treatment value
+priority: 1
+condition: "true"
+actions:
+  - "calculation = (global_prep_hypertension_evidence == 'no_history' || global_prep_hypertension_evidence == 'verified') && (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.screenedResult(step1_hypertension_systolic_screened, step1_hypertension_diastolic_screened) == 'high') && step1_hypertension_treatment_new != ''
+        ? step1_hypertension_treatment_new
+        : ((global_prep_hypertension_evidence == 'no_history' || global_prep_hypertension_evidence == 'verified') && step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_treatment_known != ''
+            ? step1_hypertension_treatment_known : '\u2003')"
+---
+name: step1_prep_hiv_allows_initiation
+description: apply the HIV branches independently of the existing Screening criteria
+priority: 1
+condition: "true"
+actions:
+  - "calculation = (step1_prep_hiv_testing == '' || (step1_prep_hiv_testing == 'tested_received_results' && step1_prep_hiv_result == ''))
+        ? '' : (step1_prep_hiv_testing == 'tested_received_results' ? (step1_prep_hiv_result == 'negative' ? 'yes' : 'no')
+               : (global_prep_hiv_first_test_required || (global_prep_part18_ordinary_screening
+                    && global_prep_hiv_follow_up_timing == 'required') ? 'no' : 'yes'))"
+---
+name: step1_prep_hiv_test_date
+description: use the selected test date or the Tanzania clinic day at result entry
+priority: 1
+condition: "true"
+actions:
+  - "calculation = (step1_prep_hiv_testing == 'tested_received_results'
+        && (step1_prep_hiv_result == 'positive' || step1_prep_hiv_result == 'negative' || step1_prep_hiv_result == 'indeterminate'))
+        ? (global_prep_hiv_historical_edit
+            ? ((global_prep_hiv_existing_test_date != '' && global_prep_hiv_historical_saved_result == step1_prep_hiv_result)
+                ? global_prep_hiv_existing_test_date : step1_prep_hiv_actual_test_date)
+            : (global_prep_hiv_marp_suggestion
+                ? (step1_prep_hiv_new_test == 'yes'
+                    ? org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory.clinicDay().toString('dd-MM-yyyy')
+                    : (global_prep_hiv_marp_suggested_result == step1_prep_hiv_result
+                        ? (global_prep_hiv_marp_documented_date == '' ? step1_prep_hiv_actual_test_date : global_prep_hiv_marp_documented_date)
+                        : ''))
+                : (global_prep_hiv_existing_test_date == ''
+                    ? org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory.clinicDay().toString('dd-MM-yyyy')
+                    : global_prep_hiv_existing_test_date))) : ''"
 ---
 name: step1_hbv_test_date
 description: hbv_test_date calculation
@@ -26,9 +96,11 @@ condition: "step1_tested_hcv == 'yes'"
 actions:
   - "calculation = helper.getDateToday()"
 ---
-name: step1_crcl_test_date
-description: crcl_test_date calculation
+name: step1_prep_crcl_estimated
+description: render the current Cockcroft-Gault estimate in the translated caption
 priority: 1
-condition: "step1_tested_crcl == 'yes'"
+condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
+            && step1_prep_crcl_method == 'serum'"
 actions:
-  - "calculation = helper.getDateToday()"
+  - "calculation = org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+              step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl)"

@@ -231,7 +231,6 @@ android {
             force 'androidx.appcompat:appcompat:1.0.0'
             force 'com.google.android.material:material:1.0.0'
             force 'com.google.guava:guava:31.1-android'
-            // Match CHW because Rhino 1.7.14 references javax.lang.model.SourceVersion on Android.
             force 'org.mozilla:rhino:1.7.13'
             // Keep all Kotlin stdlib variants on the same version to avoid duplicate classes
             force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.10'
@@ -249,7 +248,7 @@ android {
             minSdkVersion 26
             targetSdkVersion 34
             versionCode 67
-            versionName "1.4.0"
+            versionName "1.5.0-Beta1"
             testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
             multiDexEnabled true
             buildConfigField "String", 'opensrp_url', '"https://ucs.moh.go.tz/opensrp/"'
@@ -299,7 +298,7 @@ flavors.each { productFlavorName ->
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation('org.smartregister:opensrp-client-chw-core:2.2.4-KITUONI-UCSW-200-VISIT-23-SNAPSHOT@aar') {
+    implementation('org.smartregister:opensrp-client-chw-core:2.2.8-KITUONI-UCSW-366-PQ04-R1-SNAPSHOT@aar') {
 //    implementation(project(":opensrp-chw-core")) {
         transitive = true
         exclude group: 'com.android.support', module: 'appcompat-v7'
@@ -344,12 +343,12 @@ dependencies {
         exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
         exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
     }
-    implementation 'org.mozilla:rhino:1.7.13'
 
     implementation 'net.zetetic:sqlcipher-android:4.10.0'
 
     implementation group: 'io.realm', name: 'realm-android-library', version: '10.19.0'
     implementation group: 'io.realm', name: 'realm-annotations', version: '10.19.0'
+    implementation 'org.mozilla:rhino:1.7.13'
     implementation 'com.facebook.soloader:soloader:0.12.1'
     implementation('org.smartregister:opensrp-client-chw-ld:1.0.31-NACP-SNAPSHOT@aar') {
         transitive = true
@@ -399,7 +398,6 @@ dependencies {
     implementation 'com.github.lecho:hellocharts-library:1.5.8@aar'
 
     testImplementation 'junit:junit:4.13'
-    // Use real JSON objects in local presenter tests.
     testImplementation 'org.json:json:20180813'
     testImplementation 'org.mockito:mockito-core:3.1.0'
     testImplementation 'org.robolectric:robolectric:4.13'
@@ -409,7 +407,7 @@ dependencies {
 
 tasks.withType(Test).configureEach {
     jacoco.includeNoLocationClasses = true
-    // The Java 17 test worker needs its generated reflection accessors before JUnit starts.
+    // JDK 17 generates reflection accessors while starting the test worker.
     jacoco.excludes += ['jdk.internal.*']
 }
 
@@ -418,6 +416,16 @@ tasks.withType(Test).configureEach {
 tasks.withType(JavaCompile).configureEach {
     if (name.contains("Debug")) {
         options.debug = false
+    }
+}
+
+android.unitTestVariants.all { variant ->
+    variant.javaCompileProvider.configure {
+        // Host tests use JDK APIs such as Files.readString alongside Android classes.
+        sourceCompatibility = JavaVersion.VERSION_11.toString()
+        targetCompatibility = JavaVersion.VERSION_11.toString()
+        classpath = files(android.bootClasspath) + classpath
+        options.bootstrapClasspath = null
     }
 }
 

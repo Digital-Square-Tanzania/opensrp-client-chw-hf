@@ -4,7 +4,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
+import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
@@ -41,9 +43,18 @@ public final class MarpPep {
         return PROVIDED.equals(value) || NOT_PROVIDED.equals(value);
     }
 
-    public static boolean eligible(String knownHivStatus, String visitHivStatus, boolean enrolledInPrep) {
+    public static boolean hasPositiveScreeningForAdmission(VisitRepository repository, String clientId,
+                                                           Visit openedVisit) {
+        // Apply the enrollment fallback on new and draft cards. Submitted cards use existing History rules.
+        return (openedVisit == null || MarpVisitStatus.isDraft(openedVisit))
+                && MarpPrepRegistrationReadback.hasPositiveEnrollmentScreening(repository, clientId);
+    }
+
+    public static boolean eligible(String knownHivStatus, String visitHivStatus, boolean enrolledInPrep,
+                                   boolean screeningPositive) {
         return !enrolledInPrep && !MarpHts.isPositiveResult(knownHivStatus)
-                && !MarpHts.isPositiveResult(visitHivStatus);
+                && !MarpHts.isPositiveResult(visitHivStatus)
+                && !(screeningPositive && StringUtils.isBlank(knownHivStatus) && StringUtils.isBlank(visitHivStatus));
     }
 
     public static boolean hasSexualViolence(Event event) {

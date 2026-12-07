@@ -117,7 +117,7 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             testedHiv = CoreJsonFormUtils.getValue(jsonObject, "tested_hiv");
             testingMethod = CoreJsonFormUtils.getValue(jsonObject, "previous_hiv_testing_method");
             savingSuggestion = MarpHtsSuggestion.isShown(jsonObject);
-            hiv_status = savingSuggestion ? MarpHtsSuggestion.verifiedResult(jsonObject)
+            hiv_status = savingSuggestion ? MarpHtsSuggestion.acceptedResult(jsonObject)
                     : CoreJsonFormUtils.getValue(jsonObject, "hiv_status");
         } catch (JSONException e) {
             e.printStackTrace();
@@ -167,6 +167,12 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
                 MarpHtsSuggestion.removeFromPayload(form, hiv_status);
             }
             JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+            // Discard the retired display control if returned by a form opened before the upgrade.
+            for (int i = fields.length() - 1; i >= 0; i--) {
+                if ("verify_marp_hts_suggestion".equals(fields.getJSONObject(i).optString("key"))) {
+                    fields.remove(i);
+                }
+            }
             JSONObject ctcServices = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
             JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
             if (!MarpHts.isPositiveResult(hiv_status)) {

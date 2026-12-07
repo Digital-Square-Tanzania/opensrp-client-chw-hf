@@ -88,6 +88,10 @@
             android:name=".activity.PrEPRegisterActivity"
             android:theme="@style/HFTheme.NoActionBar" />
         <activity
+            android:name=".activity.PrEPRegistrationFormActivity"
+            android:theme="@style/HFTheme.NoActionBar"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+        <activity
             android:name=".activity.PrEPProfileActivity"
             android:theme="@style/HFTheme.NoActionBar" />
         <activity

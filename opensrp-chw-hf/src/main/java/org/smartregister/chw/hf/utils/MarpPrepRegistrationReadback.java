@@ -2,6 +2,8 @@ package org.smartregister.chw.hf.utils;
 
 import android.database.Cursor;
 
+import com.google.gson.Gson;
+
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.apache.commons.lang3.StringUtils;
@@ -12,6 +14,7 @@ import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.MarpVisitProcessing;
+import org.smartregister.clientandeventmodel.Event;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -33,6 +36,7 @@ import static org.smartregister.chw.kvp.util.MarpVisitProcessing.Outcome.LOCAL_S
 
 public final class MarpPrepRegistrationReadback {
     private static final String CONSENT = "agreed_to_use_prep";
+    private static final PregnancyAnswers NO_PREGNANCY_ANSWERS = new PregnancyAnswers(null, null);
 
     private MarpPrepRegistrationReadback() {
     }
@@ -57,7 +61,7 @@ public final class MarpPrepRegistrationReadback {
                 if (screening == null) {
                     return HIDDEN;
                 }
-                String screeningStatus = answer(screening, "hiv_status_on_screening", "positive", "negative");
+                String screeningStatus = screeningHivStatus(screening);
                 return evaluate(readCards(database, clientId), clientId, age, today, screeningStatus, consent,
                         MarpVisitProcessing::getLocalOutcome);
             } finally {
@@ -68,6 +72,105 @@ public final class MarpPrepRegistrationReadback {
         } catch (JSONException | RuntimeException exception) {
             Timber.w("Unable to verify local MARP PrEP registration evidence");
             return HIDDEN;
+        }
+    }
+
+    public static boolean hasPositiveEnrollmentScreening(VisitRepository repository, String clientId) {
+        try {
+            JSONObject screening = latestEvent(repository.getReadableDatabase(), clientId,
+                    Constants.EVENT_TYPE.KVP_REGISTRATION);
+            return screening != null && "positive".equals(screeningHivStatus(screening));
+        } catch (JSONException | RuntimeException exception) {
+            Timber.w("Unable to verify local MARP enrollment Screening HIV status");
+            return false;
+        }
+    }
+
+    public static PregnancyAnswers readPregnancyAnswers(VisitRepository repository, String clientId, Calendar today) {
+        try {
+            SQLiteDatabase database = repository.getWritableDatabase();
+            boolean ownsTransaction = !database.inTransaction();
+            if (ownsTransaction) {
+                database.beginTransactionNonExclusive();
+            }
+            try {
+                JSONObject screening = latestEvent(database, clientId, Constants.EVENT_TYPE.KVP_REGISTRATION);
+                return pregnancyAnswers(readCards(database, clientId), clientId, today, screening,
+                        MarpVisitProcessing::getLocalOutcome);
+            } finally {
+                if (ownsTransaction) {
+                    database.endTransaction();
+                }
+            }
+        } catch (JSONException | RuntimeException exception) {
+            Timber.w("Unable to verify local MARP pregnancy and breastfeeding answers");
+            return NO_PREGNANCY_ANSWERS;
+        }
+    }
+
+    static PregnancyAnswers pregnancyAnswers(List<Visit> visits, String clientId, Calendar today,
+                                              JSONObject screening, Function<Visit, MarpVisitProcessing.Outcome> outcome)
+            throws JSONException {
+        Map<String, Visit> cards = new HashMap<>();
+        for (Visit visit : visits) {
+            String type = visit.getVisitType();
+            if (clientId.equals(visit.getBaseEntityId()) && MarpVisitProcessing.isServiceType(type)
+                    && MarpVisitStatus.isOnDate(visit.getDate(), today) && !MarpVisitStatus.isDraft(visit)
+                    && cards.put(type, visit) != null) {
+                return NO_PREGNANCY_ANSWERS;
+            }
+        }
+        if (!MarpVisitStatus.hasAllServiceCards(cards.keySet())
+                || cards.values().stream().anyMatch(card -> outcome.apply(card) != LOCAL_SUCCESS)) {
+            return NO_PREGNANCY_ANSWERS;
+        }
+
+        Visit biomedical = cards.get(KVP_BIO_MEDICAL_SERVICE_VISIT);
+        String status = answer(biomedicalEvent(biomedical), MarpPregnancyStatus.FIELD, true,
+                MarpPregnancyStatus.PREGNANT, MarpPregnancyStatus.BREASTFEEDING, MarpPregnancyStatus.NEITHER);
+        String visitPregnancy = null;
+        String visitBreastfeeding = null;
+        if (MarpPregnancyStatus.PREGNANT.equals(status)) {
+            visitPregnancy = "yes";
+        } else if (MarpPregnancyStatus.NEITHER.equals(status)) {
+            visitPregnancy = "no";
+            visitBreastfeeding = "no";
+        } else if (MarpPregnancyStatus.BREASTFEEDING.equals(status)) {
+            visitBreastfeeding = "yes";
+        }
+
+        String screeningPregnancy = null;
+        String screeningBreastfeeding = null;
+        if (screening != null && clientId.equals(screening.optString("baseEntityId"))
+                && Constants.EVENT_TYPE.KVP_REGISTRATION.equals(screening.optString("eventType"))) {
+            Event event = new Gson().fromJson(screening.toString(), Event.class);
+            if (event.getEventDate() == null) {
+                return NO_PREGNANCY_ANSWERS;
+            }
+            if (MarpVisitStatus.isOnDate(event.getEventDate(), today)) {
+                screeningPregnancy = answer(screening, MarpPregnancyScreening.PREGNANCY_FIELD, true, "yes", "no");
+                screeningBreastfeeding = answer(screening, MarpPregnancyScreening.BREASTFEEDING_FIELD, true, "yes", "no");
+            }
+        }
+        if (disagrees(screeningPregnancy, visitPregnancy) || disagrees(screeningBreastfeeding, visitBreastfeeding)) {
+            return NO_PREGNANCY_ANSWERS;
+        }
+        String pregnancy = visitPregnancy == null ? screeningPregnancy : visitPregnancy;
+        String breastfeeding = visitBreastfeeding == null ? screeningBreastfeeding : visitBreastfeeding;
+        return new PregnancyAnswers(pregnancy, "yes".equals(pregnancy) ? null : breastfeeding);
+    }
+
+    private static boolean disagrees(String first, String second) {
+        return first != null && second != null && !first.equals(second);
+    }
+
+    public static final class PregnancyAnswers {
+        public final String pregnancy;
+        public final String breastfeeding;
+
+        private PregnancyAnswers(String pregnancy, String breastfeeding) {
+            this.pregnancy = pregnancy;
+            this.breastfeeding = breastfeeding;
         }
     }
 
@@ -115,11 +218,15 @@ public final class MarpPrepRegistrationReadback {
     }
 
     private static String biomedicalAnswer(Visit visit) throws JSONException {
+        return answer(biomedicalEvent(visit), "hiv_status", "negative", "positive", "known_positive", "inconclusive", "refused_results");
+    }
+
+    private static JSONObject biomedicalEvent(Visit visit) throws JSONException {
         JSONObject payload = new JSONObject(visit.getJson());
         if (!matchesEvent(payload, visit.getBaseEntityId(), visit.getVisitType(), visit.getFormSubmissionId())) {
             throw new JSONException("Biomedical payload identity is unverified");
         }
-        return answer(payload, "hiv_status", "negative", "positive", "known_positive", "inconclusive", "refused_results");
+        return payload;
     }
 
     private static long dayOf(Date date, Calendar calendar) {
@@ -216,7 +323,16 @@ public final class MarpPrepRegistrationReadback {
                 && clientId.equals(payload.optString("baseEntityId")) && type.equals(payload.optString("eventType"));
     }
 
+    private static String screeningHivStatus(JSONObject screening) throws JSONException {
+        return answer(screening, "hiv_status_on_screening", "positive", "negative");
+    }
+
     private static String answer(JSONObject event, String field, String... choices) throws JSONException {
+        return answer(event, field, false, choices);
+    }
+
+    private static String answer(JSONObject event, String field, boolean allowUnanswered, String... choices)
+            throws JSONException {
         JSONArray observations = event.getJSONArray("obs");
         String recorded = null;
         for (int index = 0; index < observations.length(); index++) {
@@ -226,6 +342,11 @@ public final class MarpPrepRegistrationReadback {
                 continue;
             }
             JSONArray values = observation.getJSONArray("values");
+            if (allowUnanswered && recorded == null && (values.length() == 0
+                    || (values.length() == 1 && "".equals(values.opt(0))))) {
+                recorded = "";
+                continue;
+            }
             if (recorded != null || values.length() != 1) {
                 throw new JSONException("Local registration answer is ambiguous");
             }
@@ -240,6 +361,6 @@ public final class MarpPrepRegistrationReadback {
                 throw new JSONException("Local registration answer is unverified");
             }
         }
-        return recorded;
+        return StringUtils.defaultIfEmpty(recorded, null);
     }
 }

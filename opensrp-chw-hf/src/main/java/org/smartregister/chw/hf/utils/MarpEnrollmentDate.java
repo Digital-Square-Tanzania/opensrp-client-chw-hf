@@ -15,8 +15,10 @@ import java.util.Locale;
 
 public final class MarpEnrollmentDate {
     public static final String EVENT_DETAIL = "marp_enrollment_date";
+    public static final String REGISTRATION_CLINIC_DAY = "marp_registration_clinic_date";
     public static final String CLIENT_STATUS = "client_status";
     public static final String ENROLLMENT_DATE = "enrollment_date";
+    private static final ZoneId CLINIC_ZONE = ZoneId.of("Africa/Dar_es_Salaam");
     private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("dd-MM-uuuu", Locale.ROOT)
             .withResolverStyle(ResolverStyle.STRICT);
 
@@ -29,6 +31,10 @@ public final class MarpEnrollmentDate {
 
     public static String fromTimestamp(long milliseconds) {
         return FORMAT.format(Instant.ofEpochMilli(milliseconds).atZone(ZoneId.systemDefault()).toLocalDate());
+    }
+
+    public static String fromClinicTimestamp(long milliseconds) {
+        return FORMAT.format(Instant.ofEpochMilli(milliseconds).atZone(CLINIC_ZONE).toLocalDate());
     }
 
     public static String observation(Event event, String field) {
@@ -74,14 +80,23 @@ public final class MarpEnrollmentDate {
     }
 
     public static boolean isValid(String value) {
+        LocalDate date = parse(value);
+        return date != null && !date.isAfter(LocalDate.now());
+    }
+
+    public static boolean isCalendarDate(String value) {
+        return parse(value) != null;
+    }
+
+    private static LocalDate parse(String value) {
         if (value == null) {
-            return false;
+            return null;
         }
         try {
             LocalDate date = LocalDate.parse(value, FORMAT);
-            return date.getYear() > 0 && !date.isAfter(LocalDate.now());
+            return date.getYear() > 0 ? date : null;
         } catch (DateTimeParseException e) {
-            return false;
+            return null;
         }
     }
 }

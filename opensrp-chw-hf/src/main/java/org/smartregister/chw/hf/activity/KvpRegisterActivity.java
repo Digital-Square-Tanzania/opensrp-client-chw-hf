@@ -12,8 +12,12 @@ import org.json.JSONObject;
 import org.smartregister.chw.core.activity.CoreKvpRegisterActivity;
 import org.smartregister.chw.core.custom_views.NavigationMenu;
 import org.smartregister.chw.core.utils.CoreConstants;
+import org.smartregister.chw.hf.BuildConfig;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.fragment.KvpRegisterFragment;
+import org.smartregister.chw.hf.interactor.MarpEnrollmentInteractor;
+import org.smartregister.chw.kvp.model.BaseKvpRegisterModel;
+import org.smartregister.chw.kvp.presenter.BaseKvpRegisterPresenter;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.family.util.JsonFormUtils;
 import org.smartregister.view.fragment.BaseRegisterFragment;
@@ -40,6 +44,15 @@ public class KvpRegisterActivity extends CoreKvpRegisterActivity {
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.GENDER, gender);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.AGE, age);
         activity.startActivity(intent);
+    }
+
+    @Override
+    protected void initializePresenter() {
+        if ("nacp".equals(BuildConfig.FLAVOR)) {
+            presenter = new BaseKvpRegisterPresenter(this, new BaseKvpRegisterModel(), new MarpEnrollmentInteractor());
+        } else {
+            super.initializePresenter();
+        }
     }
 
     @Override

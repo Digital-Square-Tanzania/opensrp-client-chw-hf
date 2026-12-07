@@ -456,8 +456,8 @@
     <string name="menu_kvp">MARP/PrEP</string>
     <string name="menu_kvp_prep">MARP/PrEP</string>
     <string name="kvp_clients">MARP Clients</string>
-    <string name="kvp_registration">MARP/PrEP Enrollment</string>
-    <string name="kvp_prep_registration">MARP/PrEP Enrollment</string>
+    <string name="kvp_registration">MARP Enrollment</string>
+    <string name="kvp_prep_registration">MARP Enrollment</string>
     <string name="marp_enrollment_minimum_age">MARP/PrEP Enrollment is for clients aged 15 years and above.</string>
     <string name="marp_enrollment_already_enrolled">Already enrolled. Opening the MARP profile.</string>
     <string name="return_to_kvp_clients">Return to all MARP Clients</string>
@@ -519,7 +519,7 @@
     <string name="marp_hts_ctc_id">CTC ID #</string>
     <string name="marp_hts_ctc_id_required">Enter a CTC ID #</string>
     <string name="marp_hts_ctc_id_invalid">Enter 14 digits in the format NN-NN-NNNN-NNNNNN</string>
-    <string name="marp_hts_suggestion_review">Negative is an unsaved suggestion. Verify the actual HIV test result before saving, or change it to match the result.</string>
+    <string name="marp_hts_suggestion_review">These are suggested answers. Check them against the actual HIV testing information and make any needed changes before saving.</string>
     <string name="marp_hts_suggestion_verify">Can you verify the Negative result?</string>
     <string name="marp_hts_suggestion_verified">Yes, I verified the result</string>
     <string name="marp_hts_suggestion_unverified">No, leave the result blank</string>
@@ -538,16 +538,28 @@
     <string name="kvp_family_planning">Family Planning</string>
     <string name="kvp_tb_screening">TB Screening</string>
     <string name="kvp_sti_screening">STI Screening</string>
-    <string name="kvp_heptitis_test">Hepatitis Test</string>
+    <string name="kvp_heptitis_test">Hepatitis B &amp; C</string>
     <string name="kvp_vmmc">VMMC</string>
-    <string name="kvp_cervical_screening">Cervical Screening</string>
+    <string name="kvp_cervical_screening">Cervical Cancer Screening</string>
     <string name="kvp_health_education">Health Education</string>
     <string name="kvp_gbv_analysis">GBV Screening</string>
     <string name="kvp_other_services_referrals">Other Services and Referrals</string>
     <string name="covid_vaccination">COVID vaccination</string>
     <string name="vaccine_type">Previous vaccination</string>
+    <string name="prep_initiation_launch_error">unable to save visit</string>
+    <string name="prep_direct_hiv_stop">Stopped PrEP — HIV positive</string>
+    <string name="prep_direct_hiv_stop_confirmation">Save HIV positive as the sole reason for stopping PrEP? The PrEP register will close when this visit is processed.</string>
+    <string name="prep_direct_hiv_stop_save">Save</string>
     <string name="prep_visit_type">Visit Type</string>
     <string name="prep_initiation">PrEP Initiation</string>
+    <string name="prep_save_initiation_before_submit">Save PrEP Initiation before submitting this visit.</string>
+    <string name="prep_save_other_services_before_submit">Save Other Services before submitting this visit.</string>
+    <string name="prep_save_initiation_and_other_services_before_submit">Save PrEP Initiation and Other Services before submitting this visit.</string>
+    <string name="prep_dispensing_details">PrEP dispensing details</string>
+    <string name="prep_dispensing_pair_required">Enter the actual dispensing date and 1 to 365 whole days supplied.</string>
+    <string name="prep_save_history_dispensing_before_submit">Save the actual date and days supplied in PrEP dispensing details before submitting this edit.</string>
+    <string name="prep_prep_dispensing_date">Actual PrEP dispensing date:</string>
+    <string name="prep_prep_days_supplied">Number of days of PrEP supplied:</string>
     <string name="prep_screening">PrEP Screening</string>
     <string name="kvp_fsw">WHR</string>
     <string name="kvp_pregnant_breastfeeding_high_risk">Pregnant or breastfeeding women at high risk</string>
@@ -929,13 +941,21 @@
     <string name="prep_substantial_criteria">Client screened for substantial criteria:</string>
     <string name="prep_prep_status">PrEP status in this visit:</string>
     <string name="prep_prep_drug_offered">Type of PrEP drug offered:</string>
+    <string name="prep_history_dispensed_len">LEN (lenacapavir)</string>
+    <string name="prep_history_dispensed_other">Other</string>
+    <string name="prep_history_dispensed_specification">Specify the PrEP medication:</string>
     <string name="prep_prep_pills_number">Number of PrEP pills dispensed:</string>
     <string name="prep_prep_adherence">PrEP adherence:</string>
     <string name="prep_poor_prep_adherence_reason">Reasons for poor PrEP adherence:</string>
     <string name="prep_other_poor_prep_adherence_reason">Other Reasons for poor PrEP adherence:</string>
     <string name="prep_prep_side_effects">PrEP side effects:</string>
+    <string name="mild_swelling_at_injection_site">Mild swelling at injection site</string>
+    <string name="pain_at_injection_site">Pain at injection site</string>
+    <string name="itching_at_injection_site">Itching at injection site</string>
     <string name="prep_other_prep_side_effects">Other PrEP side effects:</string>
     <string name="prep_reasons_stopping_prep">Reason(s) for stopping PrEP medication:</string>
+    <string name="severe_adverse_event">Severe adverse event</string>
+    <string name="kidney_problem">Kidney problem (CrCl below 60 ml/min or kidney disease)</string>
     <string name="prep_other_reason_stopping_prep">Other reason:</string>
     <string name="prep_next_visit_date">Next Appointment Date:</string>
 
@@ -2035,4 +2055,6 @@
     <string name="cancel">Cancel</string>
     <string name="na">N/A</string>
 
+    <string name="prep_original_appointment_window">Original appointment window</string>
+    <string name="prep_original_appointment_window_dates">%1$s to %2$s</string>
 </resources>

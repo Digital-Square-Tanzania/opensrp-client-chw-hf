@@ -21,6 +21,7 @@ import org.smartregister.chw.hf.actionhelper.kvp.KvpStiScreeningActionHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpTbScreeningActionHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpVmmcActionHelper;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.sync.MarpBiomedicalVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpHtsSuggestion;
@@ -28,6 +29,7 @@ import org.smartregister.chw.hf.utils.MarpPep;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitCategories;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -54,6 +56,10 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
 
     protected BaseKvpVisitContract.InteractorCallBack callBack;
     private final boolean editingVisit;
+    private final String selectedVisitId;
+    private final String selectedSubmissionId;
+    private final Long draftInstant;
+    private final Long draftUpdatedAt;
     private boolean offerHtsSuggestion;
     private boolean sexualViolence;
     private KvpClientStatusActionHelper clientStatusActionHelper;
@@ -61,9 +67,76 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     private BaseKvpVisitAction cervicalScreeningAction;
     private String wasCondomGiven;
 
-    public KvpBioMedicalServiceInteractor(boolean editingVisit) {
+    public KvpBioMedicalServiceInteractor(boolean editingVisit, String selectedVisitId, String selectedSubmissionId,
+                                         Long draftInstant, Long draftUpdatedAt) {
         super(BIOMEDICAL, STRUCTURAL);
         this.editingVisit = editingVisit;
+        this.selectedVisitId = selectedVisitId;
+        this.selectedSubmissionId = selectedSubmissionId;
+        this.draftInstant = draftInstant;
+        this.draftUpdatedAt = draftUpdatedAt;
+    }
+
+    @Override
+    protected boolean matchesDraftSelection(Visit draft) {
+        return StringUtils.isNotBlank(selectedVisitId) && selectedVisitId.equals(draft.getVisitId())
+                && StringUtils.isBlank(selectedSubmissionId)
+                && draftInstant != null && draftInstant == draft.getDate().getTime()
+                && draftUpdatedAt != null && draft.getUpdatedAt() != null
+                && draftUpdatedAt == draft.getUpdatedAt().getTime();
+    }
+
+    @Override
+    protected Visit selectEditedVisit(String memberId) {
+        Visit latest = super.selectEditedVisit(memberId);
+        return latest != null && StringUtils.equals(selectedVisitId, latest.getVisitId())
+                && StringUtils.isNotBlank(selectedSubmissionId)
+                && selectedSubmissionId.equals(latest.getFormSubmissionId()) ? latest : null;
+    }
+
+    @Override
+    protected Visit saveVisit(boolean editMode, String memberId, String encounterType, Map<String, String> payloads,
+                              String parentEventType) throws Exception {
+        Visit selected = getOpenedVisit();
+        if (!editMode && selected == null) {
+            if (selectedVisitId != null || selectedSubmissionId != null || draftInstant != null || draftUpdatedAt != null) {
+                throw new IllegalStateException("The selected Biomedical draft is unavailable");
+            }
+            return super.saveVisit(false, memberId, encounterType, payloads, parentEventType);
+        }
+        Event event = prepareVisitEvent(memberId, encounterType, payloads, parentEventType);
+        if (selected == null || event == null) {
+            throw new IllegalStateException("The selected Biomedical visit is unavailable");
+        }
+        if (editMode) {
+            MarpBiomedicalVisitRevisions.linkReplacement(event, originalEvent, selected);
+            Visit replacement = buildVisit(event, selected.getVisitId(), parentEventType);
+            MarpBiomedicalVisitRevisions.replaceLocal(visitRepository(), selected, replacement, event);
+            return replacement;
+        }
+
+        Visit submitted = buildVisit(event, selected.getVisitId(), parentEventType);
+        submitted.setCreatedAt(selected.getCreatedAt());
+        visitRepository().deleteVisit(selected.getVisitId());
+        if (visitRepository().getVisitByVisitId(selected.getVisitId()) != null) {
+            throw new IllegalStateException("The shared PEP draft could not be replaced");
+        }
+        visitRepository().addVisit(submitted);
+        if (!sameSnapshot(submitted, visitRepository().getVisitByVisitId(submitted.getVisitId()))) {
+            throw new IllegalStateException("The shared PEP draft could not be submitted");
+        }
+        return submitted;
+    }
+
+    @Override
+    protected void saveVisitDetails(Visit visit, String payloadType, String payloadDetails) {
+        super.saveVisitDetails(visit, payloadType, payloadDetails);
+        if (getOpenedVisit() != null) {
+            int expected = visit.getVisitDetails().values().stream().mapToInt(List::size).sum();
+            if (expected != KvpLibrary.getInstance().visitDetailsRepository().getVisits(visit.getVisitId()).size()) {
+                throw new IllegalStateException("Could not save the corrected Biomedical visit details");
+            }
+        }
     }
 
     @Override
@@ -73,7 +146,7 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
             try {
                 sexualViolence = MarpPep.hasSexualViolence(peerEvent);
                 reviewTrigger = sexualViolence ? MarpPep.eventDetail(peerEvent, MarpPep.REVIEW_TRIGGER) : null;
-                reviewedTrigger = MarpPep.eventDetail(originalEvent, MarpPep.REVIEWED_TRIGGER);
+                reviewedTrigger = MarpPep.eventDetail(pepSourceEvent(), MarpPep.REVIEWED_TRIGGER);
                 evaluateClientStatus(details);
                 evaluateHts(details);
                 evaluateCondomProvision(details);
@@ -173,14 +246,15 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
         MarpHts.retainRemovedAnswers(originalEvent, event);
         retainHiddenFamilyPlanningAnswers(originalEvent, event);
         retainHistoricalMatAnswers(originalEvent, event);
+        Event pepSource = pepSourceEvent();
         boolean editedPep = pepSaved && actionList.containsKey(context.getString(R.string.kvp_pep_assesment));
         if (editedPep) {
-            MarpPep.retainPrepAnswer(originalEvent, event);
+            MarpPep.retainPrepAnswer(pepSource, event);
         } else {
-            MarpPep.retainUneditedAnswers(originalEvent, event);
+            MarpPep.retainUneditedAnswers(pepSource, event);
         }
         MarpPep.setEventDetail(event, MarpPep.REVIEWED_TRIGGER, editedPep ? reviewedTrigger
-                : MarpPep.eventDetail(originalEvent, MarpPep.REVIEWED_TRIGGER));
+                : MarpPep.eventDetail(pepSource, MarpPep.REVIEWED_TRIGGER));
         // The shared history save replaces the event and rebuilds its visit details from the observations.
         if (originalEvent != null && originalEvent.getObs() != null
                 && !actionList.containsKey(context.getString(R.string.kvp_cervical_screening))) {
@@ -197,6 +271,10 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
                 && StringUtils.isBlank(HfKvpDao.getClientStatus(event.getBaseEntityId()))) {
             MarpEnrollmentDate.recordFirstVisitDate(event);
         }
+    }
+
+    private Event pepSourceEvent() {
+        return originalEvent == null ? readEvent(getOpenedVisit()) : originalEvent;
     }
 
     private static void retainHistoricalMatAnswers(Event original, Event replacement) {
@@ -238,7 +316,10 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
                 && !HfKvpDao.hasRecordedMarpVisitForHts(memberId, today)
                 && MarpHtsSuggestion.isEligible(KvpDao.getDominantKVPGroup(memberId),
                         HfKvpDao.getLatestPregnancyBreastfeedingStatus(memberId));
-        KvpHtsActionHelper actionHelper = new KvpHtsActionHelper(lastHivStatus, knownHivStatus(memberId, lastHivStatus));
+        boolean screeningPositive = MarpPep.hasPositiveScreeningForAdmission(visitRepository(), memberId,
+                getOpenedVisit());
+        KvpHtsActionHelper actionHelper = new KvpHtsActionHelper(lastHivStatus, knownHivStatus(memberId, lastHivStatus),
+                screeningPositive);
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.kvp_hts))
                 .withOptional(true)
                 .withDetails(details)
@@ -403,10 +484,12 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
     private class KvpHtsActionHelper extends org.smartregister.chw.hf.actionhelper.kvp.KvpHtsActionHelper {
 
         private final String knownHivStatus;
+        private final boolean screeningPositive;
 
-        public KvpHtsActionHelper(String lastHivStatus, String knownHivStatus) {
+        KvpHtsActionHelper(String lastHivStatus, String knownHivStatus, boolean screeningPositive) {
             super(lastHivStatus);
             this.knownHivStatus = knownHivStatus;
+            this.screeningPositive = screeningPositive;
         }
 
         @Override
@@ -418,16 +501,17 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
 
         private void updatePepAction() {
             String title = context.getString(R.string.kvp_pep_assesment);
-            boolean hasSavedAssessment = MarpPep.isServiceAnswer(MarpPep.answer(details, MarpPep.SERVICE))
-                    || StringUtils.isNotBlank(MarpPep.answer(details, MarpPep.NEED));
+            Map<String, List<VisitDetail>> pepDetails = draftPepDetails == null ? details : draftPepDetails;
+            boolean hasSavedAssessment = MarpPep.isServiceAnswer(MarpPep.answer(pepDetails, MarpPep.SERVICE))
+                    || StringUtils.isNotBlank(MarpPep.answer(pepDetails, MarpPep.NEED));
             if ((!hasAssessmentInput() && !sexualViolence && !hasSavedAssessment)
                     || !MarpPep.eligible(knownHivStatus, hiv_status,
-                            KvpDao.getPrEPMember(memberObject.getBaseEntityId()) != null)) {
+                            KvpDao.getPrEPMember(memberObject.getBaseEntityId()) != null, screeningPositive)) {
                 actionList.remove(title);
             } else {
                 try {
                     if (pepAction == null) {
-                        buildPepAction(details);
+                        buildPepAction(pepDetails);
                     }
                     actionList.put(title, pepAction);
                 } catch (BaseKvpVisitAction.ValidationException | JSONException e) {
