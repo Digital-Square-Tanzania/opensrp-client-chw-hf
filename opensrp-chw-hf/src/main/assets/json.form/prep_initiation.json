@@ -52,7 +52,7 @@
     "prep_allergy_other": "{{prep_allergy_other}}"
   },
   "step1": {
-    "title": "PrEP Status",
+    "title": "{{prep_initiation_status_heading}}",
     "next": "step2",
     "fields": [
       {
@@ -296,7 +296,7 @@
     ]
   },
   "step2": {
-    "title": "PrEP Initiation",
+    "title": "{{prep_initiation_details_heading}}",
     "fields": [
       {
         "key": "prep_crcl_use_earlier_result",

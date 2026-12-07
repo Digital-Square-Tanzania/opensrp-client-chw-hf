@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.RadioButton;
+import android.widget.TextView;
 
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.customviews.DatePickerDialog;
@@ -38,6 +39,7 @@ import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
+import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -56,6 +58,61 @@ public class PrEPPreferredTypeFormTest {
     static final String DRUG = "prep_drug_offered";
     private static final String STATUS = "prep_status_not_discontinued";
     private static final String PRIOR_DATE = "original_prep_initiation_date_for_continuing_clients";
+
+    @Test
+    public void initiationWizardKeepsLocalizedToolbarAndStepHeadingsInBothLanguages() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            boolean sw = "sw".equals(language);
+            String toolbar = sw ? "Kuanzishwa dawa Kinga" : "PrEP Initiation";
+            String status = sw ? "Hali ya PrEP" : "PrEP Status";
+            String details = sw ? "Maelezo ya kuanzishwa kwa PrEP" : "Initiation Details";
+            JSONObject form = translatedForm(language);
+            try (ActivityController<KvpJsonWizardFormActivity> controller = openFromVisit(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                assertWizardTitles(activity, toolbar, status);
+                select(activity, STATUS, "initiated");
+                next(activity);
+                assertWizardTitles(activity, toolbar, details);
+                click(activity.findViewById(R.id.previous));
+                assertWizardTitles(activity, toolbar, status);
+                controller.recreate();
+                idle();
+                assertWizardTitles(controller.get(), toolbar, status);
+            }
+
+            PrEPDispensing.prepareHistoryInitiation(form, true);
+            try (ActivityController<KvpJsonWizardFormActivity> controller = openFromVisit(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                assertWizardTitles(activity, toolbar, status);
+                select(activity, STATUS, "not_initiated");
+                click(widget(activity, CheckBox.class, NOT_INITIATED_REASONS, "out_of_stock"));
+                next(activity);
+                assertWizardTitles(activity, toolbar, details);
+                click(activity.findViewById(R.id.previous));
+                assertWizardTitles(activity, toolbar, status);
+            }
+        }
+    }
+
+    private static ActivityController<KvpJsonWizardFormActivity> openFromVisit(JSONObject form) {
+        PrEPVisitActivity visit = Robolectric.buildActivity(PrEPVisitActivity.class).get();
+        visit.startFormActivity(form);
+        var launched = Shadow.<ShadowActivity>extract(visit).getNextStartedActivityForResult();
+        assertNotNull(launched);
+        ActivityController<KvpJsonWizardFormActivity> controller =
+                Robolectric.buildActivity(KvpJsonWizardFormActivity.class, launched.intent);
+        controller.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
+        controller.setup();
+        idle();
+        return controller;
+    }
+
+    private static void assertWizardTitles(KvpJsonWizardFormActivity activity, String toolbar, String heading) {
+        assertEquals(toolbar, activity.getToolbar().getTitle().toString());
+        TextView stepTitle = activity.findViewById(R.id.step_title);
+        assertTrue(stepTitle.isShown());
+        assertEquals(heading, stepTitle.getText().toString());
+    }
 
     @Test
     public void otherIsRequiredAndClearsWhenChoiceChangesInEnglish() throws Exception {

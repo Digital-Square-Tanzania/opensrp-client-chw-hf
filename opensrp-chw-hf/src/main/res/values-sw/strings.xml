@@ -459,6 +459,7 @@
     <string name="prep_direct_hiv_stop_save">Hifadhi</string>
     <string name="prep_visit_type">Aina ya Hudhurio</string>
     <string name="prep_initiation">Kuanzisha dawa kinga (PrEP)</string>
+    <string name="prep_initiation_wizard_title">Kuanzishwa dawa Kinga</string>
     <string name="prep_save_initiation_before_submit">Hifadhi taarifa za kuanzisha dawa kinga (PrEP) kabla ya kuwasilisha ziara hii.</string>
     <string name="prep_save_other_services_before_submit">Hifadhi taarifa za Afua zinginezo kabla ya kuwasilisha ziara hii.</string>
     <string name="prep_save_initiation_and_other_services_before_submit">Hifadhi taarifa za kuanzisha dawa kinga (PrEP) na Afua zinginezo kabla ya kuwasilisha ziara hii.</string>

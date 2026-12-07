@@ -329,12 +329,8 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         if (isMultiPartForm(jsonForm)) {
             form.setWizard(true);
             form.setNavigationBackground(org.smartregister.chw.core.R.color.family_navigation);
-            try {
-                if (jsonForm.getString(ENCOUNTER_TYPE).equalsIgnoreCase(getString(R.string.prep_initiation))) {
-                    form.setName(getString(R.string.prep_initiation));
-                }
-            } catch (JSONException e) {
-                Timber.e(e);
+            if (KvpJsonWizardFormActivity.isPrEPInitiationForm(jsonForm)) {
+                form.setName(getString(R.string.prep_initiation_wizard_title));
             }
             form.setNextLabel(getResources().getString(org.smartregister.chw.core.R.string.next));
             form.setPreviousLabel(getResources().getString(org.smartregister.chw.core.R.string.back));
