@@ -1130,6 +1130,9 @@ public class PrEPCreatininePendingFormTest {
             if (widget(form, RadioButton.class, "kidney_disease_treatment_new", "started").isShown()) {
                 select(form, "kidney_disease_treatment_new", "started");
             }
+            // Toggling the kidney answer hid and cleared these independent required questions.
+            select(form, "tested_hbv", "no");
+            select(form, "tested_hcv", "no");
             saved = reopened.save();
         }
         assertEquals("59.9", answer(saved, "prep_crcl_canonical_ml_min"));
