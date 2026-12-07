@@ -2,8 +2,8 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -247,7 +247,7 @@ public class PrEPCreatininePendingFormTest {
 
         // Complete the two unrelated cards in the synthetic draft so local Process can run.
         Visit initial = draft("screening-submit", "returning_client",
-                obs("prep_status", "continuing"), obs("condoms_given", "no"));
+                obs("prep_status", "discontinued_quit"), obs("condoms_given", "no"));
         String scenario = language + " " + status + " " + glucose + " " + evidence;
         Visit saved;
         try (Screening screening = launch(initial, "returning_client", language)) {
@@ -396,10 +396,10 @@ public class PrEPCreatininePendingFormTest {
                                     org.smartregister.repository.BaseRepository.TYPE_Unprocessed, GSON.toJson(event)});
                     return null;
                 });
-        var projected = new ArrayList<String>();
+        var projected = new ArrayList<>();
         var processor = Proxy.newProxyInstance(processorType.getClassLoader(), new Class<?>[]{processorType},
                 (proxy, method, args) -> {
-                    projected.addAll((List<String>) args[0]);
+                    projected.addAll((List<?>) args[0]);
                     return null;
                 });
         var process = PrEPVisitsUtil.class.getDeclaredMethod("manualProcessVisit",
