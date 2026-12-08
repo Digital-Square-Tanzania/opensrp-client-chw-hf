@@ -132,6 +132,9 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
             }
         }
         if (pending.isEmpty()) {
+            if (completed(db, scope)) {
+                return;
+            }
             throw new IllegalStateException("The selected creatinine visit has no pending events");
         }
         processItems(NCUtil.getClientProcessorForJava(), pending);
@@ -452,9 +455,13 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         if (selected.getVisitId() == null || selected.getFormSubmissionId() == null || !hasTable(db)) {
             return false;
         }
+        return completed(db, new String[]{clientId, PrEP_FOLLOWUP_VISIT, selected.getVisitId(),
+                selected.getFormSubmissionId()});
+    }
+
+    private static boolean completed(SQLiteDatabase db, String[] scope) {
         try (Cursor row = db.rawQuery("SELECT MIN(succeeded) FROM " + TABLE + " r WHERE "
-                + SCOPE + " AND " + CURRENT,
-                new String[]{clientId, PrEP_FOLLOWUP_VISIT, selected.getVisitId(), selected.getFormSubmissionId()})) {
+                + SCOPE + " AND " + CURRENT, scope)) {
             return row.moveToFirst() && row.getInt(0) == 1;
         }
     }

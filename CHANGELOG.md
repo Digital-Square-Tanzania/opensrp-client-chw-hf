@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Refresh PrEP History after an edit and process revised Not Initiated reasons while retaining the verified original creatinine specimen and source events (#332, UCSW-461).
+
 - Preserve exact saved PrEP Screening glucose readings and their clinical interpretation when reopening visits, while enforcing the five-character limit on new readings (UCSW-458).
 
 - Package Kituoni tester `1.5.0-Beta8` (versionCode 67) with normal spacing between Dizziness and Other when LEN injection-site effects are hidden in PrEP Initiation (UCSW-457).

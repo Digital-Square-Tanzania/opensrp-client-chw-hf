@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.activity;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -57,6 +58,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     private static MemberObject kvpMemberObject;
     private Flavor flavor;
     private ProgressBar progressBar;
+    private View renderedHistory;
+    private String historyClientId;
+    private String editedVisitId;
+    private String editedSubmissionId;
 
     public static void startMe(Activity activity, MemberObject memberObject) {
         Intent intent = new Intent(activity, PrEPMedicalHistoryActivity.class);
@@ -65,10 +70,64 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     }
 
     @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state != null) {
+            editedVisitId = state.getString(PrEPVisitActivity.VISIT_ID);
+            editedSubmissionId = state.getString(PrEPVisitActivity.SUBMISSION_ID);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString(PrEPVisitActivity.VISIT_ID, editedVisitId);
+        state.putString(PrEPVisitActivity.SUBMISSION_ID, editedSubmissionId);
+    }
+
+    private void editVisit(Visit selected) {
+        editedVisitId = selected.getVisitId();
+        editedSubmissionId = selected.getFormSubmissionId();
+        PrEPVisitActivity.editHistoryVisit(this, selected.getBaseEntityId(), editedVisitId, editedSubmissionId);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PrEPVisitActivity.HISTORY_EDIT_REQUEST) {
+            return;
+        }
+        boolean changed = resultCode == RESULT_OK && data != null && editedVisitId != null
+                && editedVisitId.equals(data.getStringExtra(PrEPVisitActivity.VISIT_ID))
+                && historyClientId.equals(
+                        data.getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID));
+        String submission = changed ? data.getStringExtra(PrEPVisitActivity.SUBMISSION_ID) : null;
+        boolean reload = StringUtils.isNotBlank(submission) && !submission.equals(editedSubmissionId);
+        editedVisitId = null;
+        editedSubmissionId = null;
+        if (reload) {
+            getPresenter().initialize();
+        }
+    }
+
+    @Override
+    public void onDataReceived(List<Visit> visits) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        View refreshed = renderView(visits);
+        if (renderedHistory != null) {
+            linearLayout.removeView(renderedHistory);
+        }
+        renderedHistory = refreshed;
+        linearLayout.addView(renderedHistory, 0);
+    }
+
+    @Override
     public void initializePresenter() {
-        String memberId = kvpMemberObject.getBaseEntityId();
-        flavor = new KvpPrEPMedicalHistoryActivityFlv(memberId);
-        presenter = new BaseAncMedicalHistoryPresenter(new PrEPMedicalHistoryInteractor(), this, memberId);
+        historyClientId = kvpMemberObject.getBaseEntityId();
+        flavor = new KvpPrEPMedicalHistoryActivityFlv(historyClientId);
+        presenter = new BaseAncMedicalHistoryPresenter(new PrEPMedicalHistoryInteractor(), this, historyClientId);
     }
 
     @Override
@@ -470,8 +529,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     if (x == latestPrEP && directStop == null) {
                         edit.setVisibility(View.VISIBLE);
                         Visit selected = visits.get(x);
-                        edit.setOnClickListener(view1 -> PrEPVisitActivity.editHistoryVisit((Activity) context,
-                                selected.getBaseEntityId(), selected.getVisitId(), selected.getFormSubmissionId()));
+                        edit.setOnClickListener(view1 -> ((PrEPMedicalHistoryActivity) context).editVisit(selected));
                     }
 
                     renderPreferredType(visits.get(x), context, visitDetailsLayout);

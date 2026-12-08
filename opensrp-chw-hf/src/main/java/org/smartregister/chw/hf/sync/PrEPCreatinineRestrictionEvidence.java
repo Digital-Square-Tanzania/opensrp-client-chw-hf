@@ -438,7 +438,18 @@ public final class PrEPCreatinineRestrictionEvidence {
         try {
             SQLiteDatabase db = repository.getReadableDatabase();
             State state = PrEPCreatinineSpecimens.recordedBy(db, clientId, visitId, submissionId);
-            if (state == null || state.resultSource == null || state.selection.revision.equals(submissionId)
+            if (state == null) {
+                Visit current = repository.getPrEPVisit(clientId, visitId, submissionId);
+                if (current == null || current.getDate().getTime() != serviceTime) {
+                    return null;
+                }
+                State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current,
+                        new JSONObject(current.getJson()));
+                return retained == null ? null : new Measurement(LocalDate.parse(retained.collectionDay),
+                        retained.resultSource.input, visitId, retained.resultSource.submissionId,
+                        retained.selection.revision, false);
+            }
+            if (state.resultSource == null || state.selection.revision.equals(submissionId)
                     || state.resultSource.recordedAt != serviceTime) {
                 return null;
             }
@@ -521,7 +532,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         boolean linked = routing != null && visit.equals(routing.opt(PrEPCreatinineRegistration.LINK_VISIT));
         require(routing == null || !routing.has(PrEPCreatinineRegistration.LINK_VISIT) || linked);
         String sql = "SELECT v.base_entity_id, v.visit_id, v.form_submission_id, v.visit_type, v.processed,"
-                + " s.submitted, v.visit_json FROM " + VisitRepository.VISIT_TABLE + " v"
+                + " s.submitted, v.visit_json, v.visit_date FROM " + VisitRepository.VISIT_TABLE + " v"
                 + " LEFT JOIN prep_visit_state s ON s.visit_id = v.visit_id"
                 + " WHERE v.visit_id = ? OR v.form_submission_id = ? LIMIT 2";
         try (Cursor rows = db.rawQuery(sql, new String[]{visit, submission})) {
@@ -531,11 +542,25 @@ public final class PrEPCreatinineRestrictionEvidence {
                 return primary;
             }
             require(client.equals(rows.getString(0)) && visit.equals(rows.getString(1))
-                    && submission.equals(rows.getString(2)) && PrEP_FOLLOWUP_VISIT.equals(rows.getString(3))
-                    && rows.getInt(4) == 1 && rows.getInt(5) == 1);
+                    && PrEP_FOLLOWUP_VISIT.equals(rows.getString(3)) && rows.getInt(4) == 1 && rows.getInt(5) == 1);
+            String currentSubmission = rows.getString(2);
             JSONObject local = new JSONObject(rows.getString(6));
+            long serviceTime = rows.getLong(7);
             require(!rows.moveToNext() && client.equals(local.opt("baseEntityId"))
-                    && submission.equals(local.opt("formSubmissionId")) && PrEP_FOLLOWUP_VISIT.equals(local.opt("eventType")));
+                    && currentSubmission.equals(local.opt("formSubmissionId"))
+                    && PrEP_FOLLOWUP_VISIT.equals(local.opt("eventType")));
+            if (!submission.equals(currentSubmission)) {
+                require(linked);
+                // A processed History replacement may retain the result without moving its provenance.
+                Visit current = new Visit();
+                current.setBaseEntityId(client);
+                current.setVisitId(visit);
+                current.setFormSubmissionId(currentSubmission);
+                current.setDate(new java.util.Date(serviceTime));
+                current.setProcessed(true);
+                State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current, local);
+                require(retained != null && submission.equals(retained.resultSource.submissionId));
+            }
             for (String key : new String[]{CAPTURE, TESTED, GIVEN, TARGET, DOCUMENTED, COLLECTION_DAY, CLEARANCE, OUTCOME,
                     PrEPCreatinineLoss.DAY}) {
                 require(Objects.equals(PrEPCreatinineRegistration.answer(primary, key),

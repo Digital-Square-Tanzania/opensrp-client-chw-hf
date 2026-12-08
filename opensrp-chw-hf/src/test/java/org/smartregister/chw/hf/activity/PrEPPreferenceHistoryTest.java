@@ -499,6 +499,61 @@ public class PrEPPreferenceHistoryTest {
         assertTrue(absent.isEmpty());
     }
 
+    @Test
+    public void historyEditReturnReloadsOnlyTheChangedVisitInBothLanguages() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            saved.clear();
+            String reasons = "reasons_not_initiating_prep";
+            String other = "other_reason_not_initiating_prep";
+            seed("older", obs("prep_status", "not_initiated"), obs(reasons, "other"), obs(other, "Older note"));
+            seed("selected", obs("prep_status", "not_initiated"),
+                    obs(reasons, "not_ready_to_start", "other"), obs(other, "Original note"));
+            View summary = openHistory(language);
+            List<String> adjacent = rowText(summary, "older");
+            assertTrue(rowText(summary, "selected").toString().contains("Original note"));
+            View edit = row(summary, "selected").findViewById(R.id.textview_edit);
+            assertTrue(edit.performClick());
+            assertEquals("History must request an edit result", 0x5100, history.lastRequest);
+
+            List<Visit> original = history.loaded;
+            Intent result = new Intent().putExtra(BASE_ENTITY_ID, CLIENT)
+                    .putExtra("prep_visit_id", "selected")
+                    .putExtra("prep_expected_submission_id", "submission-selected");
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_OK, result);
+            assertTrue(edit.performClick());
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_CANCELED, null);
+            assertTrue(edit.performClick());
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_OK,
+                    new Intent(result).putExtra("prep_visit_id", "older").putExtra("prep_expected_submission_id", "unrelated"));
+            idleMainLooper();
+            org.junit.Assert.assertSame(original, history.loaded);
+
+            Visit revised = makeVisit("selected", PrEP_FOLLOWUP_VISIT, null, new ArrayList<>(),
+                    obs("prep_status", "not_initiated"), obs(reasons, "continue_with_counselling", "other"),
+                    obs(other, "Updated note"));
+            revised.setFormSubmissionId("replacement");
+            revised.setJson(new org.json.JSONObject(revised.getJson()).put("formSubmissionId", "replacement").toString());
+            saved.set(1, revised);
+            history.loaded = null;
+            assertTrue(edit.performClick());
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_OK,
+                    result.putExtra("prep_expected_submission_id", "replacement"));
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (history.loaded == null && System.nanoTime() < deadline) {
+                idleMainLooper();
+                Thread.sleep(10);
+            }
+            assertNotNull("Returning to History must reload the changed observation", history.loaded);
+            View refreshed = history.renderView(history.loaded);
+            String selected = rowText(refreshed, "selected").toString();
+            assertTrue(selected, selected.contains("Updated note"));
+            assertTrue(selected, selected.contains("sw".equals(language)
+                    ? "Anaendelea na ushauri nasaha" : "Continue with counselling"));
+            assertFalse(selected, selected.contains("Original note"));
+            assertEquals(adjacent, rowText(refreshed, "older"));
+        }
+    }
+
     private View openHistory(String language) throws InterruptedException {
         LangUtils.saveLanguage(RuntimeEnvironment.getApplication(), language);
         View view = openHistory();
@@ -644,10 +699,18 @@ public class PrEPPreferenceHistoryTest {
     public static class HistoryActivity extends PrEPMedicalHistoryActivity {
         List<Visit> loaded;
         Intent lastLaunch;
+        int lastRequest = -1;
 
         @Override public void onDataReceived(List<Visit> data) { loaded = data; }
         @Override public void displayLoadingState(boolean loading) { }
         @Override public void startActivity(Intent intent) { lastLaunch = intent; }
+        @Override public void startActivityForResult(Intent intent, int requestCode) {
+            lastLaunch = intent;
+            lastRequest = requestCode;
+        }
+        void deliverEditResult(int request, int result, Intent data) {
+            onActivityResult(request, result, data);
+        }
 
         @Override
         public LayoutInflater getLayoutInflater() {
