@@ -64,6 +64,8 @@ import org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp;
 import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.PrEPCreatinineSpecimens;
+import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -2503,6 +2505,237 @@ public class PrEPCreatininePendingFormTest {
         }
         return count;
     }
+    @Test
+    public void refusedHistoryReplacementSubmitsFromTheOrdinaryDraft() throws Exception {
+        Visit refused = refusedHistoryDraft();
+        assertTrue(visits.isPrEPVisitDraft(refused.getVisitId()));
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(refused));
+        verifyRecoveredReplacementProcessesOnce(refused);
+    }
+
+    @Test
+    public void refusedHistoryReplacementSubmitsAfterUnchangedVisitTypeSave() throws Exception {
+        Visit refused = refusedHistoryDraft();
+        var form = new JSONObject().put("encounter_type", "PrEP Visit Type")
+                .put("metadata", new JSONObject())
+                .put("step1", new JSONObject().put("fields", new JSONArray()
+                        .put(visitTypeObservation("visit_type", "returning_client"))
+                        .put(visitTypeObservation("place", "facility"))));
+        AtomicReference<PrEPVisitInteractor.SaveOutcome> outcome = new AtomicReference<>();
+        AtomicReference<String> changed = new AtomicReference<>();
+        draftInteractor(refused).saveCard(Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE, form.toString(), form.toString(),
+                (result, visitId, submission) -> {
+                    outcome.set(result);
+                    changed.set(submission);
+                });
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+        assertNotEquals(refused.getFormSubmissionId(), changed.get());
+        Visit revised = visits.getPrEPVisit(CLIENT, refused.getVisitId(), changed.get());
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(revised));
+        verifyRecoveredReplacementProcessesOnce(refused);
+    }
+
+    @Test
+    public void refusedHistoryRecoveryRejectsAlteredRenalDetailsAndForeignSource() throws Exception {
+        Visit refused = refusedHistoryDraft();
+        db.execSQL("UPDATE visit_details SET details = '81' WHERE visit_id = ? AND visit_key = 'prep_crcl_lab_ml_min'",
+                new Object[]{refused.getVisitId()});
+        assertEquals(PrEPVisitInteractor.SaveOutcome.FAILED, submitDraft(refused));
+        db.execSQL("UPDATE visit_details SET details = '80' WHERE visit_id = ? AND visit_key = 'prep_crcl_lab_ml_min'",
+                new Object[]{refused.getVisitId()});
+        db.execSQL("UPDATE event SET baseEntityId = 'foreign-client' WHERE eventType = ?",
+                new Object[]{PrEPVisitsUtil.TEST_RESULTS_EVENT});
+        assertEquals(PrEPVisitInteractor.SaveOutcome.FAILED, submitDraft(refused));
+        Visit unchanged = visits.getPrEPVisit(CLIENT, refused.getVisitId(), refused.getFormSubmissionId());
+        assertTrue(visits.isPrEPVisitDraft(unchanged.getVisitId()));
+        assertEquals(refused.getJson(), unchanged.getJson());
+        assertEquals(2, count("event"));
+        assertEquals(2, count("prep_creatinine_specimen_revision"));
+    }
+
+    private void verifyRecoveredReplacementProcessesOnce(Visit refused) throws Exception {
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(refused.getVisitId(), submitted.getVisitId());
+        assertEquals(refused.getDate(), submitted.getDate());
+        assertEquals("11.0", PrEPDiabetesScreening.readSubmitted(visits, submitted).glucose);
+        assertEquals(PrEPVisitInteractor.SaveOutcome.FAILED, submitDraft(refused));
+        bindLocalProcessProjection();
+        PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
+                PrEPVisitsUtil.class, "processingReceipt");
+        try {
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+            PrEPProcessingReceipt.processSelectedVisit(submitted);
+            Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+            assertTrue(processed.getProcessed());
+            assertEquals("continue_with_counselling", answer(processed, "reasons_not_initiating_prep"));
+            assertEquals("80", answer(processed, "prep_crcl_canonical_ml_min"));
+            assertEquals(3, count("event"));
+            assertEquals(2, count("prep_creatinine_specimen_revision"));
+            assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
+            assertEquals(1, count("ec_prep_followup"));
+            try (var row = db.rawQuery("SELECT syncStatus FROM event WHERE formSubmissionId = ?",
+                    new String[]{processed.getFormSubmissionId()})) {
+                assertTrue(row.moveToFirst());
+                assertEquals("Unsynced", row.getString(0));
+            }
+            PrEPProcessingReceipt.processSelectedVisit(processed);
+            assertEquals(3, count("event"));
+            assertEquals(1, count("ec_prep_followup"));
+        } finally {
+            PrEPVisitsUtil.setProcessingReceipt(prior);
+        }
+    }
+
+    private void bindLocalProcessProjection() throws Exception {
+        db.execSQL("ALTER TABLE ec_family_member ADD COLUMN sync_location_id TEXT");
+        var helper = mock(org.smartregister.sync.helper.ECSyncHelper.class);
+        org.mockito.Mockito.doAnswer(call -> {
+            JSONObject json = call.getArgument(1);
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, ?, ?)", new Object[]{json.getString("formSubmissionId"),
+                    json.getString("baseEntityId"), json.getString("eventType"),
+                    org.smartregister.repository.BaseRepository.TYPE_Unprocessed, json.toString()});
+            return null;
+        }).when(helper).addEvent(anyString(), org.mockito.ArgumentMatchers.any(JSONObject.class));
+        when(helper.getEvents(org.mockito.ArgumentMatchers.anyList())).thenAnswer(call -> {
+            List<org.smartregister.domain.db.EventClient> found = new ArrayList<>();
+            for (String submission : call.<List<String>>getArgument(0)) {
+                try (var row = db.rawQuery("SELECT eventType FROM event WHERE formSubmissionId = ?", new String[]{submission})) {
+                    if (row.moveToFirst()) {
+                        var event = new org.smartregister.domain.Event().withBaseEntityId(CLIENT)
+                                .withFormSubmissionId(submission).withEventType(row.getString(0));
+                        found.add(new org.smartregister.domain.db.EventClient(event, null));
+                    }
+                }
+            }
+            return found;
+        });
+        var processor = mock(org.smartregister.sync.ClientProcessorForJava.class);
+        Class<?> projectionType = Class.forName(PrEPProcessingReceipt.class.getName() + "$Projection");
+        var apply = PrEPProcessingReceipt.class.getDeclaredMethod("process", SQLiteDatabase.class,
+                org.smartregister.domain.Event.class, projectionType, Runnable.class);
+        apply.setAccessible(true);
+        org.mockito.Mockito.doAnswer(call -> {
+            for (var item : call.<List<org.smartregister.domain.db.EventClient>>getArgument(0)) {
+                var event = item.getEvent();
+                assertEquals(PrEP_FOLLOWUP_VISIT, event.getEventType());
+                var project = Proxy.newProxyInstance(projectionType.getClassLoader(), new Class<?>[]{projectionType},
+                        (proxy, method, args) -> {
+                            db.execSQL("INSERT INTO ec_prep_followup VALUES (?, ?)",
+                                    new Object[]{event.getFormSubmissionId(), CLIENT});
+                            db.execSQL("UPDATE event SET syncStatus = 'Unsynced' WHERE formSubmissionId = ?",
+                                    new Object[]{event.getFormSubmissionId()});
+                            return null;
+                        });
+                assertEquals(true, apply.invoke(null, db, event, project, (Runnable) () -> {}));
+            }
+            return null;
+        }).when(processor).processClient(org.mockito.ArgumentMatchers.anyList());
+        inject(KvpLibrary.class, KvpLibrary.getInstance(), "syncHelper", helper);
+        inject(KvpLibrary.class, KvpLibrary.getInstance(), "clientProcessorForJava", processor);
+    }
+
+    private static JSONObject visitTypeObservation(String field, String value) throws Exception {
+        return new JSONObject().put("key", field).put("value", value).put("type", "native_radio")
+                .put("openmrs_entity", "concept").put("openmrs_entity_id", field);
+    }
+
+    private PrEPVisitInteractor.SaveOutcome submitDraft(Visit draft) throws Exception {
+        AtomicReference<PrEPVisitInteractor.SaveOutcome> outcome = new AtomicReference<>();
+        draftInteractor(draft).submitSelectedVisit((result, visit, submission) -> outcome.set(result));
+        return outcome.get();
+    }
+
+    private PrEPVisitInteractor draftInteractor(Visit draft) throws Exception {
+        var interactor = new PrEPVisitInteractor(PrEPVisitInteractor.deviceDay(
+                new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault()), false,
+                draft.getVisitId(), draft.getFormSubmissionId());
+        MemberObject member = mock(MemberObject.class);
+        when(member.getBaseEntityId()).thenReturn(CLIENT);
+        when(member.getGender()).thenReturn("Male");
+        inject(BaseKvpVisitInteractor.class, interactor, "memberObject", member);
+        inject(BaseKvpVisitInteractor.class, interactor, "context", RuntimeEnvironment.getApplication());
+        inject(BaseKvpVisitInteractor.class, interactor, "appExecutors",
+                new AppExecutors(Runnable::run, Runnable::run, Runnable::run));
+        inject(PrEPVisitInteractor.class, interactor, "clientVisitType", "returning_client");
+        inject(PrEPVisitInteractor.class, interactor, "callBack", mock(BaseKvpVisitContract.InteractorCallBack.class));
+        return interactor;
+    }
+
+    private Visit refusedHistoryDraft() throws Exception {
+        long now = Instant.now().toEpochMilli();
+        assertTrue(SystemClock.setCurrentTimeMillis(now));
+        long service = now - TimeUnit.DAYS.toMillis(2);
+        DateTimeUtils.setCurrentMillisFixed(service);
+        var zone = org.joda.time.DateTimeZone.forID("Africa/Dar_es_Salaam");
+        var day = new LocalDate(service, zone);
+        var dates = org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy");
+        Visit original = draft("refused-reason-revision", "returning_client",
+                obs("diabetes_screening", "screened"),
+                new Obs("concept", "text", PrEPScreeningDiabetes.GLUCOSE, "", List.of("11.0"),
+                        List.of(), null, PrEPScreeningDiabetes.SCREENED_GLUCOSE),
+                obs("prep_status", "not_initiated"), obs("reasons_not_initiating_prep", "not_ready_to_start"),
+                obs("condoms_given", "no"), obs("next_visit_date", dates.print(day.plusDays(1))),
+                obs("client_weight", "60"), obs("prep_hiv_result", "negative"),
+                obs("tested_crcl", "yes"), obs(GIVEN, "yes"), obs("prep_crcl_documented_specimen", "yes"),
+                obs("prep_crcl_collection_documented", "yes"), obs("prep_crcl_collection_day", dates.print(day)),
+                obs("prep_crcl_method", "lab"), obs("prep_crcl_lab_ml_min", "80"),
+                obs("prep_crcl_canonical_ml_min", "80"), obs("prep_crcl_exact_outcome", "at_least_60"));
+        String visit = original.getVisitId();
+        String primary = original.getFormSubmissionId();
+        String specimen = visit + "-crcl";
+        Event source = GSON.fromJson(original.getJson(), Event.class);
+        source.addDetails(PrEPCreatinineRegistration.LINK_VISIT, visit);
+        String sourceJson = historyFixtureJson(source, service);
+        db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
+                new Object[]{sourceJson, visit});
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{visit});
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                new Object[]{primary, CLIENT, PrEP_FOLLOWUP_VISIT, sourceJson});
+        String companionId = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + primary)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        var companion = new org.smartregister.domain.Event().withBaseEntityId(CLIENT)
+                .withFormSubmissionId(companionId).withEventType(PrEPVisitsUtil.TEST_RESULTS_EVENT)
+                .withEntityType("ec_prep_hepatitis_and_crcl_test_results");
+        companion.addDetails(PrEPCreatinineRegistration.LINK_VISIT, visit);
+        companion.addDetails("prep_crcl_capture_submission_v1", primary);
+        for (Obs observation : List.of(obs("visit_id", specimen), obs("test_type", "crcl"))) {
+            companion.addObs(GSON.fromJson(GSON.toJson(observation), org.smartregister.domain.Obs.class));
+        }
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                new Object[]{companionId, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
+        var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
+                org.smartregister.domain.Event.class,
+                Class.forName("org.smartregister.chw.hf.sync.PrEPCreatinineMutation$Decoder"));
+        apply.setAccessible(true);
+        apply.invoke(null, db, companion, null);
+        db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results VALUES (?, ?, ?, ?, ?, 'crcl')",
+                new Object[]{CLIENT, specimen, companionId, "normal", dates.print(day)});
+
+        PrEPVisitRevisions.linkReplacement(source, primary);
+        source.setFormSubmissionId("refused-history-replacement");
+        source.getObs().removeIf(item -> "reasons_not_initiating_prep".equals(item.getFormSubmissionField()));
+        source.addObs(obs("reasons_not_initiating_prep", "continue_with_counselling"));
+        Visit revised = NCUtil.eventToVisit(source, visit);
+        revised.setDate(new Date(service));
+        revised.setCreatedAt(new Date(service));
+        revised.setUpdatedAt(new Date(service));
+        revised.setJson(historyFixtureJson(source, service));
+        revised.setPreProcessedJson(revised.getJson());
+        PrEPVisitRevisions.replace(visits, visits.getPrEPVisit(CLIENT, visit, primary), revised);
+        var reopen = PrEPProcessingReceipt.class.getDeclaredMethod("reopenRefusedCollection",
+                SQLiteDatabase.class, Visit.class);
+        reopen.setAccessible(true);
+        assertEquals(true, reopen.invoke(null, db, revised));
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        return visits.getPrEPVisit(CLIENT, visit, revised.getFormSubmissionId());
+    }
+
+    private static String historyFixtureJson(Event event, long recordedAt) throws Exception {
+        String utc = new org.joda.time.DateTime(recordedAt, org.joda.time.DateTimeZone.UTC)
+                .toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ");
+        return new JSONObject(GSON.toJson(event)).put("eventDate", utc).toString();
+    }
+
     @Test
     public void previouslySavedGlucoseRoundTrips() throws Exception {
         assertPreviouslySavedGlucose("11.0001", true);

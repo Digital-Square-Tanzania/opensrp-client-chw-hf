@@ -29,6 +29,7 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.Consumer;
@@ -36,6 +37,7 @@ import java.util.function.Consumer;
 public final class PrEPVisitRevisions {
     private static final String ANCESTORS = "kituoniPrepSupersededSubmissions";
     private static final String REOPENED_ANCESTORS = "kituoniPrepReopenedScreeningAncestors";
+    private static final String REFUSED_COLLECTION_ANCESTORS = "kituoniPrepRefusedCollectionAncestors";
     private static final String RETIRED = "prep_superseded_submission";
     private static final String EXACT_VISIT = "base_entity_id = ? AND visit_type = ? AND form_submission_id = ?";
     private static final Gson GSON = new Gson();
@@ -108,26 +110,155 @@ public final class PrEPVisitRevisions {
         return event != null && event.getDetails() != null && event.getDetails().containsKey(REOPENED_ANCESTORS);
     }
 
+    public static boolean isRefusedCollectionDraft(Visit draft) {
+        if (draft == null) {
+            return false;
+        }
+        Map<String, String> details = GSON.fromJson(draft.getJson(), Event.class).getDetails();
+        return details != null && details.containsKey(REFUSED_COLLECTION_ANCESTORS);
+    }
+
+    /**
+     * Earlier Process refusal cleared the submitted state but left its wire revision key in the draft.
+     * Move that key to a local draft key only after verifying the exact original specimen and lineage.
+     */
+    public static Visit recoverRefusedCollectionDraft(VisitRepository repository, Visit draft) throws JSONException {
+        if (draft == null) {
+            return null;
+        }
+        JSONObject source = new JSONObject(draft.getJson());
+        JSONObject routing = source.optJSONObject("details");
+        if (routing == null || !routing.has(ANCESTORS)) {
+            return draft;
+        }
+        SQLiteDatabase db = repository.getWritableDatabase();
+        String visit = draft.getVisitId();
+        String client = draft.getBaseEntityId();
+        String submission = draft.getFormSubmissionId();
+        if (routing.has(REFUSED_COLLECTION_ANCESTORS) || routing.has(REOPENED_ANCESTORS)
+                || !sameDraftSnapshots(draft)) {
+            throw new IllegalStateException("The refused PrEP selection has inconsistent revision snapshots");
+        }
+        db.beginTransactionNonExclusive();
+        try {
+            String scope = "visit_id = ? AND base_entity_id = ? AND visit_type = ? AND form_submission_id = ?"
+                    + " AND processed = 0 AND visit_json = ? AND pre_processed = ?"
+                    + " AND EXISTS (SELECT 1 FROM prep_visit_state s WHERE s.visit_id = ? AND s.submitted = 0)";
+            String[] arguments = {visit, client, PrEP_FOLLOWUP_VISIT, submission, draft.getJson(),
+                    draft.getPreProcessedJson(), visit};
+            try (Cursor rows = db.query(VisitRepository.VISIT_TABLE, new String[]{"visit_id"},
+                    scope, arguments, null, null, null)) {
+                if (rows.getCount() != 1) {
+                    throw new IllegalStateException("The refused PrEP draft changed");
+                }
+            }
+            requireUnqueued(db, submission);
+            verifyRefusedCollection(db, draft);
+            ContentValues values = new ContentValues();
+            values.put("visit_json", reopenSnapshot(draft.getJson(), REFUSED_COLLECTION_ANCESTORS));
+            values.put("pre_processed", reopenSnapshot(draft.getPreProcessedJson(), REFUSED_COLLECTION_ANCESTORS));
+            if (db.update(VisitRepository.VISIT_TABLE, values, scope, arguments) != 1) {
+                throw new IllegalStateException("The refused PrEP draft changed during recovery");
+            }
+            Visit current = repository.getPrEPVisit(client, visit, submission);
+            if (current == null) {
+                throw new IllegalStateException("The recovered PrEP draft is unavailable");
+            }
+            db.setTransactionSuccessful();
+            return current;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private static boolean sameDraftSnapshots(Visit draft) {
+        JsonElement saved = JsonParser.parseString(draft.getJson());
+        JsonElement staged = JsonParser.parseString(draft.getPreProcessedJson());
+        if (!saved.isJsonObject() || !staged.isJsonObject()) {
+            return false;
+        }
+        for (String key : new String[]{"baseEntityId", "formSubmissionId", "eventType", "eventDate", "details", "obs"}) {
+            if (!Objects.equals(saved.getAsJsonObject().get(key), staged.getAsJsonObject().get(key))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void requireUnqueued(SQLiteDatabase db, String submission) {
+        try (Cursor queued = db.rawQuery("SELECT 1 FROM event WHERE formSubmissionId IN (?, ?) LIMIT 1",
+                new String[]{submission, PrEPCreatinineRegistration.derivedCompanion(submission)})) {
+            if (queued.moveToFirst()) {
+                throw new IllegalStateException("The refused PrEP draft already has a queued event");
+            }
+        }
+    }
+
+    public static void verifyRefusedCollectionWrite(SQLiteDatabase db, Visit previous, Visit replacement)
+            throws JSONException {
+        try (Cursor selected = db.query(VisitRepository.VISIT_TABLE, new String[]{"visit_id"},
+                "base_entity_id = ? AND visit_type = ? AND visit_id = ? AND form_submission_id = ?"
+                        + " AND processed = 0 AND visit_json = ? AND pre_processed = ?",
+                new String[]{previous.getBaseEntityId(), PrEP_FOLLOWUP_VISIT, previous.getVisitId(), previous.getFormSubmissionId(),
+                        previous.getJson(), previous.getPreProcessedJson()}, null, null, null)) {
+            if (selected.getCount() != 1) {
+                throw new IllegalStateException("The recovered PrEP draft changed before Save");
+            }
+        }
+        requireUnqueued(db, previous.getFormSubmissionId());
+        if (!sameDraftSnapshots(replacement)) {
+            throw new IllegalStateException("The recovered PrEP replacement does not match its staged snapshot");
+        }
+        verifyRefusedCollection(db, replacement);
+    }
+
+    private static void verifyRefusedCollection(SQLiteDatabase db, Visit visit) throws JSONException {
+        JSONObject source = new JSONObject(visit.getJson());
+        Event event = GSON.fromJson(visit.getJson(), Event.class);
+        restoreReopenedAncestry(db, event);
+        List<String> lineage = ancestors(event.getDetails(), visit.getFormSubmissionId());
+        if (lineage.isEmpty() || lineage.stream().anyMatch(id -> !isRetired(db, visit.getBaseEntityId(), id))) {
+            throw new IllegalStateException("The refused PrEP draft lacks its original local revision chain");
+        }
+        source.getJSONObject("details").put(ANCESTORS, event.getDetails().get(ANCESTORS));
+        if (PrEPCreatinineRegistration.retainedHistoryResult(db, visit, source) == null) {
+            throw new IllegalStateException("The refused PrEP draft lacks an unchanged verified creatinine result");
+        }
+    }
+
     public static void restoreReopenedAncestry(VisitRepository repository, Event event) {
-        if (!isReopenedScreening(event)) {
+        if (event != null && event.getDetails() != null
+                && (event.getDetails().containsKey(REOPENED_ANCESTORS)
+                || event.getDetails().containsKey(REFUSED_COLLECTION_ANCESTORS))) {
+            restoreReopenedAncestry(repository.getReadableDatabase(), event);
+        }
+    }
+
+    private static void restoreReopenedAncestry(SQLiteDatabase db, Event event) {
+        Map<String, String> details = event.getDetails();
+        if (details == null) {
             return;
         }
-        Map<String, String> details = event.getDetails();
-        String lineage = details.get(REOPENED_ANCESTORS);
+        String key = details.containsKey(REFUSED_COLLECTION_ANCESTORS) ? REFUSED_COLLECTION_ANCESTORS : REOPENED_ANCESTORS;
+        if (!details.containsKey(key)) {
+            return;
+        }
+        String lineage = details.get(key);
         List<String> chain = ancestors(Collections.singletonMap(ANCESTORS, lineage), event.getFormSubmissionId());
-        if (details.containsKey(ANCESTORS) || chain.isEmpty()
-                || chain.stream().anyMatch(id -> !isRetired(repository.getReadableDatabase(), event.getBaseEntityId(), id))) {
+        if (details.containsKey(ANCESTORS)
+                || (details.containsKey(REOPENED_ANCESTORS) && details.containsKey(REFUSED_COLLECTION_ANCESTORS))
+                || chain.isEmpty() || chain.stream().anyMatch(id -> !isRetired(db, event.getBaseEntityId(), id))) {
             throw new IllegalStateException("The reopened PrEP visit has unverified revision history");
         }
-        details.remove(REOPENED_ANCESTORS);
+        details.remove(key);
         event.addDetails(ANCESTORS, lineage);
     }
 
-    private static String reopenSnapshot(String payload) {
+    private static String reopenSnapshot(String payload, String draftKey) {
         try {
             JSONObject event = new JSONObject(payload);
             JSONObject details = event.getJSONObject("details");
-            details.put(REOPENED_ANCESTORS, details.getString(ANCESTORS));
+            details.put(draftKey, details.getString(ANCESTORS));
             details.remove(ANCESTORS);
             return event.toString();
         } catch (JSONException e) {
@@ -147,8 +278,8 @@ public final class PrEPVisitRevisions {
         if (reopen) {
             // The shared draft readers reserve the submitted-revision key for submitted rows.
             // Retain the ancestry in the local draft and restore its wire key at final Submit.
-            replacement.setJson(reopenSnapshot(replacement.getJson()));
-            replacement.setPreProcessedJson(reopenSnapshot(replacement.getPreProcessedJson()));
+            replacement.setJson(reopenSnapshot(replacement.getJson(), REOPENED_ANCESTORS));
+            replacement.setPreProcessedJson(reopenSnapshot(replacement.getPreProcessedJson(), REOPENED_ANCESTORS));
         }
         SQLiteDatabase database = repository.getWritableDatabase();
         database.beginTransactionNonExclusive();
