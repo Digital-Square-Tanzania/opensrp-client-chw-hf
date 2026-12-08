@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class PrEPVisitRevisions {
     private static final String ANCESTORS = "kituoniPrepSupersededSubmissions";
@@ -215,7 +216,7 @@ public final class PrEPVisitRevisions {
     private static void verifyRefusedCollection(SQLiteDatabase db, Visit visit) throws JSONException {
         JSONObject source = new JSONObject(visit.getJson());
         Event event = GSON.fromJson(visit.getJson(), Event.class);
-        restoreReopenedAncestry(db, event);
+        restoreReopenedAncestry(event, () -> db);
         List<String> lineage = ancestors(event.getDetails(), visit.getFormSubmissionId());
         if (lineage.isEmpty() || lineage.stream().anyMatch(id -> !isRetired(db, visit.getBaseEntityId(), id))) {
             throw new IllegalStateException("The refused PrEP draft lacks its original local revision chain");
@@ -227,15 +228,11 @@ public final class PrEPVisitRevisions {
     }
 
     public static void restoreReopenedAncestry(VisitRepository repository, Event event) {
-        if (event != null && event.getDetails() != null
-                && (event.getDetails().containsKey(REOPENED_ANCESTORS)
-                || event.getDetails().containsKey(REFUSED_COLLECTION_ANCESTORS))) {
-            restoreReopenedAncestry(repository.getReadableDatabase(), event);
-        }
+        restoreReopenedAncestry(event, () -> repository.getReadableDatabase());
     }
 
-    private static void restoreReopenedAncestry(SQLiteDatabase db, Event event) {
-        Map<String, String> details = event.getDetails();
+    private static void restoreReopenedAncestry(Event event, Supplier<SQLiteDatabase> readableDatabase) {
+        Map<String, String> details = event == null ? null : event.getDetails();
         if (details == null) {
             return;
         }
@@ -247,7 +244,11 @@ public final class PrEPVisitRevisions {
         List<String> chain = ancestors(Collections.singletonMap(ANCESTORS, lineage), event.getFormSubmissionId());
         if (details.containsKey(ANCESTORS)
                 || (details.containsKey(REOPENED_ANCESTORS) && details.containsKey(REFUSED_COLLECTION_ANCESTORS))
-                || chain.isEmpty() || chain.stream().anyMatch(id -> !isRetired(db, event.getBaseEntityId(), id))) {
+                || chain.isEmpty()) {
+            throw new IllegalStateException("The reopened PrEP visit has unverified revision history");
+        }
+        SQLiteDatabase db = readableDatabase.get();
+        if (chain.stream().anyMatch(id -> !isRetired(db, event.getBaseEntityId(), id))) {
             throw new IllegalStateException("The reopened PrEP visit has unverified revision history");
         }
         details.remove(key);
