@@ -2506,6 +2506,97 @@ public class PrEPCreatininePendingFormTest {
         return count;
     }
     @Test
+    public void retainedHighWithHistoricHiddenTreatmentPassesNativeSaveAndSubmit() throws Exception {
+        Visit legacy = retainedHighWithUnverifiedHistory();
+        assertNull(PrEPDiabetesScreening.readDraft(visits, legacy));
+        Visit saved;
+        try (Screening screening = launch(legacy, "returning_client", "en")) {
+            var form = screening.form();
+            assertEquals("unverified", form.getmJSONObject().getJSONObject("global").getString("prep_diabetes_evidence"));
+            assertFalse(widget(form, View.class, "diabetes_treatment_new", null).isShown());
+            boolean referral = widget(form, View.class, "diabetes_high", null).isShown();
+            if (!referral) {
+                var fragment = (com.vijay.jsonwizard.fragments.JsonFormFragment)
+                        form.getSupportFragmentManager().findFragmentById(com.vijay.jsonwizard.R.id.container);
+                fragment.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
+                idle();
+                assertNotNull("Missing referral. Native Save errors: " + fragment.getPresenter().getInvalidFields(),
+                        Shadow.<ShadowActivity>extract(form).getResultIntent());
+            }
+            finishGlucoseReopenAnswers(form);
+            try {
+                saved = screening.save();
+            } catch (AssertionError refused) {
+                throw new AssertionError("Native Save refused the unchanged historic high, referral visible=" + referral, refused);
+            }
+            assertTrue(referral);
+        }
+        assertNull(answer(saved, "diabetes_treatment"));
+        assertEquals("screened|11.0001", new JSONObject(saved.getJson()).getJSONObject("details")
+                .getString(PrEPDiabetesScreening.HIDDEN_TREATMENT_EVIDENCE));
+        assertEquals("11.0001", answer(saved, PrEPScreeningDiabetes.SCREENED_GLUCOSE));
+        try (Screening reopened = launch(saved, "returning_client", "sw")) {
+            assertTrue(widget(reopened.form(), View.class, "diabetes_high", null).isShown());
+            assertFalse(widget(reopened.form(), View.class, "diabetes_treatment_new", null).isShown());
+        }
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        processGlucoseFixture(submitted);
+        Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+        assertTrue(processed.getProcessed());
+        assertEquals("11.0001", PrEPDiabetesScreening.readSubmitted(visits, processed).glucose);
+    }
+
+    private Visit retainedHighWithUnverifiedHistory() throws Exception {
+        long now = Instant.now().toEpochMilli();
+        DateTimeUtils.setCurrentMillisFixed(now - TimeUnit.DAYS.toMillis(1));
+        Visit prior = draft("unverified-treatment-source", "returning_client", obs("diabetes_treatment", "continuing"));
+        db.execSQL("UPDATE visits SET pre_processed = '', processed = 1 WHERE visit_id = ?", new Object[]{prior.getVisitId()});
+        db.execSQL("UPDATE prep_visit_state SET submitted = 2 WHERE visit_id = ?", new Object[]{prior.getVisitId()});
+        assertTrue(SystemClock.setCurrentTimeMillis(now));
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        return olderGlucoseDraft("11.0001", false);
+    }
+
+    @Test
+    public void retainedHighWithoutHistoricHoldDoesNotBypassNativeLengthValidation() throws Exception {
+        Visit legacy = olderGlucoseDraft("11.0001", false);
+        try (Screening screening = launch(legacy, "returning_client", "en")) {
+            var form = screening.form();
+            assertEquals("no_history", form.getmJSONObject().getJSONObject("global").getString("prep_diabetes_evidence"));
+            assertFalse(widget(form, View.class, "diabetes_high", null).isShown());
+            PrEPPreferredTypeFormTest.assertRejected(form, PrEPScreeningDiabetes.SCREENED_GLUCOSE,
+                    field(form.getmJSONObject(), PrEPScreeningDiabetes.SCREENED_GLUCOSE).getJSONObject("v_max_length").getString("err"));
+        }
+        assertNotNull(visits.getPrEPVisit(CLIENT, legacy.getVisitId(), legacy.getFormSubmissionId()));
+    }
+
+    @Test
+    public void retainedHighWithChangedDetailOrStaleSubmissionDoesNotSave() throws Exception {
+        Visit legacy = retainedHighWithUnverifiedHistory();
+        try (Screening screening = launch(legacy, "returning_client", "en")) {
+            assertTrue(widget(screening.form(), View.class, "diabetes_high", null).isShown());
+            finishGlucoseReopenAnswers(screening.form());
+            db.execSQL("UPDATE visit_details SET details = '11.0002' WHERE visit_id = ? AND visit_key = ?",
+                    new Object[]{legacy.getVisitId(), PrEPScreeningDiabetes.SCREENED_GLUCOSE});
+            screening.returnResult();
+            assertNotNull(screening.host.error);
+            assertEquals(legacy.getFormSubmissionId(), screening.submission());
+        }
+        db.execSQL("UPDATE visit_details SET details = '11.0001' WHERE visit_id = ? AND visit_key = ?",
+                new Object[]{legacy.getVisitId(), PrEPScreeningDiabetes.SCREENED_GLUCOSE});
+        try (Screening screening = launch(legacy, "returning_client", "en")) {
+            finishGlucoseReopenAnswers(screening.form());
+            db.execSQL("UPDATE visits SET form_submission_id = 'replacement-by-another-writer' WHERE visit_id = ?",
+                    new Object[]{legacy.getVisitId()});
+            screening.returnResult();
+            assertNotNull(screening.host.error);
+            assertEquals(legacy.getFormSubmissionId(), screening.submission());
+        }
+        assertEquals(0, count("event"));
+    }
+
+    @Test
     public void refusedHistoryReplacementSubmitsFromTheOrdinaryDraft() throws Exception {
         Visit refused = refusedHistoryDraft();
         assertTrue(visits.isPrEPVisitDraft(refused.getVisitId()));
