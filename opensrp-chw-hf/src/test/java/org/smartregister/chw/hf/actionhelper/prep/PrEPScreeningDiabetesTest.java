@@ -31,12 +31,16 @@ public class PrEPScreeningDiabetesTest {
     @Test
     public void usesStrictDecimalThresholdAndTriStateContext() {
         assertEquals(Boolean.TRUE, PrEPScreeningDiabetes.diabetesContext("screened", "12"));
-        assertEquals(Boolean.TRUE, PrEPScreeningDiabetes.diabetesContext("screened", "11.0000000000000001"));
+        assertEquals(Boolean.TRUE, PrEPScreeningDiabetes.diabetesContext("screened", "11.1"));
+        assertEquals(Boolean.TRUE, PrEPScreeningDiabetes.diabetesContext("screened", "11.01"));
+        assertNull(PrEPScreeningDiabetes.diabetesContext("screened", "11.001"));
+        assertNull(PrEPScreeningDiabetes.diabetesContext("screened", "11.0000000000000001"));
         assertEquals(Boolean.FALSE, PrEPScreeningDiabetes.diabetesContext("screened", 6));
         assertEquals(Boolean.FALSE, PrEPScreeningDiabetes.diabetesContext("screened", "11.0"));
         assertEquals(Boolean.TRUE, PrEPScreeningDiabetes.diabetesContext("already_has_diabetes", null));
         assertEquals(Boolean.TRUE, PrEPScreeningDiabetes.diabetesContext("already_has_diabetes", "6"));
         assertNull(PrEPScreeningDiabetes.diabetesContext("not_screened", "12"));
+        assertNull(PrEPScreeningDiabetes.diabetesContext("screened", null));
         assertNull(PrEPScreeningDiabetes.diabetesContext("screened", ""));
         assertNull(PrEPScreeningDiabetes.diabetesContext("screened", "."));
         assertNull(PrEPScreeningDiabetes.diabetesContext("screened", "invalid"));

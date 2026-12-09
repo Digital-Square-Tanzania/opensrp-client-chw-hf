@@ -28,12 +28,15 @@ public final class PrEPCreatinineCapture {
     public static final String CLEARANCE = "prep_crcl_canonical_ml_min";
     static final String RESULT_AGE = "prep_crcl_result_age";
     static final String RESULT_SEX = "prep_crcl_result_sex";
+    static final String RESULT_WEIGHT = "prep_crcl_result_weight";
     static final String OUTCOME = "prep_crcl_exact_outcome";
     public static final String CAPTURE = "prep_crcl_documented_specimen";
     static final String TARGET = "prep_crcl_exact_pending_revision";
     private static final String PENDING_MODE = "prep_crcl_pending_mode";
     private static final String OPENED_REVISION = "prep_crcl_opened_pending_revision";
     private static final String METHOD = "prep_crcl_method";
+    static final String ENTRY_METHOD = "prep_crcl_entry_method";
+    static final String SERUM_WEIGHT = "prep_crcl_serum_weight";
     private static final String TESTED = "tested_crcl";
     private static final String GIVEN = "crcl_result_given";
     private static final List<String> RESULT_INPUTS = List.of(METHOD, "prep_crcl_lab_ml_min",
@@ -53,21 +56,21 @@ public final class PrEPCreatinineCapture {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         String savedTarget = answer(saved, TARGET);
         PrEPCreatinineSpecimens.State single = pending.size() == 1 ? pending.get(0) : null;
-        if ((!pending.isEmpty() || savedTarget != null)
-                && (single == null || !single.selection.revision.equals(savedTarget))) {
-            for (String key : RESULT_INPUTS) {
-                clearValue(fields, key);
-            }
+        boolean changedSpecimen = (!pending.isEmpty() || savedTarget != null)
+                && (single == null || !single.selection.revision.equals(savedTarget));
+        if (changedSpecimen) {
             for (String key : List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, "crcl_test_date")) {
                 clearValue(fields, key);
             }
         }
+        prepareInputs(global, fields, changedSpecimen ? null : saved);
         if (pending.size() > 1) {
             global.put(PENDING_MODE, "multiple");
             return;
         }
         if (single != null) {
-            global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision);
+            global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision)
+                    .put("prep_crcl_opened_collection_day", single.collectionDay);
             global.put("should_record_crcl_tests", true);
             clearValue(fields, TESTED);
             JSONObject question = JsonFormUtils.getFieldJSONObject(fields, GIVEN);
@@ -93,6 +96,33 @@ public final class PrEPCreatinineCapture {
         }
     }
 
+    private static void prepareInputs(JSONObject global, JSONArray fields, Event saved) throws JSONException {
+        boolean hasResult = "yes".equals(answer(saved, TESTED)) && "yes".equals(answer(saved, GIVEN));
+        String savedMethod = hasResult ? answer(saved, METHOD) : null;
+        boolean serum = "serum".equals(savedMethod);
+        global.put(ENTRY_METHOD, serum ? "serum" : "lab");
+        if (serum) {
+            global.put("prep_crcl_age", answer(saved, RESULT_AGE));
+            global.put("prep_crcl_sex", answer(saved, RESULT_SEX));
+            global.put(SERUM_WEIGHT, serumWeight(answer(saved, RESULT_WEIGHT), answer(saved, "client_weight")));
+        }
+        for (int index = fields.length() - 1; index >= 0; index--) {
+            JSONObject field = fields.getJSONObject(index);
+            String key = field.getString("key");
+            if (METHOD.equals(key)) {
+                fields.remove(index);
+            } else if (RESULT_INPUTS.contains(key)) {
+                // Relevance keeps the other inputs hidden. The rules engine still needs their facts.
+                boolean matchingMethod = "prep_crcl_lab_ml_min".equals(key) ? "lab".equals(savedMethod) : serum;
+                field.put("value", matchingMethod ? answer(saved, key) : null);
+            }
+        }
+    }
+
+    static String serumWeight(String savedWeight, String visitWeight) {
+        return savedWeight == null ? visitWeight : savedWeight;
+    }
+
     private static void clearValue(JSONArray fields, String key) {
         JSONObject field = JsonFormUtils.getFieldJSONObject(fields, key);
         if (field != null) {
@@ -111,6 +141,14 @@ public final class PrEPCreatinineCapture {
                 && PrEPCreatinineLoss.choice(replacement) == null;
     }
 
+    public static boolean hasReturnedResult(String mode, String revision, String tested, String given, String kidney,
+                                            String nephrotoxicDrugs, String lost, String replacement) {
+        return ("no_disease".equals(kidney) || "treated".equals(kidney)) && "yes".equals(given)
+                && canAskPendingResult(nephrotoxicDrugs, lost, replacement)
+                && ("single".equals(mode) && revision != null && !revision.isEmpty()
+                || (mode == null || mode.isEmpty()) && "yes".equals(tested));
+    }
+
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
                                    SQLiteDatabase db) throws JSONException {
         JSONObject global = prepared.getJSONObject("global");
@@ -119,9 +157,16 @@ public final class PrEPCreatinineCapture {
             return;
         }
         boolean single = "single".equals(global.optString(PENDING_MODE));
-        boolean screened = single ? canAskPendingResult(answer(card, "nephrotoxic_drugs"),
+        String tested = answer(card, TESTED);
+        String nephrotoxic = answer(card, "nephrotoxic_drugs");
+        boolean captureAllowed = !"not_treated".equals(answer(card, "kidney_disease")) && !"yes".equals(nephrotoxic);
+        boolean screened = captureAllowed && (single ? canAskPendingResult(nephrotoxic,
                 answer(card, PrEPCreatinineLoss.LOST), answer(card, PrEPCreatinineLoss.REPLACE))
-                : "yes".equals(answer(card, TESTED));
+                : "yes".equals(tested));
+        if (!captureAllowed && "yes".equals(tested)) {
+            changed.add(TESTED);
+            card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField()));
+        }
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, card.getBaseEntityId());
         PrEPCreatinineSpecimens.State target = null;
         if (screened) {
@@ -139,6 +184,14 @@ public final class PrEPCreatinineCapture {
         String given = answer(card, GIVEN);
         String supplied = answer(card, COLLECTION_DAY);
         boolean explicitlyDocumented = "yes".equals(answer(card, DOCUMENTED));
+        if (!screened || !"yes".equals(given)) {
+            changed.addAll(RESULT_INPUTS);
+            card.getObs().removeIf(obs -> RESULT_INPUTS.contains(obs.getFormSubmissionField()));
+        }
+        if (!screened) {
+            changed.add(GIVEN);
+            card.getObs().removeIf(obs -> GIVEN.equals(obs.getFormSubmissionField()));
+        }
         if (single) {
             changed.add(TESTED);
             changed.add(GIVEN);
@@ -146,9 +199,7 @@ public final class PrEPCreatinineCapture {
             changed.addAll(RESULT_INPUTS);
             card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField())
                     || "crcl_test_date".equals(obs.getFormSubmissionField())
-                    || !screened && GIVEN.equals(obs.getFormSubmissionField())
-                    || (!screened || !"yes".equals(given)) && (DOCUMENTED.equals(obs.getFormSubmissionField())
-                        || RESULT_INPUTS.contains(obs.getFormSubmissionField())));
+                    || (!screened || !"yes".equals(given)) && DOCUMENTED.equals(obs.getFormSubmissionField()));
             if (!"yes".equals(given)) {
                 explicitlyDocumented = false;
             }
@@ -159,6 +210,7 @@ public final class PrEPCreatinineCapture {
         changed.add(OUTCOME);
         changed.add(RESULT_AGE);
         changed.add(RESULT_SEX);
+        changed.add(RESULT_WEIGHT);
         changed.add(CAPTURE);
         changed.add(TARGET);
         card.getObs().removeIf(obs -> isDerivedCapture(obs)
@@ -192,11 +244,23 @@ public final class PrEPCreatinineCapture {
             add(card, COLLECTION_DAY, PICKER_DATE.print(LocalDate.parse(day)));
         }
         if ("yes".equals(given)) {
-            String method = answer(card, METHOD);
+            String method = global.optString(ENTRY_METHOD, "lab");
+            String returnedMethod = answer(card, METHOD);
+            if (returnedMethod != null && !method.equals(returnedMethod)) {
+                throw new IllegalArgumentException("The returned creatinine method differs from the prepared card");
+            }
+            changed.addAll(RESULT_INPUTS);
+            boolean serum = "serum".equals(method);
+            card.getObs().removeIf(obs -> {
+                String field = obs.getFormSubmissionField();
+                return METHOD.equals(field) || serum && "prep_crcl_lab_ml_min".equals(field)
+                        || !serum && field != null && field.startsWith("prep_crcl_serum_");
+            });
             String lab = answer(card, "prep_crcl_lab_ml_min");
             String age = global.optString("prep_crcl_age");
             String sex = global.optString("prep_crcl_sex");
-            String weight = answer(card, "client_weight");
+            String visitWeight = answer(card, "client_weight");
+            String weight = global.optString(SERUM_WEIGHT, visitWeight);
             String unit = answer(card, "prep_crcl_serum_unit");
             String umol = answer(card, "prep_crcl_serum_umol_l");
             String mg = answer(card, "prep_crcl_serum_mg_dl");
@@ -206,11 +270,15 @@ public final class PrEPCreatinineCapture {
             if (clearance == null || outcome.isEmpty()) {
                 throw new IllegalArgumentException("A verified creatinine clearance result is required");
             }
+            add(card, METHOD, method);
             add(card, CLEARANCE, clearance);
             add(card, OUTCOME, outcome);
             if ("serum".equals(method)) {
                 add(card, RESULT_AGE, age);
                 add(card, RESULT_SEX, sex);
+                if (!weight.equals(visitWeight)) {
+                    add(card, RESULT_WEIGHT, weight);
+                }
             }
         }
     }
@@ -248,7 +316,8 @@ public final class PrEPCreatinineCapture {
     private static boolean isDerivedCapture(Obs obs) {
         return CLEARANCE.equals(obs.getFormSubmissionField()) || CAPTURE.equals(obs.getFormSubmissionField())
                 || TARGET.equals(obs.getFormSubmissionField()) || OUTCOME.equals(obs.getFormSubmissionField())
-                || RESULT_AGE.equals(obs.getFormSubmissionField()) || RESULT_SEX.equals(obs.getFormSubmissionField());
+                || RESULT_AGE.equals(obs.getFormSubmissionField()) || RESULT_SEX.equals(obs.getFormSubmissionField())
+                || RESULT_WEIGHT.equals(obs.getFormSubmissionField());
     }
 
     private static void add(Event card, String field, String value) {

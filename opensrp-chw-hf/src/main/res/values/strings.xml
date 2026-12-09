@@ -539,6 +539,7 @@
     <string name="kvp_tb_screening">TB Screening</string>
     <string name="kvp_sti_screening">STI Screening</string>
     <string name="kvp_heptitis_test">Hepatitis B &amp; C</string>
+    <string name="marp_hepatitis_test_results_title">Hepatitis</string>
     <string name="kvp_vmmc">VMMC</string>
     <string name="kvp_cervical_screening">Cervical Cancer Screening</string>
     <string name="kvp_health_education">Health Education</string>
@@ -552,6 +553,7 @@
     <string name="prep_direct_hiv_stop_save">Save</string>
     <string name="prep_visit_type">Visit Type</string>
     <string name="prep_initiation">PrEP Initiation</string>
+    <string name="prep_initiation_wizard_title">PrEP Initiation</string>
     <string name="prep_save_initiation_before_submit">Save PrEP Initiation before submitting this visit.</string>
     <string name="prep_save_other_services_before_submit">Save Other Services before submitting this visit.</string>
     <string name="prep_save_initiation_and_other_services_before_submit">Save PrEP Initiation and Other Services before submitting this visit.</string>
@@ -559,7 +561,7 @@
     <string name="prep_dispensing_pair_required">Enter the actual dispensing date and 1 to 365 whole days supplied.</string>
     <string name="prep_save_history_dispensing_before_submit">Save the actual date and days supplied in PrEP dispensing details before submitting this edit.</string>
     <string name="prep_prep_dispensing_date">Actual PrEP dispensing date:</string>
-    <string name="prep_prep_days_supplied">Number of days of PrEP supplied:</string>
+    <string name="prep_prep_days_supplied">Number of days of PrEP dispensed:</string>
     <string name="prep_screening">PrEP Screening</string>
     <string name="kvp_fsw">WHR</string>
     <string name="kvp_pregnant_breastfeeding_high_risk">Pregnant or breastfeeding women at high risk</string>
@@ -842,7 +844,7 @@
     <string name="cdp_issuing_at_the_facility_report">CDP Issuing at the facility Report</string>
     <string name="cdp_issuing_from_the_facility_report">CDP Issuing from the facility Report</string>
     <string name="cdp_receiving_report">CDP Receiving Report</string>
-    <string name="kvp_reports">MARP REPORTS</string>
+    <string name="kvp_reports">MARP Reports</string>
     <string name="kvp_reports_subtitle">View Reports For MARP</string>
     <string name="kvp_prep_missap_reports_subtitle">View Missed Appointments Clients List</string>
     <string name="vmmc_reports">VMMC REPORTS</string>

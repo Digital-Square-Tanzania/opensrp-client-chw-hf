@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.activity;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -28,6 +29,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
@@ -56,6 +58,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     private static MemberObject kvpMemberObject;
     private Flavor flavor;
     private ProgressBar progressBar;
+    private View renderedHistory;
+    private String historyClientId;
+    private String editedVisitId;
+    private String editedSubmissionId;
 
     public static void startMe(Activity activity, MemberObject memberObject) {
         Intent intent = new Intent(activity, PrEPMedicalHistoryActivity.class);
@@ -64,10 +70,64 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     }
 
     @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state != null) {
+            editedVisitId = state.getString(PrEPVisitActivity.VISIT_ID);
+            editedSubmissionId = state.getString(PrEPVisitActivity.SUBMISSION_ID);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString(PrEPVisitActivity.VISIT_ID, editedVisitId);
+        state.putString(PrEPVisitActivity.SUBMISSION_ID, editedSubmissionId);
+    }
+
+    private void editVisit(Visit selected) {
+        editedVisitId = selected.getVisitId();
+        editedSubmissionId = selected.getFormSubmissionId();
+        PrEPVisitActivity.editHistoryVisit(this, selected.getBaseEntityId(), editedVisitId, editedSubmissionId);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PrEPVisitActivity.HISTORY_EDIT_REQUEST) {
+            return;
+        }
+        boolean changed = resultCode == RESULT_OK && data != null && editedVisitId != null
+                && editedVisitId.equals(data.getStringExtra(PrEPVisitActivity.VISIT_ID))
+                && historyClientId.equals(
+                        data.getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID));
+        String submission = changed ? data.getStringExtra(PrEPVisitActivity.SUBMISSION_ID) : null;
+        boolean reload = StringUtils.isNotBlank(submission) && !submission.equals(editedSubmissionId);
+        editedVisitId = null;
+        editedSubmissionId = null;
+        if (reload) {
+            getPresenter().initialize();
+        }
+    }
+
+    @Override
+    public void onDataReceived(List<Visit> visits) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        View refreshed = renderView(visits);
+        if (renderedHistory != null) {
+            linearLayout.removeView(renderedHistory);
+        }
+        renderedHistory = refreshed;
+        linearLayout.addView(renderedHistory, 0);
+    }
+
+    @Override
     public void initializePresenter() {
-        String memberId = kvpMemberObject.getBaseEntityId();
-        flavor = new KvpPrEPMedicalHistoryActivityFlv(memberId);
-        presenter = new BaseAncMedicalHistoryPresenter(new PrEPMedicalHistoryInteractor(), this, memberId);
+        historyClientId = kvpMemberObject.getBaseEntityId();
+        flavor = new KvpPrEPMedicalHistoryActivityFlv(historyClientId);
+        presenter = new BaseAncMedicalHistoryPresenter(new PrEPMedicalHistoryInteractor(), this, historyClientId);
     }
 
     @Override
@@ -153,7 +213,14 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                         visitDetails.put(PrEPScreeningWeightCriterion.FIELD, measuredWeight);
                     }
 
-                    String[] otherServicesParams = {"other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs", "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "weight_35_or_above", "acute_hiv", "substantial_criteria", "should_initiate"};
+                    String[] otherServicesParams = {"other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs", "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "acute_hiv", "substantial_criteria", "should_initiate"};
+                    if (isClientPrEPVisit(visits.get(x)) && visits.get(x).getVisitDetails() != null
+                            && !visits.get(x).getVisitDetails().containsKey(PrEPScreeningWeightCriterion.FIELD)) {
+                        List<String> codes = getSelectedCodes(visits.get(x), PrEPScreeningWeightCriterion.LEGACY_FIELD);
+                        if (codes.size() == 1 && ("yes".equals(codes.get(0)) || "no".equals(codes.get(0)))) {
+                            visitDetails.put(PrEPScreeningWeightCriterion.LEGACY_FIELD, codes.get(0));
+                        }
+                    }
                     extractVisitDetails(visits, otherServicesParams, visitDetails, x, context);
 
                     String[] prepInitiationServicesParams = {"prep_status", PrEPDispensing.PILLS,
@@ -277,7 +344,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
             try {
                 // Read the exact source event when available, including visits projected by sync.
-                String rawCode = getRecordedMedicineAnswer(visit, PrEPDispensing.DRUG);
+                String rawCode = getRecordedAnswer(visit, PrEPDispensing.DRUG);
                 String medicine = PrEPDispensing.clinicalMedicine(rawCode);
                 if (StringUtils.isBlank(medicine)) {
                     return;
@@ -299,7 +366,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 }
                 addLiteralRow(context, layout, R.string.prep_prep_drug_offered, label);
                 if ("other_drugs".equals(rawCode)) {
-                    String specification = getRecordedMedicineAnswer(visit, PrEPDispensing.OTHER_DRUG);
+                    String specification = getRecordedAnswer(visit, PrEPDispensing.OTHER_DRUG);
                     if (StringUtils.isNotBlank(specification)) {
                         addLiteralRow(context, layout, R.string.prep_history_dispensed_specification, specification);
                     }
@@ -309,7 +376,43 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
         }
 
-        private String getRecordedMedicineAnswer(Visit visit, String field) throws JSONException {
+        private void renderNotInitiatedReasons(Visit visit, Context context, LinearLayout layout) {
+            if (!isClientPrEPVisit(visit) || visit.getVisitDetails() == null) {
+                return;
+            }
+            try {
+                if (!"not_initiated".equals(getRecordedAnswer(visit, "prep_status"))) {
+                    return;
+                }
+                String field = PrEPInitiationActionHelper.NOT_INITIATED_REASONS;
+                List<String> saved = getSelectedCodes(visit, field);
+                if (saved.isEmpty()) {
+                    return;
+                }
+                Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+                ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", locale);
+                List<String> labels = new ArrayList<>();
+                for (String code : PrEPInitiationActionHelper.NOT_INITIATED_REASON_OPTIONS) {
+                    if (saved.contains(code)) {
+                        labels.add(captions.getString(field + "_" + code));
+                    }
+                }
+                if (!labels.isEmpty()) {
+                    addLiteralRow(context, layout, captions.getString(field + "_prompt"), String.join("\n", labels));
+                }
+                if (saved.contains("other")) {
+                    String otherField = PrEPInitiationActionHelper.NOT_INITIATED_OTHER_REASON;
+                    String other = getRecordedAnswer(visit, otherField);
+                    if (other != null && NON_WHITESPACE.matcher(other).find()) {
+                        addLiteralRow(context, layout, captions.getString(otherField + "_hint"), other);
+                    }
+                }
+            } catch (JSONException e) {
+                Timber.w(e);
+            }
+        }
+
+        private String getRecordedAnswer(Visit visit, String field) throws JSONException {
             if (StringUtils.isNotBlank(visit.getJson())) {
                 return singleObservationValue(getProjectedObservation(visit, field), field);
             }
@@ -426,12 +529,12 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     if (x == latestPrEP && directStop == null) {
                         edit.setVisibility(View.VISIBLE);
                         Visit selected = visits.get(x);
-                        edit.setOnClickListener(view1 -> PrEPVisitActivity.editHistoryVisit((Activity) context,
-                                selected.getBaseEntityId(), selected.getVisitId(), selected.getFormSubmissionId()));
+                        edit.setOnClickListener(view1 -> ((PrEPMedicalHistoryActivity) context).editVisit(selected));
                     }
 
                     renderPreferredType(visits.get(x), context, visitDetailsLayout);
                     renderDispensedMedicine(visits.get(x), context, visitDetailsLayout);
+                    renderNotInitiatedReasons(visits.get(x), context, visitDetailsLayout);
                     renderExactPrEPDetails(visits.get(x), context, visitDetailsLayout);
                     renderRecordedCreatinine(visits.get(x), context, visitDetailsLayout);
                     if (directStop != null && PrEPDirectHivStop.matchesSaved(directStop, directStop.getVisitDetails(),
@@ -501,11 +604,16 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
             try {
                 JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
-                        .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}");
+                        .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}")
+                        .put("serum", "{{prep_crcl_serum_value}}");
                 JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
                         .getTranslatedString(labels.toString(), context));
                 addLiteralRow(context, layout, localized.getString("result"),
                         context.getString(R.string.prep_creatinine_clearance_label, result.clearanceMlMin));
+                if ("serum".equals(result.result.method)) {
+                    String unit = "umol_l".equals(result.result.unit) ? "µmol/L" : "mg/dL";
+                    addLiteralRow(context, layout, localized.getString("serum"), result.result.raw + " " + unit);
+                }
                 if (result.collectionDay != null) {
                     addLiteralRow(context, layout, localized.getString("date"),
                             org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.collectionDay));
@@ -683,6 +791,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 String[] stringValueArray;
                 if (PrEPScreeningWeightCriterion.FIELD.equals(valueKey)) {
                     spannableStringBuilder.append(stringValue).append("\n");
+                } else if (PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(valueKey)) {
+                    Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+                    String answer = ResourceBundle.getBundle("prep_screening", locale).getString("prep_hiv_" + stringValue);
+                    spannableStringBuilder.append(answer).append("\n");
                 } else if (stringValue.contains(",")) {
                     stringValueArray = stringValue.split(",");
                     for (String value : stringValueArray) {

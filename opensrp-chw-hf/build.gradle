@@ -248,7 +248,7 @@ android {
             minSdkVersion 26
             targetSdkVersion 34
             versionCode 67
-            versionName "1.5.0-Beta1"
+            versionName "Kituoni-1.5.0-Beta2"
             testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
             multiDexEnabled true
             buildConfigField "String", 'opensrp_url', '"https://ucs.moh.go.tz/opensrp/"'
@@ -298,7 +298,7 @@ flavors.each { productFlavorName ->
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation('org.smartregister:opensrp-client-chw-core:2.2.8-KITUONI-UCSW-366-PQ04-R1-SNAPSHOT@aar') {
+    implementation('org.smartregister:opensrp-client-chw-core:2.2.8-KITUONI-UCSW-452-SNAPSHOT@aar') {
 //    implementation(project(":opensrp-chw-core")) {
         transitive = true
         exclude group: 'com.android.support', module: 'appcompat-v7'

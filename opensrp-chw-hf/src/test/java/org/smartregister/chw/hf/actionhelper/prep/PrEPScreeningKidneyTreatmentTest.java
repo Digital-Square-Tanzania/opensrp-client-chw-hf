@@ -163,7 +163,6 @@ public class PrEPScreeningKidneyTreatmentTest {
                 settle(activity);
                 assertTreatmentHidden(activity);
                 select(activity, "crcl_result_given", "yes");
-                select(activity, "prep_crcl_method", "lab");
                 enterClearance(activity, "60");
                 assertTreatmentHidden(activity);
                 enterClearance(activity, "59.999");
@@ -180,7 +179,6 @@ public class PrEPScreeningKidneyTreatmentTest {
                 settle(activity);
                 assertTreatmentHidden(activity);
                 select(activity, "crcl_result_given", "yes");
-                select(activity, "prep_crcl_method", "lab");
                 enterClearance(activity, "");
                 assertTreatmentHidden(activity);
                 select(activity, "tested_crcl", "no");
@@ -411,7 +409,6 @@ public class PrEPScreeningKidneyTreatmentTest {
                 select(activity, "nephrotoxic_drugs", "no");
                 select(activity, "tested_crcl", "yes");
                 select(activity, "crcl_result_given", "yes");
-                select(activity, "prep_crcl_method", "lab");
                 enterClearance(activity, "59");
                 assertTreatmentHidden(activity);
                 assertTrue(widget(activity, View.class, UNVERIFIED_NOTE, null).isShown());
@@ -499,8 +496,7 @@ public class PrEPScreeningKidneyTreatmentTest {
             JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(
                     new String(asset.readAllBytes(), StandardCharsets.UTF_8), app));
             form.getJSONObject("global").put("should_record_crcl_tests", true);
-            PrEPScreeningCreatinineResult.prepareWithRegistration(
-                    form, true, "1957-11-30", "male", new LocalDate(2026, 11, 29));
+            PrEPScreeningCreatinineResult.prepare(form, true);
             return form;
         }
     }

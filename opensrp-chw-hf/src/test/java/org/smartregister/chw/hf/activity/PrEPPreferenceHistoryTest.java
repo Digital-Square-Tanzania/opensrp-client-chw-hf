@@ -106,14 +106,14 @@ public class PrEPPreferenceHistoryTest {
 
     @Test
     public void rendersExactEnglishHistoryAndRoutesEdit() throws Exception {
-        verifyHistory("en", "What type of PrEP did the client choose?", "Oral PrEP (tablets)", "LEN (injection)",
+        verifyHistory("en", "What type of PrEP does the client prefer?", "Oral PrEP (tablets)", "LEN (injection)",
                 "Other", "Specify the preferred PrEP type");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void rendersExactKiswahiliHistoryAndRoutesEdit() throws Exception {
-        verifyHistory("sw", "Mteja amechagua aina gani ya PrEP?", "PrEP ya Vidonge", "LEN (sindano)",
+        verifyHistory("sw", "Mteja anapendelea aina gani ya PrEP?", "PrEP ya Vidonge", "LEN (sindano)",
                 "Nyingine", "Taja aina ya PrEP aliyochagua mteja");
     }
 
@@ -466,7 +466,7 @@ public class PrEPPreferenceHistoryTest {
         seedProjected("projected-multiple", obs(PREFERENCE, "other"), obs(SPECIFICATION, "Name", "Variant"));
 
         View rendered = openHistory("en");
-        String other = "What type of PrEP did the client choose?\nOther\n";
+        String other = "What type of PrEP does the client prefer?\nOther\n";
         for (String id : List.of("unknown", "no-preference", "multiple-preferences", "duplicate-preferences",
                 "no-json", "wrong-submission")) {
             assertEquals(id, List.of(), rowText(rendered, id));
@@ -476,6 +476,82 @@ public class PrEPPreferenceHistoryTest {
             assertEquals(id, List.of(other), rowText(rendered, id));
         }
         assertEquals(List.of(other, "Specify the preferred PrEP type\n[], $b|\n"), rowText(rendered, "punctuation"));
+    }
+
+    @Test
+    public void exactHistoryDisplaysMeasuredWeightOrTheLegacyAnswerWithoutWrites() throws Exception {
+        var measured = seed("measured-weight", obs("client_weight", "35.01"), obs("weight_35_or_above", "no"));
+        var legacy = seed("legacy-weight-only", obs("weight_35_or_above", "yes"));
+        var absent = seed("absent-weight");
+        for (String language : List.of("en", "sw")) {
+            boolean sw = "sw".equals(language);
+            View rendered = openHistory(language);
+            assertEquals(List.of((sw ? "Uzito wa mteja (kg)" : "Client weight (kg)") + "\n35.01\n"),
+                    rowText(rendered, "measured-weight"));
+            assertEquals(List.of(sw ? "Ana uzito wa kilo 35 au zaidi:\nNdiyo\n" : "Weighs 35 KG or above:\nYes\n"),
+                    rowText(rendered, "legacy-weight-only"));
+            assertEquals(List.of(), rowText(rendered, "absent-weight"));
+        }
+        assertEquals(2, measured.size());
+        assertEquals(1, legacy.size());
+        assertEquals("weight_35_or_above", legacy.get(0).getVisitKey());
+        assertEquals("yes", legacy.get(0).getDetails());
+        assertTrue(absent.isEmpty());
+    }
+
+    @Test
+    public void historyEditReturnReloadsOnlyTheChangedVisitInBothLanguages() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            saved.clear();
+            String reasons = "reasons_not_initiating_prep";
+            String other = "other_reason_not_initiating_prep";
+            seed("older", obs("prep_status", "not_initiated"), obs(reasons, "other"), obs(other, "Older note"));
+            seed("selected", obs("prep_status", "not_initiated"),
+                    obs(reasons, "not_ready_to_start", "other"), obs(other, "Original note"));
+            View summary = openHistory(language);
+            List<String> adjacent = rowText(summary, "older");
+            assertTrue(rowText(summary, "selected").toString().contains("Original note"));
+            View edit = row(summary, "selected").findViewById(R.id.textview_edit);
+            assertTrue(edit.performClick());
+            assertEquals("History must request an edit result", 0x5100, history.lastRequest);
+
+            List<Visit> original = history.loaded;
+            Intent result = new Intent().putExtra(BASE_ENTITY_ID, CLIENT)
+                    .putExtra("prep_visit_id", "selected")
+                    .putExtra("prep_expected_submission_id", "submission-selected");
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_OK, result);
+            assertTrue(edit.performClick());
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_CANCELED, null);
+            assertTrue(edit.performClick());
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_OK,
+                    new Intent(result).putExtra("prep_visit_id", "older").putExtra("prep_expected_submission_id", "unrelated"));
+            idleMainLooper();
+            org.junit.Assert.assertSame(original, history.loaded);
+
+            Visit revised = makeVisit("selected", PrEP_FOLLOWUP_VISIT, null, new ArrayList<>(),
+                    obs("prep_status", "not_initiated"), obs(reasons, "continue_with_counselling", "other"),
+                    obs(other, "Updated note"));
+            revised.setFormSubmissionId("replacement");
+            revised.setJson(new org.json.JSONObject(revised.getJson()).put("formSubmissionId", "replacement").toString());
+            saved.set(1, revised);
+            history.loaded = null;
+            assertTrue(edit.performClick());
+            history.deliverEditResult(history.lastRequest, android.app.Activity.RESULT_OK,
+                    result.putExtra("prep_expected_submission_id", "replacement"));
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (history.loaded == null && System.nanoTime() < deadline) {
+                idleMainLooper();
+                Thread.sleep(10);
+            }
+            assertNotNull("Returning to History must reload the changed observation", history.loaded);
+            View refreshed = history.renderView(history.loaded);
+            String selected = rowText(refreshed, "selected").toString();
+            assertTrue(selected, selected.contains("Updated note"));
+            assertTrue(selected, selected.contains("sw".equals(language)
+                    ? "Anaendelea na ushauri nasaha" : "Continue with counselling"));
+            assertFalse(selected, selected.contains("Original note"));
+            assertEquals(adjacent, rowText(refreshed, "older"));
+        }
     }
 
     private View openHistory(String language) throws InterruptedException {
@@ -623,10 +699,18 @@ public class PrEPPreferenceHistoryTest {
     public static class HistoryActivity extends PrEPMedicalHistoryActivity {
         List<Visit> loaded;
         Intent lastLaunch;
+        int lastRequest = -1;
 
         @Override public void onDataReceived(List<Visit> data) { loaded = data; }
         @Override public void displayLoadingState(boolean loading) { }
         @Override public void startActivity(Intent intent) { lastLaunch = intent; }
+        @Override public void startActivityForResult(Intent intent, int requestCode) {
+            lastLaunch = intent;
+            lastRequest = requestCode;
+        }
+        void deliverEditResult(int request, int result, Intent data) {
+            onActivityResult(request, result, data);
+        }
 
         @Override
         public LayoutInflater getLayoutInflater() {

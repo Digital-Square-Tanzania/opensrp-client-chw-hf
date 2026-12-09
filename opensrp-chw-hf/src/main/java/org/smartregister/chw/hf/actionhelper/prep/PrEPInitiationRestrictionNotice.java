@@ -8,6 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction.Reason;
+import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,9 @@ import java.util.ResourceBundle;
 import java.util.Set;
 
 public final class PrEPInitiationRestrictionNotice {
+    public static final String SCREENING_NOTICE = "prep_screening_injectable_only_notice";
+    private static final String SCREENING_HISTORY = "prep_screening_restriction_history";
+
     private PrEPInitiationRestrictionNotice() {
     }
 
@@ -24,7 +28,7 @@ public final class PrEPInitiationRestrictionNotice {
             return;
         }
 
-        JSONObject notice = notice("prep_injectable_only_notice",
+        JSONObject notice = notice("prep_injectable_only_notice", "info",
                 message(reasons, context, "initiation", "<br>"));
 
         PrEPInitiationOralOptions.apply(form, true);
@@ -42,18 +46,49 @@ public final class PrEPInitiationRestrictionNotice {
             throws JSONException {
         if (!reasons.isEmpty()) {
             JSONArray fields = form.getJSONObject("step" + form.getInt("count")).getJSONArray("fields");
-            fields.put(notice("prep_screening_injectable_only_notice",
+            fields.put(notice(SCREENING_NOTICE, "info",
                     message(reasons, context, "screening", "<br>")));
         }
+    }
+
+    /** Ordinary Screening can gain or lose current reasons before the edited card is saved. */
+    public static void prepareScreening(JSONObject form, Set<Reason> savedReasons, JSONObject history)
+            throws JSONException {
+        JSONArray retained = new JSONArray();
+        if (savedReasons.contains(Reason.DIABETES_TREATMENT)) {
+            retained.put(Reason.DIABETES_TREATMENT.name());
+        }
+        // Native Form's global map contains only scalar values.
+        form.put(SCREENING_HISTORY, history.put("retained", retained));
+        form.getJSONObject("step1").getJSONArray("fields").put(notice(SCREENING_NOTICE, "info", ""));
+    }
+
+    /** Null denotes the legacy launch path, whose existing notice is already prepared. */
+    public static Set<Reason> activeScreeningReasons(JSONObject form) {
+        JSONObject history = form.optJSONObject(SCREENING_HISTORY);
+        if (history == null) {
+            return null;
+        }
+        Set<Reason> reasons = PrEPCreatinineRestrictionEvidence.screeningReasons(form, history);
+        if (Reason.HYPERTENSION_TREATMENT.matches(PrEPScreeningHypertension.activeTreatment(form))) {
+            reasons.add(Reason.HYPERTENSION_TREATMENT);
+        }
+        JSONArray retained = history.optJSONArray("retained");
+        for (int index = 0; retained != null && index < retained.length(); index++) {
+            if (Reason.DIABETES_TREATMENT.name().equals(retained.optString(index))) {
+                reasons.add(Reason.DIABETES_TREATMENT);
+            }
+        }
+        return reasons;
     }
 
     public static String acceptedScreeningMessage(Set<Reason> reasons, Context context) {
         return message(reasons, context, "screening", "\n");
     }
 
-    private static JSONObject notice(String key, String message) throws JSONException {
+    private static JSONObject notice(String key, String toasterType, String message) throws JSONException {
         return new JSONObject().put("key", key).put("type", "toaster_notes")
-                .put("toaster_type", "warning").put("text", message);
+                .put("toaster_type", toasterType).put("text", message);
     }
 
     private static String message(Set<Reason> reasons, Context context, String heading, String separator) {

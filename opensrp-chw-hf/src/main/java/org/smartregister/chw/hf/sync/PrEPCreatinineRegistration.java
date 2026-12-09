@@ -3,6 +3,8 @@ package org.smartregister.chw.hf.sync;
 import android.content.ContentValues;
 import android.database.Cursor;
 
+import com.google.gson.Gson;
+
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.DateTime;
@@ -30,6 +32,13 @@ import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND
 
 public final class PrEPCreatinineRegistration {
     public static final String LINK_VISIT = "prep_crcl_capture_visit_v1";
+    private static final Gson GSON = new Gson();
+    private static final List<String> CAPTURE_FIELDS = List.of(
+            PrEPCreatinineCapture.CAPTURE, PrEPCreatinineCapture.TARGET, PrEPCreatinineCapture.DOCUMENTED,
+            PrEPCreatinineCapture.COLLECTION_DAY, PrEPCreatinineCapture.CLEARANCE, PrEPCreatinineCapture.OUTCOME,
+            "tested_crcl", "crcl_result_given", "crcl_results", "crcl_test_date", "prep_crcl_method",
+            "prep_crcl_lab_ml_min", "prep_crcl_serum_unit", "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl",
+            PrEPCreatinineCapture.RESULT_AGE, PrEPCreatinineCapture.RESULT_SEX, PrEPCreatinineCapture.RESULT_WEIGHT);
     private static final String LINK_SUBMISSION = "prep_crcl_capture_submission_v1";
     private static final String SOURCE = "SELECT r.visit_id, r.primary_id, v.visit_json, p.json"
             + " FROM prep_processing_receipt r JOIN " + VisitRepository.VISIT_TABLE + " v"
@@ -54,6 +63,10 @@ public final class PrEPCreatinineRegistration {
             }
             if (!matches(source, visit.getBaseEntityId(), visit.getFormSubmissionId())) {
                 throw new IllegalStateException("The saved creatinine Screening was replaced");
+            }
+            if (!loss && retainedHistoryResult(db, visit, source) != null) {
+                // Processing a revised questionnaire must not register or overwrite the same specimen.
+                return null;
             }
             companion.addDetails(LINK_VISIT, visit.getVisitId());
             companion.addDetails(LINK_SUBMISSION, visit.getFormSubmissionId());
@@ -119,9 +132,90 @@ public final class PrEPCreatinineRegistration {
     static void validateCollectionBeforeProcess(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
         if (PrEPCreatinineLoss.hasAction(source)) {
             PrEPCreatinineLoss.validateEnqueue(db, visit, source);
-        } else {
+        } else if (retainedHistoryResult(db, visit, source) == null) {
             validateNewCapture(db, visit, key -> sameAnswer(db, visit.getVisitId(), source, source, key));
         }
+    }
+
+    /**
+     * A superseding visit may carry forward an already documented result for its own specimen.
+     * The original primary and companion remain the source events for that result.
+     */
+    static PrEPCreatinineSpecimens.State retainedHistoryResult(SQLiteDatabase db, Visit visit, JSONObject source)
+            throws JSONException {
+        if (!PrEPCreatinineCapture.isNewCapture(answer(source, PrEPCreatinineCapture.CAPTURE),
+                answer(source, PrEPCreatinineCapture.TARGET)) || PrEPCreatinineLoss.hasAction(source)) {
+            return null;
+        }
+        JSONObject routing = source.optJSONObject("details");
+        if (routing == null) {
+            return null;
+        }
+        List<String> ancestors = PrEPVisitRevisions.ancestors(
+                GSON.fromJson(source.toString(), org.smartregister.clientandeventmodel.Event.class).getDetails(),
+                visit.getFormSubmissionId());
+        if (ancestors.isEmpty()) {
+            return null;
+        }
+        String client = visit.getBaseEntityId();
+        String visitId = visit.getVisitId();
+        String submission = visit.getFormSubmissionId();
+        long serviceTime = visit.getDate().getTime();
+        String specimen = visitId + "-crcl";
+        if (!matches(source, client, submission) || !visitId.equals(routing.opt(LINK_VISIT))
+                || !"yes".equals(answer(source, "crcl_result_given"))
+                || !"yes".equals(answer(source, PrEPCreatinineCapture.DOCUMENTED))
+                || DateTime.parse(source.getString("eventDate")).getMillis() != serviceTime) {
+            throw new IllegalStateException("The PrEP replacement lacks its original creatinine capture evidence");
+        }
+        for (String ancestor : ancestors) {
+            PrEPCreatinineSpecimens.State recorded = PrEPCreatinineSpecimens.recordedBy(db, client, visitId, ancestor);
+            if (recorded == null) {
+                continue;
+            }
+            PrEPCreatinineSpecimens.State original = PrEPCreatinineSpecimens.revision(db,
+                    PrEPCreatinineSpecimens.original(client, visitId, ancestor, specimen));
+            if (original == null || original.status != PrEPCreatinineSpecimens.Status.PENDING
+                    || original.collectionDay == null || !original.collectionDay.equals(recorded.collectionDay)
+                    || !original.selection.next("result").revision.equals(recorded.selection.revision)
+                    || !original.selection.revision.equals(recorded.previousRevision)
+                    || recorded.resultSource == null || recorded.resultSource.recordedAt != serviceTime
+                    || recorded.resultSource.input == null) {
+                break;
+            }
+            JSONObject primary = storedEvent(db, ancestor, client, PrEP_FOLLOWUP_VISIT);
+            JSONObject companion = storedEvent(db, derivedCompanion(ancestor), client, TEST_RESULTS_EVENT);
+            JSONObject link = companion.getJSONObject("details");
+            if (!visitId.equals(primary.getJSONObject("details").opt(LINK_VISIT))
+                    || DateTime.parse(primary.getString("eventDate")).getMillis() != serviceTime
+                    || !PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(companion.opt("entityType"))
+                    || !visitId.equals(link.opt(LINK_VISIT)) || !ancestor.equals(link.opt(LINK_SUBMISSION))
+                    || !specimen.equals(answer(companion, "visit_id")) || !"crcl".equals(answer(companion, "test_type"))) {
+                break;
+            }
+            PrEPCreatinineMutation.requireProjection(db, original.selection);
+            JSONObject pending = Boolean.TRUE.equals(visit.getProcessed()) ? source : new JSONObject(visit.getPreProcessedJson());
+            if (!matches(pending, client, submission) || !visitId.equals(pending.getJSONObject("details").opt(LINK_VISIT))) {
+                break;
+            }
+            for (String field : CAPTURE_FIELDS) {
+                if (!Objects.equals(sameAnswer(db, visitId, source, primary, field), answer(pending, field))) {
+                    throw new IllegalStateException("The submitted creatinine evidence differs from its original result");
+                }
+            }
+            Answers exact = key -> sameAnswer(db, visitId, source, primary, key);
+            String day = PrEPCreatinineCapture.documentedDay(exact.read(PrEPCreatinineCapture.COLLECTION_DAY),
+                    PrEPScreeningHivHistory.clinicDay(serviceTime));
+            String clearance = exact.read(PrEPCreatinineCapture.CLEARANCE);
+            String outcome = exact.read(PrEPCreatinineCapture.OUTCOME);
+            if (original.collectionDay.equals(day) && Objects.equals(recorded.clearance, clearance)
+                    && Objects.equals(recorded.resultSource.outcome, outcome)
+                    && recorded.resultSource.input.equals(result(exact, clearance, outcome))) {
+                return recorded;
+            }
+            break;
+        }
+        throw new IllegalStateException("The original dated creatinine result cannot be verified for this replacement");
     }
 
     static boolean targetsPending(Event event) {
@@ -370,7 +464,8 @@ public final class PrEPCreatinineRegistration {
         String raw = evidence.read(lab ? "prep_crcl_lab_ml_min"
                 : "umol_l".equals(unit) ? "prep_crcl_serum_umol_l" : "prep_crcl_serum_mg_dl");
         return PrEPCreatinineResultPayload.verify(new Result(method, unit, raw,
-                lab ? null : evidence.read("client_weight"),
+                lab ? null : PrEPCreatinineCapture.serumWeight(
+                        evidence.read(PrEPCreatinineCapture.RESULT_WEIGHT), evidence.read("client_weight")),
                 lab ? null : evidence.read(PrEPCreatinineCapture.RESULT_AGE),
                 lab ? null : evidence.read(PrEPCreatinineCapture.RESULT_SEX), clearance, outcome));
     }

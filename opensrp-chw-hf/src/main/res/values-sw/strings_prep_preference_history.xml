@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="prep_history_preference_question">Mteja amechagua aina gani ya PrEP?</string>
+    <string name="prep_history_preference_question">Mteja anapendelea aina gani ya PrEP?</string>
     <string name="prep_history_preference_oral">PrEP ya Vidonge</string>
     <string name="prep_history_preference_len">LEN (sindano)</string>
     <string name="prep_history_preference_other">Nyingine</string>

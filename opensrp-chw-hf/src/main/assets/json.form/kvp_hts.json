@@ -249,7 +249,7 @@
         "openmrs_entity_id": "prompt_for_hiv_negative",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "warning",
+        "toaster_type": "info",
         "relevance": {
           "step1:hiv_status": {
             "type": "string",
@@ -313,15 +313,19 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "ctc_number",
-        "type": "edit_text",
+        "type": "mask_edit_text",
+        "mask": "##-##-####-######",
+        "mask_hint": "______________",
+        "allowed_chars": "0123456789",
+        "edit_type": "number",
         "hint": "CTC ID #",
         "v_required": {
           "value": "true",
-          "err": "Enter a CTC ID #"
+          "err": "CTC ID must have 14 digits (00-00-0000-000000)"
         },
         "v_regex": {
           "value": "\\A(?:[0-9]{14}|[0-9]{2}-[0-9]{2}-[0-9]{4}-[0-9]{6})\\z",
-          "err": "Enter 14 digits in the format NN-NN-NNNN-NNNNNN"
+          "err": "CTC ID must have 14 digits (00-00-0000-000000)"
         },
         "relevance": {
           "rules-engine": {
@@ -367,7 +371,7 @@
         "openmrs_entity_id": "prompt_for_hivst",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
-        "toaster_type": "warning",
+        "toaster_type": "info",
         "relevance": {
           "step1:kits_distributed": {
             "type": "string",

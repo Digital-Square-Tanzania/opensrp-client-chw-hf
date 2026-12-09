@@ -64,13 +64,13 @@ public class MarpMonthlyReportLocaleTest {
     @Test
     public void kiswahiliAppOnEnglishDevice() {
         checkMonthlyRoute("en", "sw", "Ripoti za MARP", "Tazama Ripoti za MARP",
-                "View Reports For MARP");
+                "MARP Reports");
     }
 
     @Test
     public void englishAppOnKiswahiliDevice() {
-        checkMonthlyRoute("sw", "en", "MARP REPORTS", "View Reports For MARP",
-                "Tazama Ripoti za MARP");
+        checkMonthlyRoute("sw", "en", "MARP Reports", "View Reports For MARP",
+                "Ripoti za MARP");
     }
 
     @Test
@@ -89,14 +89,14 @@ public class MarpMonthlyReportLocaleTest {
         }
     }
 
-    private void checkMonthlyRoute(String device, String app, String listTitle, String monthlyTitle,
+    private void checkMonthlyRoute(String device, String app, String listTitle, String tileSubtitle,
                                    String deviceTitle) {
         selectLanguages(device, app);
         ReportsActivity reports = mountReports();
         View tile = reports.findViewById(R.id.kvp_reports);
         assertEquals(View.VISIBLE, tile.getVisibility());
         assertEquals(listTitle, ((TextView) tile.findViewById(R.id.textViewTitle_kvp)).getText().toString());
-        assertEquals(monthlyTitle, ((TextView) tile.findViewById(R.id.textViewSubtitle_kvp)).getText().toString());
+        assertEquals(tileSubtitle, ((TextView) tile.findViewById(R.id.textViewSubtitle_kvp)).getText().toString());
 
         View iconView = tile.findViewById(R.id.iv_kvp);
         assertTrue(iconView.isAttachedToWindow());
@@ -113,13 +113,13 @@ public class MarpMonthlyReportLocaleTest {
         assertEquals(listTitle, heading.getText().toString());
         assertTrue(list.findViewById(R.id.kvp_monthly_report).performClick());
         Intent viewer = shadowOf(list).getNextStartedActivity();
-        assertReportIntent(viewer, Constants.ReportConstants.ReportPaths.KVP_REPORT_PATH, R.string.kvp_reports_subtitle);
+        assertReportIntent(viewer, Constants.ReportConstants.ReportPaths.KVP_REPORT_PATH, R.string.kvp_reports);
 
         RuntimeEnvironment.setQualifiers(device);
         try (ActivityController<KvpReportsViewActivity> controller = openViewer(viewer)) {
             KvpReportsViewActivity activity = controller.get();
-            assertEquals(deviceTitle, activity.getString(R.string.kvp_reports_subtitle));
-            captions.checkThat("Actual monthly viewer title", activity.toolBarTextView.getText().toString(), is(monthlyTitle));
+            assertEquals(deviceTitle, activity.getString(R.string.kvp_reports));
+            captions.checkThat("Actual monthly viewer title", activity.toolBarTextView.getText().toString(), is(listTitle));
         }
     }
 

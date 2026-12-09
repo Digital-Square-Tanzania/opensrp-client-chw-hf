@@ -1,25 +1,18 @@
 package org.smartregister.chw.hf.dao;
 
 import android.content.Context;
-import android.database.Cursor;
-import android.database.SQLException;
 
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.LocalDate;
-import org.joda.time.Years;
 import org.joda.time.format.DateTimeFormat;
 import org.joda.time.format.DateTimeFormatter;
-import org.joda.time.format.ISODateTimeFormat;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult;
-import org.smartregister.chw.kvp.KvpLibrary;
-import org.smartregister.chw.kvp.util.Constants;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.List;
@@ -106,11 +99,11 @@ public final class PrepCreatinineResults {
     }
 
     public static Selection save(Store store, Rows rows, Selection launched, JSONObject form,
-                                 LocalDate today, Registration registration) throws JSONException {
+                                 LocalDate today) throws JSONException {
         if (store == null) {
             throw new WriterUnavailable();
         }
-        Submission submission = parse(launched, form, today, registration);
+        Submission submission = parse(launched, form, today);
         Selection current = readSelected(store, rows.find(launched.client, launched.row));
         if (current != null && current.isCompletionOf(submission)) {
             return current; // The caller retried a completion that already committed.
@@ -131,13 +124,17 @@ public final class PrepCreatinineResults {
         throw new IllegalStateException("Could not verify the persisted creatinine result");
     }
 
-    public static void prepareForm(JSONObject form, Selection selection, Registration registration,
-                                   LocalDate today) throws JSONException {
+    public static void prepareForm(JSONObject form, Selection selection, LocalDate today) throws JSONException {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        Result previous = selection == null ? null : selection.result;
+        boolean serum = previous != null && "serum".equals(previous.method);
         for (int index = fields.length() - 1; index >= 0; index--) {
             JSONObject field = fields.getJSONObject(index);
             String key = field.getString("key");
-            if (selection == null ? key.startsWith(PREFIX) : !key.startsWith(PREFIX)) {
+            if (selection == null ? key.startsWith(PREFIX)
+                    : !key.startsWith(PREFIX) || METHOD.equals(key)
+                        || serum && LAB.equals(key)
+                        || !serum && (WEIGHT.equals(key) || key.startsWith(PREFIX + "serum_"))) {
                 fields.remove(index);
             }
         }
@@ -164,9 +161,7 @@ public final class PrepCreatinineResults {
                 }
             }
         }
-        Result previous = selection.result;
         if (previous != null) {
-            field(fields, METHOD).put("value", previous.method);
             if ("lab".equals(previous.method)) {
                 field(fields, LAB).put("value", previous.raw);
             } else {
@@ -174,20 +169,12 @@ public final class PrepCreatinineResults {
                 field(fields, WEIGHT).put("value", previous.weightKg);
                 field(fields, "umol_l".equals(previous.unit) ? UMOL : MG).put("value", previous.raw);
             }
-        }
-        if ((previous == null || !"serum".equals(previous.method))
-                && (registration == null || registration.ageAt(today).isEmpty())) {
-            JSONArray options = field(fields, METHOD).getJSONArray("options");
-            for (int index = 0; index < options.length(); index++) {
-                if ("serum".equals(options.getJSONObject(index).getString("key"))) {
-                    options.remove(index);
-                    break;
-                }
-            }
+        } else {
+            field(fields, LAB).remove("value");
         }
     }
 
-    static Submission parse(Selection selection, JSONObject form, LocalDate today, Registration registration)
+    static Submission parse(Selection selection, JSONObject form, LocalDate today)
             throws JSONException {
         if (!PrepTestResults.EVENT_TYPE.equals(form.optString("encounter_type"))) {
             throw new IllegalArgumentException("Unexpected creatinine form");
@@ -210,49 +197,38 @@ public final class PrepCreatinineResults {
         return new Submission(selection, collection,
                 selection.collectionDay == null ? CollectionProvenance.PROVIDER_DOCUMENTED
                         : selection.collectionProvenance,
-                readResult(fields, collection, registration, selection.result));
+                readResult(fields, selection.result));
     }
 
-    private static Result readResult(JSONArray fields, LocalDate collection, Registration registration, Result prior)
-            throws JSONException {
-        String method = value(fields, METHOD);
-        if ("lab".equals(method)) {
-            String raw = value(fields, LAB);
-            String outcome = PrEPScreeningCreatinineResult.outcome(method, raw, "", "", "", "", "", "");
-            if (!outcome.isEmpty()) {
-                return new Result(method, "ml_min", raw, null, null, null, decimal(new BigDecimal(raw)), outcome);
-            }
-        } else if ("serum".equals(method)) {
-            String unit = value(fields, UNIT);
-            String weight = value(fields, WEIGHT);
-            String raw = value(fields, "umol_l".equals(unit) ? UMOL : MG);
-            // Keep the original calculation inputs when revising an already recorded serum result.
-            boolean previousSerum = prior != null && "serum".equals(prior.method);
-            String age = previousSerum ? prior.age : registration == null ? "" : registration.ageAt(collection);
-            String sex = previousSerum ? prior.sex : registration == null ? "" : registration.sex;
-            String outcome = PrEPScreeningCreatinineResult.outcome(method, "", age, sex, weight, unit, raw, raw);
-            if (!outcome.isEmpty()) {
-                // Same calculation as Screening. Retain precision and independent threshold evidence.
-                BigDecimal numerator = BigDecimal.valueOf(140 - Integer.parseInt(age)).multiply(new BigDecimal(weight));
-                if ("umol_l".equals(unit)) {
-                    numerator = numerator.multiply(new BigDecimal("88.4"));
-                }
-                if (Constants.FEMALE.equalsIgnoreCase(sex)) {
-                    numerator = numerator.multiply(new BigDecimal("0.85"));
-                }
-                BigDecimal clearance = numerator.divide(new BigDecimal(raw).multiply(BigDecimal.valueOf(72)),
-                        MathContext.DECIMAL128);
-                return new Result(method, unit, raw, weight, age, sex, decimal(clearance), outcome);
-            }
+    private static Result readResult(JSONArray fields, Result prior) throws JSONException {
+        boolean serum = prior != null && "serum".equals(prior.method);
+        String method = serum ? "serum" : "lab";
+        JSONObject legacySelector = findField(fields, METHOD);
+        if (legacySelector != null && !method.equals(legacySelector.optString("value"))) {
+            throw new IllegalArgumentException("The returned creatinine method differs from the selected specimen");
         }
-        throw new IllegalArgumentException("Missing or invalid creatinine measurement");
-    }
-
-    private static String decimal(BigDecimal value) {
-        return value.stripTrailingZeros().toPlainString();
+        String unit = serum ? value(fields, UNIT) : "ml_min";
+        String weight = serum ? value(fields, WEIGHT) : null;
+        String raw = value(fields, serum ? ("umol_l".equals(unit) ? UMOL : MG) : LAB);
+        String age = serum ? prior.age : null;
+        String sex = serum ? prior.sex : null;
+        String clearance = PrEPScreeningCreatinineResult.canonicalClearance(method, raw, age, sex, weight, unit, raw, raw);
+        String outcome = PrEPScreeningCreatinineResult.outcome(method, raw, age, sex, weight, unit, raw, raw);
+        if (clearance == null || outcome.isEmpty()) {
+            throw new IllegalArgumentException("Missing or invalid creatinine measurement");
+        }
+        return new Result(method, unit, raw, weight, age, sex, clearance, outcome);
     }
 
     private static JSONObject field(JSONArray fields, String key) throws JSONException {
+        JSONObject match = findField(fields, key);
+        if (match == null) {
+            throw new JSONException("Missing creatinine form field");
+        }
+        return match;
+    }
+
+    private static JSONObject findField(JSONArray fields, String key) throws JSONException {
         JSONObject match = null;
         for (int i = 0; i < fields.length(); i++) {
             JSONObject field = fields.getJSONObject(i);
@@ -263,54 +239,13 @@ public final class PrepCreatinineResults {
                 match = field;
             }
         }
-        if (match == null) {
-            throw new JSONException("Missing creatinine form field");
-        }
         return match;
     }
 
     private static String value(JSONArray fields, String key) throws JSONException {
-        Object value = field(fields, key).opt("value");
-        return value instanceof String ? (String) value : "";
-    }
-
-    public static Registration registration(String client) {
-        try (Cursor cursor = KvpLibrary.getInstance().visitRepository().getReadableDatabase().rawQuery(
-                "SELECT m.dob, m.gender FROM ec_family_member m JOIN ec_prep_register r"
-                        + " ON r.base_entity_id = m.base_entity_id WHERE m.base_entity_id = ?", new String[]{client})) {
-            if (cursor.moveToFirst()) {
-                Registration data = new Registration(cursor.getString(0), cursor.getString(1));
-                return cursor.moveToNext() ? null : data;
-            }
-            return null;
-        } catch (SQLException e) {
-            return null;
-        }
-    }
-
-    public static final class Registration {
-        private final String birthDate;
-        private final String sex;
-
-        Registration(String birthDate, String sex) {
-            this.birthDate = birthDate;
-            this.sex = sex;
-        }
-
-        private String ageAt(LocalDate day) {
-            if (birthDate == null || !birthDate.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T.*)?")
-                    || !(Constants.FEMALE.equalsIgnoreCase(sex) || Constants.MALE.equalsIgnoreCase(sex))) {
-                return "";
-            }
-            try {
-                LocalDate birth = ISODateTimeFormat.dateOptionalTimeParser().withOffsetParsed()
-                        .parseDateTime(birthDate).toLocalDate();
-                int age = Years.yearsBetween(birth, day).getYears();
-                return !birth.isAfter(day) && age < 140 ? Integer.toString(age) : "";
-            } catch (IllegalArgumentException e) {
-                return "";
-            }
-        }
+        JSONObject input = field(fields, key);
+        Object value = input.opt("value");
+        return input.optBoolean("is_visible", true) && value instanceof String ? (String) value : "";
     }
 
     public static final class Selection implements Serializable {

@@ -14,6 +14,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
@@ -28,6 +29,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitialScreeningReasons;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityWarningBinding;
@@ -166,6 +168,10 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     @Override
     public void setmJSONObject(JSONObject form) {
         if (form != getmJSONObject()) {
+            if (form != null && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
+                    && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString(PROPERTIES_FILE_NAME))) {
+                CtcIdInput.clearInvalidPrefill(form, "prep_ctc_id");
+            }
             pendingHbvCode = null;
             pendingHcvCode = null;
             pendingHepatitis = awaitingInitialForm
@@ -413,6 +419,11 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             return;
         }
         super.toggleViewVisibility(view, visible, popup);
+        if (visible && !popup && view instanceof LinearLayout
+                && ("step2:" + PrEPInitiationActionHelper.SIDE_EFFECTS).equals(view.getTag(R.id.address))
+                && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(getmJSONObject())) {
+            KvpScreeningJsonFormFragment.collapseHiddenPrEPInjectionSiteRows((LinearLayout) view);
+        }
         if (visible && !popup && pendingHepatitis != 0) {
             restoreLinkedAnswer(view, HBV_TESTED, RESTORE_HBV_TESTED, "yes");
             restoreLinkedAnswer(view, HBV_RETURNED, RESTORE_HBV_RETURNED, pendingHbvCode == null ? "no" : "yes");

@@ -105,23 +105,24 @@ actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_high
-description: show the positive screening result
+description: show the high glucose referral prompt for the active reading
 priority: 1
-condition: "step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive'"
+condition: "(step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive')
+            || (step1_diabetes_screening == 'already_has_diabetes' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_known) == 'positive')"
 actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_normal
 description: show the negative screening result
 priority: 1
-condition: "step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'absent'"
+condition: "step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'absent'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_treatment_new
 description: offer verified treatment choices for a new finding
 priority: 1
-condition: "(global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive')"
+condition: "(global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive')"
 actions:
   - "isRelevant = true"
 ---
@@ -135,14 +136,14 @@ actions:
 name: step1_diabetes_legacy_treatment
 description: explain why a legacy answer holds treatment choices
 priority: 1
-condition: "global_prep_diabetes_evidence == 'legacy' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive'))"
+condition: "global_prep_diabetes_evidence == 'legacy' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_diabetes_unverified_treatment
 description: explain why unverified evidence holds treatment choices
 priority: 1
-condition: "global_prep_diabetes_evidence == 'unverified' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive'))"
+condition: "global_prep_diabetes_evidence == 'unverified' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive'))"
 actions:
   - "isRelevant = true"
 ---
@@ -157,7 +158,7 @@ name: step1_hypertension_screening
 description: ordinary hypertension screening
 priority: 1
 condition: "global_prep_hypertension_mode == 'ordinary' && ((global_prep_diabetes_mode == 'legacy' && step1_diabetes != '' && step1_diabetes != 'not_treated')
-            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) != '')))
+            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) != '')))
             || global_prep_diabetes_mode == 'retained')"
 actions:
   - "isRelevant = true"
@@ -238,7 +239,7 @@ priority: 1
 condition: "(global_prep_hypertension_mode == 'legacy' && step1_blood_pressure != '' && step1_blood_pressure != 'not_treated')
             || (global_prep_hypertension_mode == 'ordinary' && step1_hypertension_screening != '')
             || (global_prep_hypertension_mode == 'retained' && ((global_prep_diabetes_mode == 'legacy' && step1_diabetes != '' && step1_diabetes != 'not_treated')
-            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) != '')))
+            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) != '')))
             || global_prep_diabetes_mode == 'retained'))"
 actions:
   - "isRelevant = true"
@@ -262,14 +263,14 @@ actions:
 name: step1_tested_hbv
 description: tested_hbv relevance
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hbv_tests"
+condition: "global_should_record_hbv_tests"
 actions:
   - "isRelevant = true "
 ---
 name: step1_tested_hcv
 description: tested_hcv relevance
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'  && global_should_record_hcv_tests"
+condition: "global_should_record_hcv_tests"
 actions:
   - "isRelevant = true "
 ---
@@ -319,7 +320,7 @@ name: step1_prep_crcl_clinician_requested
 description: capture the current provider request independently of routine timing
 priority: 1
 condition: "global_prep_crcl_linked_normal && global_prep_crcl_pending_mode == '' && step1_diabetes_screening == 'screened'
-            && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'absent'"
+            && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'absent'"
 actions:
   - "isRelevant = true"
 ---
@@ -333,10 +334,12 @@ condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'
                     ? global_prep_crcl_repeat_due
                     : org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.testDue(
                         global_prep_crcl_no_result_stage, global_prep_crcl_repeat_due, global_prep_crcl_diabetes_due,
-                        global_prep_crcl_yearly_due, step1_diabetes_screening, step1_diabetes_glucose_screened)))
+                        global_prep_crcl_yearly_due, step1_diabetes_screening, step1_diabetes_glucose_screened,
+                        global_prep_recorded_screened_glucose)))
                 || org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp.shouldOfferTest(global_should_record_crcl_tests,
                     global_prep_crcl_linked_normal, global_prep_crcl_linked_due, step1_prep_crcl_clinician_requested,
-                    step1_diabetes_screening, step1_diabetes_glucose_screened, step1_client_weight))
+                    step1_diabetes_screening, step1_diabetes_glucose_screened, step1_client_weight,
+                    global_prep_recorded_screened_glucose))
             && (step1_prep_crcl_confirmed_lost == '' || step1_prep_crcl_confirmed_lost == 'none')
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')"
 actions:
@@ -378,51 +381,44 @@ condition: "global_prep_crcl_numeric && !global_prep_crcl_known_collection
 actions:
   - "isRelevant = true"
 ---
-name: step1_prep_crcl_serum_unavailable
-description: explain when only the lab clearance can be entered
-priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && (global_prep_crcl_age == '' || global_prep_crcl_sex == '')"
-actions:
-  - "isRelevant = true"
----
-name: step1_prep_crcl_method
-description: require a recording method when the result is available
-priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'"
-actions:
-  - "isRelevant = true"
----
 name: step1_prep_crcl_serum_unit
 description: ask for the serum creatinine unit
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'serum'"
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
+            && global_prep_crcl_entry_method == 'serum'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_serum_umol_l
 description: collect serum creatinine in micromoles per litre
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'serum' && step1_prep_crcl_serum_unit == 'umol_l'"
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
+            && global_prep_crcl_entry_method == 'serum' && step1_prep_crcl_serum_unit == 'umol_l'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_serum_mg_dl
 description: collect serum creatinine in milligrams per decilitre
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'serum' && step1_prep_crcl_serum_unit == 'mg_dl'"
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
+            && global_prep_crcl_entry_method == 'serum' && step1_prep_crcl_serum_unit == 'mg_dl'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_estimated
 description: show an estimate when the current serum inputs are usable
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'serum'
-            && !org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
+            && global_prep_crcl_entry_method == 'serum'
+            && !org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl).isEmpty()"
 actions:
   - "isRelevant = true"
@@ -430,18 +426,22 @@ actions:
 name: step1_prep_crcl_lab_ml_min
 description: collect the directly reported clearance
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'lab'"
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
+            && global_prep_crcl_entry_method == 'lab'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_below_60
 description: classify the active clearance before display rounding
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
-              step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
-              global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+              global_prep_crcl_entry_method, step1_prep_crcl_lab_ml_min,
+              global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'below_60'"
 actions:
   - "isRelevant = true"
@@ -452,10 +452,12 @@ priority: 1
 condition: "global_prep_kidney_treatment_evidence == 'verified' && global_prep_crcl_numeric
             && global_prep_crcl_pending_mode != 'multiple' && step1_hypertension_screening != ''
             && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
-            && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
+            && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
-              step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
-              global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+              global_prep_crcl_entry_method, step1_prep_crcl_lab_ml_min,
+              global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'below_60'"
 actions:
   - "isRelevant = true"
@@ -469,21 +471,25 @@ condition: "step1_hypertension_screening != ''
               || ((global_prep_kidney_treatment_evidence == 'unverified' || global_prep_kidney_treatment_evidence == 'legacy_known_only')
                 && global_prep_crcl_numeric && global_prep_crcl_pending_mode != 'multiple'
                 && step1_kidney_disease == 'no_disease' && step1_nephrotoxic_drugs == 'no'
-                && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
+                && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
                 && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
-                  step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
-                  global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+                  global_prep_crcl_entry_method, step1_prep_crcl_lab_ml_min,
+                  global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
                   step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'below_60'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_prep_crcl_at_least_60
-description: classify the active clearance before display rounding
+description: classify the active clearance without overriding known kidney disease
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && !org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningKidneyTreatment.hasKnownDisease(step1_kidney_disease) && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_confirmed_lost, step1_prep_crcl_replacement_collected)
             && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.outcome(
-              step1_prep_crcl_method, step1_prep_crcl_lab_ml_min,
-              global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+              global_prep_crcl_entry_method, step1_prep_crcl_lab_ml_min,
+              global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl) == 'at_least_60'"
 actions:
   - "isRelevant = true"
@@ -519,7 +525,7 @@ condition: "global_prep_crcl_ordinary && global_prep_crcl_numeric && global_prep
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')
             && global_prep_crcl_diabetes_due
             && org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.hasDiabetes(
-                step1_diabetes_screening, step1_diabetes_glucose_screened)"
+                step1_diabetes_screening, step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose)"
 actions:
   - "isRelevant = true"
 ---
@@ -532,7 +538,7 @@ condition: "global_prep_crcl_ordinary && global_prep_crcl_numeric && global_prep
             && (step1_prep_crcl_replacement_collected == '' || step1_prep_crcl_replacement_collected == 'none')
             && global_prep_crcl_yearly_due
             && !org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts.hasDiabetes(
-                step1_diabetes_screening, step1_diabetes_glucose_screened)"
+                step1_diabetes_screening, step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose)"
 actions:
   - "isRelevant = true"
 ---
@@ -560,51 +566,35 @@ actions:
 name: step1_hbv_result_given
 description: ask whether the hepatitis result returned after testing
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hbv_tests && step1_tested_hbv == 'yes'"
+condition: "global_should_record_hbv_tests && step1_tested_hbv == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hbv_results
 description: ask for the hepatitis result after it returned
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hbv_tests && step1_tested_hbv == 'yes' && step1_hbv_result_given == 'yes'"
+condition: "global_should_record_hbv_tests && step1_tested_hbv == 'yes' && step1_hbv_result_given == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hcv_result_given
 description: ask whether the hepatitis result returned after testing
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hcv_tests && step1_tested_hcv == 'yes'"
+condition: "global_should_record_hcv_tests && step1_tested_hcv == 'yes'"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hcv_results
 description: ask for the hepatitis result after it returned
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes' && global_should_record_hcv_tests && step1_tested_hcv == 'yes' && step1_hcv_result_given == 'yes'"
+condition: "global_should_record_hcv_tests && step1_tested_hcv == 'yes' && step1_hcv_result_given == 'yes'"
 actions:
   - "isRelevant = true"
----
-name: step1_weight_35_or_above
-description: check if client is eligible to initiate for prep
-priority: 1
-condition: "(global_prep_part18_ordinary_screening && (step1_kidney_disease == 'not_treated'
-            || step1_nephrotoxic_drugs == 'yes'))
-            || step1_crcl_result_given == 'no' || step1_tested_crcl == 'no'
-            || (global_prep_crcl_numeric && step1_crcl_result_given == 'yes'
-                && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single'))
-            || (step1_tested_crcl == 'yes' && !global_prep_crcl_numeric
-                && step1_crcl_results != '' && step1_crcl_results != 'less_than_60')
-            || (step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'
-                && (!global_should_record_crcl_tests || (global_prep_crcl_repeat_alert_applicable
-                    && !global_prep_crcl_repeat_due && step1_tested_crcl == '')))"
-actions:
-  - "isRelevant = true "
 ---
 name: step1_acute_hiv
 description: ask about acute symptoms independently in verified initial Screening
 priority: 1
-condition: "global_prep_part17_initial_screening == true || (step1_weight_35_or_above != '' && step1_weight_35_or_above != 'no')"
+condition: "global_prep_part17_initial_screening == true || org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.passes(step1_client_weight)"
 actions:
   - "isRelevant = true "
 ---
@@ -618,7 +608,9 @@ actions:
 name: step1_prompt_for_prep_ineligibility
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "global_prep_part17_initial_screening != true && step1_acute_hiv != 'yes' && (((step1_diabetes != '' || step1_diabetes_screening != '') && step1_should_initiate != 'yes') || step1_prep_hiv_allows_initiation == 'no')"
+condition: "global_prep_part17_initial_screening != true && step1_acute_hiv != 'yes' && (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.fails(step1_client_weight)
+            || ((step1_diabetes != '' || step1_diabetes_screening != '') && step1_should_initiate == 'no')
+            || step1_prep_hiv_allows_initiation == 'no')"
 actions:
   - "isRelevant = true "
 ---

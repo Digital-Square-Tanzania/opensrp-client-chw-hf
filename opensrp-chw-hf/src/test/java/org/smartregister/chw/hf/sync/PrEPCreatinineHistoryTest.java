@@ -120,6 +120,24 @@ public class PrEPCreatinineHistoryTest {
         checkDocumented("sw", "Majibu ya creatinine", "Tarehe ya kuchukua sampuli (ikiwa imeandikwa)");
     }
 
+    @Test
+    public void selectedHistoryRendersTheOriginalSerumMeasurementSeparatelyFromClearance() throws Exception {
+        Visit umol = recorded("micromoles", COLLECTION_DAY_BEFORE_SERVICE, SERVICE_DAY, "88.4", 0, "umol_l");
+        Visit mg = recorded("milligrams", SERVICE_DAY, SERVICE_DAY.plusDays(1), "1.0", 0, "mg_dl");
+        long before = totalChanges();
+        for (String language : List.of("en", "sw")) {
+            SelectedHistoryActivity history = render(language, mg, umol);
+            String serum = "sw".equals(language) ? "Kiwango cha serum creatinine" : "Serum creatinine value";
+            assertTrue(text(history, umol).contains(serum + "\n88.4 µmol/L"));
+            assertTrue(text(history, mg).contains(serum + "\n1.0 mg/dL"));
+            assertTrue(text(history, umol).contains("60 mL/min"));
+            assertTrue(text(history, mg).contains("60 mL/min"));
+            assertFalse(text(history, umol).contains("88.4 mL/min"));
+            assertFalse(text(history, mg).contains("1.0 mL/min"));
+        }
+        assertEquals(before, totalChanges());
+    }
+
     private void checkDocumented(String language, String resultLabel, String dateLabel) throws Exception {
         Visit selected = recorded("selected", COLLECTION_DAY_BEFORE_SERVICE, SERVICE_DAY, "60",
                 SELECTED_SERVICE_MILLIS);
@@ -274,19 +292,34 @@ public class PrEPCreatinineHistoryTest {
 
     private Visit recorded(String id, LocalDate collection, LocalDate service, String clearance, int serviceMillis)
             throws Exception {
+        return recorded(id, collection, service, clearance, serviceMillis, "ml_min");
+    }
+
+    private Visit recorded(String id, LocalDate collection, LocalDate service, String raw, int serviceMillis, String unit)
+            throws Exception {
         Event primary = event(id, service, PrEP_FOLLOWUP_VISIT);
         primary.setEventDate(new Date(primary.getEventDate().getTime() + serviceMillis));
         primary.addDetails(LINK_VISIT, id);
         answer(primary, "tested_crcl", "yes");
         answer(primary, "crcl_result_given", "yes");
-        answer(primary, "prep_crcl_method", "lab");
-        answer(primary, "prep_crcl_lab_ml_min", clearance);
+        boolean lab = "ml_min".equals(unit);
+        String method = lab ? "lab" : "serum";
+        answer(primary, "prep_crcl_method", method);
+        JSONObject global = new JSONObject().put("prep_crcl_numeric", true).put("prep_crcl_entry_method", method);
+        if (lab) {
+            answer(primary, "prep_crcl_lab_ml_min", raw);
+        } else {
+            answer(primary, "client_weight", "60");
+            answer(primary, "prep_crcl_serum_unit", unit);
+            answer(primary, "umol_l".equals(unit) ? "prep_crcl_serum_umol_l" : "prep_crcl_serum_mg_dl", raw);
+            global.put("prep_crcl_age", "68").put("prep_crcl_sex", "male");
+        }
         if (collection != null) {
             answer(primary, DOCUMENTED, "yes");
             answer(primary, COLLECTION_DAY, DateTimeFormat.forPattern("dd-MM-yyyy").print(collection));
         }
         PrEPCreatinineCapture.prepareSave(primary,
-                new JSONObject().put("global", new JSONObject().put("prep_crcl_numeric", true)),
+                new JSONObject().put("global", global),
                 new HashSet<>(), service, db);
         String submission = primary.getFormSubmissionId();
         String specimen = id + "-crcl";
@@ -311,9 +344,10 @@ public class PrEPCreatinineHistoryTest {
         PrEPCreatinineSpecimens.State pending = PrEPCreatinineSpecimens.register(db, CLIENT, id, submission,
                 specimen, documented);
         String outcome = PrEPCreatinineCapture.answer(primary, OUTCOME);
+        String clearance = PrEPCreatinineCapture.answer(primary, PrEPCreatinineCapture.CLEARANCE);
         PrepCreatinineResults.Result input = new PrepCreatinineResults.Result(
-                "lab", "ml_min", clearance, null, null, null, clearance, outcome);
-        PrEPCreatinineSpecimens.recordProcessedResult(db, pending.selection, documented, "lab", clearance,
+                method, unit, raw, lab ? null : "60", lab ? null : "68", lab ? null : "male", clearance, outcome);
+        PrEPCreatinineSpecimens.recordProcessedResult(db, pending.selection, documented, method, clearance,
                 new PrEPCreatinineSpecimens.ResultSource(id, submission, primary.getEventDate().getTime(), outcome, input),
                 false);
         return visit;

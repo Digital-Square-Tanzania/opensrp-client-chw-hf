@@ -197,14 +197,24 @@ public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
                             }
                         }
                     }
-                    // Native relevance can show every row wrapper when the field becomes
-                    // relevant. The checkbox itself is outside that field-level canvas.
                     checkbox.setVisibility(eligible ? View.VISIBLE : View.GONE);
                     row.setVisibility(eligible ? View.VISIBLE : View.GONE);
                 }
             }
         } catch (JSONException e) {
             Timber.d("PrEP side-effect checklist unavailable (%s)", e.getClass().getSimpleName());
+        }
+    }
+
+    public static void collapseHiddenPrEPInjectionSiteRows(LinearLayout checklist) {
+        // Native relevance shows the padded wrappers but leaves the checkbox visibility intact.
+        // Reuse the suppression set by refreshPrEPInjectionSiteOptions without touching answers.
+        for (int i = 1; i < checklist.getChildCount(); i++) {
+            View row = checklist.getChildAt(i);
+            CheckBox checkbox = findOptionCheckbox(row);
+            if (checkbox != null && checkbox.getVisibility() == View.GONE) {
+                row.setVisibility(View.GONE);
+            }
         }
     }
 

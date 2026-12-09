@@ -16,14 +16,14 @@ public class KvpReportsViewActivity extends HfReportsViewActivity {
         Intent intent = new Intent(activity, KvpReportsViewActivity.class);
         intent.putExtra(ARG_REPORT_PATH, reportPath);
         intent.putExtra(ARG_REPORT_DATE, reportDate);
-        intent.putExtra(ARG_REPORT_TITLE, reportPath.contains("missed") ? R.string.kvp_prep_missap_reports_subtitle : R.string.kvp_reports_subtitle);
+        intent.putExtra(ARG_REPORT_TITLE, reportPath.contains("missed") ? R.string.kvp_prep_missap_reports_subtitle : R.string.kvp_reports);
         intent.putExtra(ARG_REPORT_TYPE, Constants.ReportConstants.ReportTypes.KVP_REPORT);
         activity.startActivity(intent);
     }
 
     @Override
     protected String resolveReportTitle(int titleResId) {
-        if (titleResId != R.string.kvp_reports_subtitle) {
+        if (titleResId != R.string.kvp_reports) {
             return super.resolveReportTitle(titleResId);
         }
 

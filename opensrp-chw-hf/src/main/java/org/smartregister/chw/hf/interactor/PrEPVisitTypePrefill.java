@@ -59,7 +59,7 @@ final class PrEPVisitTypePrefill {
             JSONArray withPrompt = new JSONArray().put(new JSONObject()
                     .put("key", "marp_prefill_prompt")
                     .put("type", "toaster_notes")
-                    .put("toaster_type", "info")
+                    .put("toaster_type", "warning")
                     .put("text", "{{marp_prefill_prompt}}"));
             for (int i = 0; i < fields.length(); i++) {
                 withPrompt.put(fields.getJSONObject(i));

@@ -17,7 +17,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.CollectionProvenance;
-import org.smartregister.chw.hf.dao.PrepCreatinineResults.Registration;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults.Result;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Selection;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Submission;
 
@@ -36,7 +37,6 @@ public class PrepCreatinineResultsTest {
     private static final String RAW_VISIT_DATE = "2026-11-12T08:00:00.000Z";
     private static final LocalDate COLLECTION = new LocalDate(2026, 11, 10);
     private static final LocalDate ENTRY = new LocalDate(2026, 11, 15);
-    private static final Registration REGISTRATION = new Registration("1986-11-11", "Female");
 
     @Test
     public void savesExplicitCollectionDayInsteadOfReportVisitOrEntryDay() throws Exception {
@@ -177,41 +177,62 @@ public class PrepCreatinineResultsTest {
         MemoryStore store = new MemoryStore();
         Selection opened = store.pending("a", "specimen-A", COLLECTION);
         JSONObject form = lab("", "", "61");
-        refuse(() -> PrepCreatinineResults.save(null, store, opened, form, ENTRY, REGISTRATION));
+        refuse(() -> PrepCreatinineResults.save(null, store, opened, form, ENTRY));
         store.acknowledgeOnly = true;
         refuse(() -> save(store, opened, form));
         assertSame(opened, store.states.get(opened.row));
     }
 
     @Test
-    public void validatesSerumUnitsAndReusesPriorRawInputsOnNumericRevision() throws Exception {
+    public void pendingProfileRequiresLabClearanceAndRejectsSerumOnAnOldCallback() throws Exception {
         MemoryStore store = new MemoryStore();
-        Selection opened = store.pending("a", "specimen-A", COLLECTION);
-        JSONObject form = lab("", "", "999");
-        input(form, "prep_crcl_method", "serum");
-        input(form, "prep_crcl_weight_kg", "60.00");
-        input(form, "prep_crcl_serum_unit", "umol_l");
-        input(form, "prep_crcl_serum_umol_l", "88.4");
-        input(form, "prep_crcl_serum_mg_dl", "9");
-        Selection saved = save(store, opened, form);
-        assertEquals("39", saved.result.age);
-        assertEquals("88.4", saved.result.raw);
-        assertEquals("60.00", saved.result.weightKg);
-        assertEquals("71.54", saved.result.displayedClearance());
-        assertEquals("at_least_60", saved.result.outcome);
-        JSONObject reopened = prepare(saved);
-        assertEquals("88.4", field(reopened, "prep_crcl_serum_umol_l").getString("value"));
-        assertFalse(field(reopened, "prep_crcl_serum_mg_dl").has("value"));
-        assertSame(saved, save(store, saved, reopened));
+        Selection selected = store.pending("pending", "identity", COLLECTION);
+        JSONObject prepared = prepare(selected);
+        assertNull(field(prepared, "prep_crcl_method"));
+        assertNull(field(prepared, "prep_crcl_serum_unit"));
+        assertFalse(field(prepared, "prep_crcl_lab_ml_min").has("value"));
+        refuse(() -> save(store, selected, prepared));
+        input(prepared, "prep_crcl_lab_ml_min", "59.9");
+        field(prepared, "prep_crcl_lab_ml_min").put("is_visible", false);
+        refuse(() -> save(store, selected, prepared));
+        field(prepared, "prep_crcl_lab_ml_min").remove("is_visible");
+        input(prepared, "prep_crcl_method", "serum");
+        refuse(() -> save(store, selected, prepared));
+        input(prepared, "prep_crcl_method", "lab");
+        Selection saved = save(store, selected, prepared);
+        assertEquals("lab", saved.result.method);
+        assertEquals("ml_min", saved.result.unit);
+        assertEquals("59.9", saved.result.raw);
+        assertEquals("below_60", saved.result.outcome);
+        assertEquals(selected.revision, saved.previousRevision);
         assertEquals(1, store.calls);
-        input(form, "prep_crcl_serum_unit", "mg_dl");
-        input(form, "prep_crcl_serum_mg_dl", "1.1");
-        Selection revised = save(store, saved, form);
-        assertEquals(saved.revision, revised.previousRevision);
-        assertEquals("1.1", revised.result.raw);
-        assertEquals(saved.collectionDay, revised.collectionDay);
-        assertEquals(RAW_VISIT_DATE, revised.projectedDate);
-        assertEquals(2, store.calls);
+    }
+
+    @Test
+    public void reopensBothOriginalSerumUnitsAndPreservesThemOnUnrelatedEdits() throws Exception {
+        for (String unit : new String[]{"umol_l", "mg_dl"}) {
+            MemoryStore store = new MemoryStore();
+            boolean micromoles = "umol_l".equals(unit);
+            String raw = micromoles ? "88.4" : "1.0";
+            String clearance = PrEPScreeningCreatinineResult.canonicalClearance(
+                    "serum", "", "39", "female", "60.00", unit, raw, raw);
+            Result result = new Result("serum", unit, raw, "60.00", "39", "female", clearance, "at_least_60");
+            Selection saved = new Selection(row(CLIENT, "serum-crcl", "serum-revision", clearance),
+                    "visit", "source", "specimen-A", COLLECTION, EXPLICITLY_RECORDED, COMPLETED,
+                    result, "pending-revision", true);
+            store.put(saved);
+            JSONObject reopened = prepare(roundTrip(saved));
+            assertNull(field(reopened, "prep_crcl_method"));
+            assertNull(field(reopened, "prep_crcl_lab_ml_min"));
+            assertEquals(unit, field(reopened, "prep_crcl_serum_unit").getString("value"));
+            assertEquals(raw, field(reopened, micromoles ? "prep_crcl_serum_umol_l" : "prep_crcl_serum_mg_dl").getString("value"));
+            assertEquals("71.54", saved.result.displayedClearance());
+            input(reopened, "unrelated", "unchanged specimen");
+            assertSame(saved, save(store, roundTrip(saved), reopened));
+            input(reopened, "prep_crcl_method", "lab");
+            refuse(() -> save(store, saved, reopened));
+            assertEquals(0, store.calls);
+        }
     }
 
     @Test
@@ -224,13 +245,13 @@ public class PrepCreatinineResultsTest {
     }
 
     private static Selection save(MemoryStore store, Selection selection, JSONObject form) throws Exception {
-        return PrepCreatinineResults.save(store, store, selection, form, ENTRY, REGISTRATION);
+        return PrepCreatinineResults.save(store, store, selection, form, ENTRY);
     }
 
     private static JSONObject prepare(Selection selected) throws Exception {
         JSONObject form = new JSONObject(new String(Files.readAllBytes(Paths.get(
                 "src/main/assets/json.form/prep_crcl_results.json")), StandardCharsets.UTF_8));
-        PrepCreatinineResults.prepareForm(form, selected, REGISTRATION, ENTRY);
+        PrepCreatinineResults.prepareForm(form, selected, ENTRY);
         return form;
     }
 

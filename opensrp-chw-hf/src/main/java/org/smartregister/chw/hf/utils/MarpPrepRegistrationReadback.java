@@ -265,6 +265,34 @@ public final class MarpPrepRegistrationReadback {
         return visits;
     }
 
+    public static boolean hasSavedRegistration(VisitRepository repository, String clientId, String submissionId,
+                                                String consent) throws JSONException {
+        SQLiteDatabase database = repository.getReadableDatabase();
+        String type = Constants.EVENT_TYPE.PrEP_REGISTRATION;
+        // Confirm the newly queued event by submission, not an older registration for this client.
+        try (Cursor rows = database.rawQuery("SELECT json FROM event "
+                + "WHERE formSubmissionId = ? AND baseEntityId = ? AND eventType = ?",
+                new String[]{submissionId, clientId, type})) {
+            if (!rows.moveToFirst()) {
+                return false;
+            }
+            JSONObject event = new JSONObject(rows.getString(0));
+            if (rows.moveToNext() || !matchesEvent(event, clientId, type, submissionId)
+                    || !consent.equals(answer(event, CONSENT, "yes", "no"))) {
+                return false;
+            }
+        }
+        // A decline can be recorded without an enrollment projection. The PrEP profile needs the
+        // projected register row when consent is Yes.
+        if ("no".equals(consent)) {
+            return true;
+        }
+        try (Cursor rows = database.rawQuery("SELECT " + CONSENT + " FROM ec_prep_register WHERE base_entity_id = ?",
+                new String[]{clientId})) {
+            return rows.moveToFirst() && "yes".equalsIgnoreCase(rows.getString(0)) && !rows.moveToNext();
+        }
+    }
+
     private static Boolean readConsent(SQLiteDatabase database, String clientId) throws JSONException {
         String projected = null;
         boolean hasProjection;

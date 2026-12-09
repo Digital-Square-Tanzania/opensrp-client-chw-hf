@@ -83,8 +83,8 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
 
             JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
             ctcNumber.put("hint", context.getString(R.string.marp_hts_ctc_id));
-            ctcNumber.getJSONObject("v_required").put("err", context.getString(R.string.marp_hts_ctc_id_required));
-            ctcNumber.getJSONObject("v_regex").put("err", context.getString(R.string.marp_hts_ctc_id_invalid));
+            ctcNumber.getJSONObject("v_required").put("err", context.getString(R.string.marp_hts_ctc_id_format_error));
+            ctcNumber.getJSONObject("v_regex").put("err", context.getString(R.string.marp_hts_ctc_id_format_error));
 
             return jsonObject.toString();
         } catch (JSONException e) {

@@ -210,7 +210,7 @@ public class PrEPCreatinineRestrictionEvidenceTest {
         JSONObject form = new JSONObject().put("encounter_type", PrepTestResults.EVENT_TYPE)
                 .put("step1", new JSONObject().put("fields", fields));
         PrepCreatinineResults.Selection saved = PrepCreatinineResults.save(store, (client, row) -> projection,
-                store.read(projection), form, TODAY.minusDays(1), null);
+                store.read(projection), form, TODAY.minusDays(1));
         Visit draft = save(current("no_disease", true), VISIT, false, false);
         Evidence evidence = evaluate(draft);
         assertEquals(ABSENT, evidence.diabetesWithoutQualifyingClearance);

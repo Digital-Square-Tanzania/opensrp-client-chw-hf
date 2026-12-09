@@ -42,8 +42,10 @@ import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.family.util.JsonFormUtils;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +55,10 @@ import timber.log.Timber;
 public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmentPresenter {
     private static final List<String> CLEARANCE_INPUTS = Arrays.asList(PrEPScreeningWeightCriterion.FIELD,
             "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl", "prep_crcl_lab_ml_min");
+    private static final List<String> VITAL_INPUTS = Arrays.asList(
+            "diabetes_glucose_screened", "diabetes_glucose_known",
+            "hypertension_systolic_screened", "hypertension_diastolic_screened",
+            "hypertension_systolic_known", "hypertension_diastolic_known");
     private static final List<String> PREP_INITIATION_CHECKLISTS =
             Arrays.asList("poor_prep_adherence_reason", PrEPInitiationActionHelper.SIDE_EFFECTS);
     private final KvpScreeningJsonFormFragment formFragment;
@@ -218,7 +224,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                         dismissDialog(dialog);
                         if (getView() != null && !cleanupAndExit) {
                             getView().addFormElements(views);
-                            attachClearanceInputWatchers();
+                            attachScreeningInputWatchers();
                             formFragment.getJsonApi().invokeRefreshLogic(null, false, null, null, mStepName, false);
                             if (formFragment.getJsonApi().skipBlankSteps()) {
                                 Utils.checkIfStepHasNoSkipLogic(formFragment);
@@ -254,9 +260,12 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
     private boolean hasScreeningFlag(JsonApi api, String flag) {
         JSONObject form = api.getmJSONObject();
         JSONObject global = form.optJSONObject("global");
+        return isPrEPScreening(form) && global != null && global.optBoolean(flag);
+    }
+
+    private boolean isPrEPScreening(JSONObject form) {
         return STEP1.equals(mStepName) && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
-                && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString("properties_file_name"))
-                && global != null && global.optBoolean(flag);
+                && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString("properties_file_name"));
     }
 
     private JSONObject notScreenedCreatinineDate(JsonApi api) {
@@ -287,12 +296,15 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         }
     }
 
-    private void attachClearanceInputWatchers() {
+    private void attachScreeningInputWatchers() {
         JsonApi api = formFragment.getJsonApi();
-        if (!isNumericScreening(api)) {
+        if (!isPrEPScreening(api.getmJSONObject())) {
             return;
         }
-        for (String key : CLEARANCE_INPUTS) {
+        List<String> inputs = new ArrayList<>(VITAL_INPUTS);
+        inputs.addAll(isNumericScreening(api) ? CLEARANCE_INPUTS
+                : Collections.singletonList(PrEPScreeningWeightCriterion.FIELD));
+        for (String key : inputs) {
             View view = api.getFormDataView(STEP1 + ":" + key);
             if (view instanceof EditText) {
                 EditText input = (EditText) view;
@@ -307,14 +319,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
                     @Override
                     public void afterTextChanged(Editable text) {
-                        clearRejectedClearanceInput(api, key, input);
+                        clearRejectedScreeningInput(api, key, input);
                     }
                 });
             }
         }
     }
 
-    private void clearRejectedClearanceInput(JsonApi api, String key, EditText input) {
+    private void clearRejectedScreeningInput(JsonApi api, String key, EditText input) {
         if (cleanupAndExit || !input.isShown() || !input.isEnabled()
                 || api.getFormDataView(STEP1 + ":" + key) != input) {
             return;
@@ -380,14 +392,13 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         if (isChecked && "tested_crcl".equals(changedKey)) {
             clearNotScreenedCreatinineDate(formFragment.getJsonApi());
         }
-        if (isChecked && button.isShown()
-                && ("prep_crcl_method".equals(changedKey) || "prep_crcl_serum_unit".equals(changedKey))) {
+        if (isChecked && button.isShown() && "prep_crcl_serum_unit".equals(changedKey)) {
             JsonApi api = formFragment.getJsonApi();
             if (isNumericScreening(api)) {
                 for (String key : CLEARANCE_INPUTS) {
                     View view = api.getFormDataView(STEP1 + ":" + key);
                     if (view instanceof EditText) {
-                        clearRejectedClearanceInput(api, key, (EditText) view);
+                        clearRejectedScreeningInput(api, key, (EditText) view);
                     }
                 }
             }

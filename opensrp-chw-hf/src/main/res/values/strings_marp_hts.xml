@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="marp_hts_ctc_id_format_error">CTC ID must have 14 digits (00-00-0000-000000)</string>
+</resources>

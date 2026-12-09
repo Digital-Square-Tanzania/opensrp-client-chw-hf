@@ -13,15 +13,16 @@ actions:
                         && (step1_prep_hiv_testing == 'tested_received_results'
                             ? (step1_prep_hiv_result != '' && step1_prep_hiv_result != 'negative')
                             : (global_prep_hiv_first_test_required || global_prep_hiv_follow_up_timing == 'required')))
-                    || (step1_weight_35_or_above != '' && step1_weight_35_or_above == 'no')
-                    || (step1_acute_hiv != '' && step1_acute_hiv == 'yes')) ? 'no' : 'yes'"
+                    || org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.fails(step1_client_weight)
+                    || (step1_acute_hiv != '' && step1_acute_hiv == 'yes')) ? 'no'
+                    : (org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion.passes(step1_client_weight) ? 'yes' : '\u2003')"
 ---
 name: step1_diabetes_treatment
 description: save the treatment from the applicable verified diabetes branch
 priority: 1
 condition: "true"
 actions:
-  - "calculation = (global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened) == 'positive') && step1_diabetes_treatment_new != ''
+  - "calculation = (global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive') && step1_diabetes_treatment_new != ''
         ? step1_diabetes_treatment_new
         : ((global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && step1_diabetes_screening == 'already_has_diabetes' && step1_diabetes_treatment_known != ''
             ? step1_diabetes_treatment_known : '\u2003')"
@@ -33,14 +34,14 @@ description: save one canonical hypertension systolic value
 priority: 1
 condition: "true"
 actions:
-  - "calculation = (step1_hypertension_screening == 'screened' && step1_hypertension_systolic_screened != '') ? step1_hypertension_systolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_systolic_known != '') ? step1_hypertension_systolic_known : '\u2003')"
+  - "calculation = (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_systolic_screened)) ? step1_hypertension_systolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_systolic_known)) ? step1_hypertension_systolic_known : '\u2003')"
 ---
 name: step1_hypertension_diastolic
 description: save one canonical hypertension diastolic value
 priority: 1
 condition: "true"
 actions:
-  - "calculation = (step1_hypertension_screening == 'screened' && step1_hypertension_diastolic_screened != '') ? step1_hypertension_diastolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_diastolic_known != '') ? step1_hypertension_diastolic_known : '\u2003')"
+  - "calculation = (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_diastolic_screened)) ? step1_hypertension_diastolic_screened : ((step1_hypertension_screening == 'already_has_hypertension' && org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHypertension.validReading(step1_hypertension_diastolic_known)) ? step1_hypertension_diastolic_known : '\u2003')"
 ---
 name: step1_hypertension_treatment
 description: save one canonical hypertension treatment value
@@ -100,7 +101,7 @@ name: step1_prep_crcl_estimated
 description: render the current Cockcroft-Gault estimate in the translated caption
 priority: 1
 condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
-            && step1_prep_crcl_method == 'serum'"
+            && global_prep_crcl_entry_method == 'serum'"
 actions:
-  - "calculation = org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, step1_client_weight,
+  - "calculation = org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
               step1_prep_crcl_serum_unit, step1_prep_crcl_serum_umol_l, step1_prep_crcl_serum_mg_dl)"

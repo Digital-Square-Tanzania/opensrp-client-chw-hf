@@ -137,6 +137,17 @@ public final class PrEPScreeningTreatmentHistory {
         }
     }
 
+    /** An unavailable reader cannot corroborate a historic hidden-treatment decision. */
+    static boolean hasUnverifiedStoredHistory(VisitRepository repository, String client, String visit,
+                                              String submission, long asOf, TreatmentField treatment) {
+        try {
+            return read(repository.getReadableDatabase(), client, visit, submission, asOf,
+                    ConditionContext.NEWLY_DETECTED, treatment).evidence == EvidenceState.UNVERIFIED;
+        } catch (JSONException | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     private static Result read(SQLiteDatabase db, String client, String visit, String submission, long asOf,
                                ConditionContext context, TreatmentField field) throws JSONException {
         boolean hasState = hasTable(db, STATE);

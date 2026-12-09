@@ -52,7 +52,7 @@
     "prep_allergy_other": "{{prep_allergy_other}}"
   },
   "step1": {
-    "title": "PrEP Status",
+    "title": "{{prep_initiation_status_heading}}",
     "next": "step2",
     "fields": [
       {
@@ -156,6 +156,79 @@
         }
       },
       {
+        "key": "reasons_not_initiating_prep",
+        "type": "check_box",
+        "label": "{{reasons_not_initiating_prep_prompt}}",
+        "combine_checkbox_option_values": "true",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "reasons_not_initiating_prep",
+        "openmrs_entity_parent": "",
+        "options": [
+          {
+            "key": "out_of_stock",
+            "text": "{{reasons_not_initiating_prep_out_of_stock}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "out_of_stock"
+          },
+          {
+            "key": "not_ready_to_start",
+            "text": "{{reasons_not_initiating_prep_not_ready_to_start}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_ready_to_start"
+          },
+          {
+            "key": "continue_with_counselling",
+            "text": "{{reasons_not_initiating_prep_continue_with_counselling}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "continue_with_counselling"
+          },
+          {
+            "key": "other",
+            "text": "{{reasons_not_initiating_prep_other}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "other"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{reasons_not_initiating_prep_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "other_reason_not_initiating_prep",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "other_reason_not_initiating_prep",
+        "type": "edit_text",
+        "hint": "{{other_reason_not_initiating_prep_hint}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{other_reason_not_initiating_prep_required}}"
+        },
+        "v_regex": {
+          "value": "(?s).*[^\\p{javaWhitespace}\\p{Z}\\u0085].*",
+          "err": "{{other_reason_not_initiating_prep_required}}"
+        },
+        "relevance": {
+          "step1:reasons_not_initiating_prep": {
+            "ex-checkbox": [
+              {
+                "or": [
+                  "other"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
         "key": "original_prep_initiation_date_for_continuing_clients",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -223,7 +296,7 @@
     ]
   },
   "step2": {
-    "title": "PrEP Initiation",
+    "title": "{{prep_initiation_details_heading}}",
     "fields": [
       {
         "key": "prep_crcl_use_earlier_result",

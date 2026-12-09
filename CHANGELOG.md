@@ -7,11 +7,62 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Validate reopened PrEP draft ancestry before reading its retired submissions (UCSW-461).
+
+- Reopen exact saved high glucose when the original Screening treatment hold can be verified (UCSW-458).
+- Allow a verified PrEP History replacement returned to draft by the earlier creatinine refusal to submit again (UCSW-461, #332).
+
+- Refresh PrEP History after an edit and process revised Not Initiated reasons while retaining the verified original creatinine specimen and source events (#332, UCSW-461).
+
+- Preserve exact saved PrEP Screening glucose readings and their clinical interpretation when reopening visits, while enforcing the five-character limit on new readings (UCSW-458).
+
+- Package Kituoni tester `1.5.0-Beta8` (versionCode 67) with normal spacing between Dizziness and Other when LEN injection-site effects are hidden in PrEP Initiation (UCSW-457).
+
+- Package Kituoni tester `1.5.0-Beta7` (versionCode 67) with PrEP restrictions based on the current hypertension treatment branch and the saved Screening decision (UCSW-451).
+
+- Package Kituoni tester `1.5.0-Beta6` (versionCode 67) with direct lab-reported creatinine clearance for new PrEP results, preserved legacy serum measurements, and independently due HBV and HCV Screening questions (UCSW-451).
+
+- Package Kituoni tester `1.5.0-Beta5` (versionCode 67) with MARP and PrEP notice severity calibrated to the provider action. Recalculate the Screening injectable-only guidance from current and verified historical renal evidence (UCSW-451).
+
+- Package the December Kituoni tester as `1.5.0-Beta4` (versionCode 67) with measured-weight eligibility and Screening reading length validation (UCSW-455).
+
+- Validate the entry length for PrEP Screening blood pressure and glucose readings (UCSW-455).
+
+- Derive PrEP Screening eligibility from the measured weight in English and Kiswahili, and retain historical weight answers (UCSW-455).
+
+- Package Kituoni tester `1.5.0-Beta3` (versionCode 67) with eligibility-gated injectable-only Screening guidance and localized Initiation wizard titles (UCSW-451, UCSW-446).
+
+- Package the December Kituoni tester build as `1.5.0-Beta2` (versionCode 67), including the PrEP Screening notices and localization, the successful-save dialog correction, and selected MARP Visit History (UCSW-451, UCSW-446, UCSW-452, UCSW-454).
+
+- Allow PrEP visit submission after Screening intentionally hides the diabetes treatment question. Use Core `2.2.8-KITUONI-UCSW-452-SNAPSHOT` (UCSW-452, #338).
+
 - Show the latest PrEP visit first in History across long gaps so its Edit action stays on the correct visit (UCSW-343).
 
 - Show the MARP monthly report title and Reports icon accessibility label in the selected app language (UCSW-24, #222).
 
 - Refresh MARP Monthly Question 1 from committed enrollment data when an older tally is stale (UCSW-44).
+
+- Show the localized elevated blood pressure referral prompt in PrEP Screening (#337).
+
+- Show the localized PrEP Screening hyperglycemia referral prompt for readings above 11.0 mmol/L (#338).
+
+- Use the standard Native Form mask to format and validate the 14-digit CTC ID in PrEP Screening and MARP HTS (#331, UCSW-450).
+
+- Open the enrolled client’s PrEP profile after a successful save and retain the form if saving fails (#330).
+
+- Record one or more reasons when PrEP is not initiated and show them in the selected visit’s History (#332).
+
+- Update the PrEP Initiation preference question in English and Kiswahili (#333).
+
+- Label the duration as days of PrEP dispensed in Initiation and visit History (#334, #339).
+
+- Accept ten-digit phone numbers starting with zero in All Clients and All Families registration (#327).
+
+- Show each recorded health education topic and delivery mode in the selected MARP visit History (#328).
+
+- Use the localized Hepatitis heading in MARP Test Results (#329).
+
+- Use the localized MARP Reports title in the Facility report viewer (#335).
 
 - Preserve the verified ineligible PrEP Screening outcome when a dated History correction still meets an independent ineligibility criterion, so the corrected visit can be processed (UCSW-327).
 
