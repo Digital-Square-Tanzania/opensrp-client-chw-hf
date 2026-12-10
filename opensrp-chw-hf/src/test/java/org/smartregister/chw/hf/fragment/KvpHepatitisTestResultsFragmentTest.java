@@ -113,23 +113,32 @@ public class KvpHepatitisTestResultsFragmentTest {
     private void assertReopensInSelectedAppLanguage(String device) {
         RuntimeEnvironment.setQualifiers(device);
         selectLanguage("sw");
-        assertKnownLabels("Homa ya Ini B", "Hasi", "Homa ya Ini C", "Chanya");
+        assertKnownLabels("Homa ya Ini B", "Hasi", "Homa ya Ini C", "Chanya", "Hakiki", "Andika majibu");
         selectLanguage("en");
-        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive");
+        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive", "EDIT", "Record Results");
         selectLanguage(null);
-        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive");
+        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive", "EDIT", "Record Results");
         selectLanguage("unsupported");
-        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive");
+        assertKnownLabels("Hepatitis B", "Negative", "Hepatitis C", "Positive", "EDIT", "Record Results");
     }
 
-    private void assertKnownLabels(String hbv, String negative, String hcv, String positive) {
+    private void assertKnownLabels(String hbv, String negative, String hcv, String positive, String edit, String record) {
         try (Fixture fixture = new Fixture(false)) {
+            fixture.bind("pending-hcv", "hep_c", null, 0);
+            assertEquals(record, fixture.row.recordTestResults.getText().toString());
             fixture.bind("hbv", "hep_b", "negative", 0);
             String hbvRow = fixture.row.testType.getText() + " / " + fixture.row.testResult.getText();
+            assertEquals(edit, fixture.row.recordTestResults.getText().toString());
+            assertEquals(edit, fixture.row.recordTestResults.createAccessibilityNodeInfo().getText().toString());
+            assertTrue(fixture.row.recordTestResults.isClickable());
             fixture.bind("hcv", "hep_c", "PoSiTiVe", 0);
             String hcvRow = fixture.row.testType.getText() + " / " + fixture.row.testResult.getText();
             assertEquals(hbv + " / " + negative + ", " + hcv + " / " + positive,
                     hbvRow + ", " + hcvRow);
+            fixture.bind("pending-hbv", "hep_b", null, 0);
+            assertEquals(record, fixture.row.recordTestResults.getText().toString());
+            assertEquals(record, fixture.row.recordTestResults.createAccessibilityNodeInfo().getText().toString());
+            assertEquals("", fixture.row.testResult.getText().toString());
         }
     }
 
@@ -150,8 +159,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             assertEquals("", fixture.row.testResult.getText().toString());
             assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
             assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
-            assertEquals(fixture.row.itemView.getContext().getString(R.string.record_results),
-                    fixture.row.recordTestResults.getText().toString());
+            assertEquals("Andika majibu", fixture.row.recordTestResults.getText().toString());
             assertSame(pending, fixture.click(false, "c", null).getColumnmaps());
 
             fixture.bind("blank", "hep_b", "  ", 45);
@@ -350,7 +358,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                     ClientFormContract.Dao dao = mock(ClientFormContract.Dao.class);
                     NativeFormLibrary.getInstance().setClientFormDao(dao);
                     try (Fixture fixture = new Fixture(false)) {
-                        for (String virus : List.of("b", "c")) {
+                        for (String virus : List.of("c", "b")) {
                             String version = deployed ? "synthetic-repository-" + virus : null;
                             if (deployed) {
                                 String formName = "kvp_hepatitis_" + virus + "_results";
@@ -365,8 +373,10 @@ public class KvpHepatitisTestResultsFragmentTest {
                             String type = "hep_" + virus;
                             fixture.bind(specimen, type, null, 0);
                             fixture.click(false, virus, version);
-                            fixture.bind(specimen, type, "positive", 0);
-                            fixture.click(true, virus, version);
+                            for (String savedResult : List.of("negative", "positive")) {
+                                fixture.bind(specimen, type, savedResult, 0);
+                                fixture.click(true, virus, version);
+                            }
                         }
                     }
                 }
@@ -573,6 +583,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             RelativeLayout due = new RelativeLayout(activity);
             addView(item, due, R.id.due_button_wrapper);
             Button button = new Button(activity);
+            button.setAllCaps(false); // Match test_result_list_row.xml.
             button.setText(R.string.record_results);
             addView(due, button, R.id.record_test_results_button);
             row = new TestResultsViewProvider(activity, null, null, Collections.emptySet())
@@ -695,8 +706,13 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertEquals(kiswahili ? "Chanya" : "Positive", positive.getText().toString());
                 assertEquals(kiswahili ? "Hasi" : "Negative", negative.getText().toString());
                 assertTrue(positive.isShown() && negative.isShown());
-                negative.performClick();
-                settle(wizard);
+                String savedCode = edit ? row.get(DBConstants.KEY.HEP_TEST_RESULTS) : "negative";
+                assertEquals("Positive selection for " + key, edit && "positive".equals(savedCode), positive.isChecked());
+                assertEquals("Negative selection for " + key, edit && "negative".equals(savedCode), negative.isChecked());
+                if (!edit) {
+                    negative.performClick();
+                    settle(wizard);
+                }
                 JsonFormFragment fragment = (JsonFormFragment) wizard.getSupportFragmentManager()
                         .findFragmentById(com.vijay.jsonwizard.R.id.container);
                 fragment.onOptionsItemSelected(new RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
@@ -704,8 +720,8 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertEquals(RESULT_OK, shadowOf(wizard).getResultCode());
                 JSONObject saved = new JSONObject(shadowOf(wizard).getResultIntent().getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
                 var fields = saved.getJSONObject("step1").getJSONArray("fields");
-                assertEquals("negative", JsonFormUtils.getFieldJSONObject(fields, key).getString("value"));
-                assertEquals("negative", JsonFormUtils.getFieldJSONObject(fields, "test_results").getString("value"));
+                assertEquals(savedCode, JsonFormUtils.getFieldJSONObject(fields, key).getString("value"));
+                assertEquals(savedCode, JsonFormUtils.getFieldJSONObject(fields, "test_results").getString("value"));
                 assertEquals(edit ? row.get(FORM_SUBMISSION_ID) : null, saved.optString(FORM_SUBMISSION_ID, null));
             }
         } finally {
