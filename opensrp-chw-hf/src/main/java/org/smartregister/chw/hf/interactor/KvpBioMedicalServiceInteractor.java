@@ -26,6 +26,7 @@ import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpHtsSuggestion;
 import org.smartregister.chw.hf.utils.MarpPep;
+import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitCategories;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
@@ -44,6 +45,7 @@ import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 
 import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -312,14 +314,19 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
         String memberId = memberObject.getBaseEntityId();
         String lastHivStatus = HfKvpDao.getHivStatus(memberId);
         Calendar today = Calendar.getInstance();
-        offerHtsSuggestion = canOfferHtsSuggestion(editingVisit, lastHivStatus, visitRepository(), memberId, today)
+        Date visitDate = getVisitDate();
+        // Leave previously recorded testing answers editable through the existing History entry.
+        boolean restoringTesting = editingVisit && details != null && MarpHts.hasTestingAnswers(details.keySet());
+        boolean kitsOnly = !restoringTesting && MarpPrepRegistrationReadback.hasConfirmedPositiveBiomedicalBefore(
+                visitRepository(), memberId, visitDate == null ? today.getTime() : visitDate);
+        offerHtsSuggestion = !kitsOnly && canOfferHtsSuggestion(editingVisit, lastHivStatus, visitRepository(), memberId, today)
                 && !HfKvpDao.hasRecordedMarpVisitForHts(memberId, today)
                 && MarpHtsSuggestion.isEligible(KvpDao.getDominantKVPGroup(memberId),
                         HfKvpDao.getLatestPregnancyBreastfeedingStatus(memberId));
         boolean screeningPositive = MarpPep.hasPositiveScreeningForAdmission(visitRepository(), memberId,
                 getOpenedVisit());
         KvpHtsActionHelper actionHelper = new KvpHtsActionHelper(lastHivStatus, knownHivStatus(memberId, lastHivStatus),
-                screeningPositive);
+                screeningPositive, kitsOnly);
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.kvp_hts))
                 .withOptional(true)
                 .withDetails(details)
@@ -486,8 +493,8 @@ public class KvpBioMedicalServiceInteractor extends MarpPepVisitInteractor {
         private final String knownHivStatus;
         private final boolean screeningPositive;
 
-        KvpHtsActionHelper(String lastHivStatus, String knownHivStatus, boolean screeningPositive) {
-            super(lastHivStatus);
+        KvpHtsActionHelper(String lastHivStatus, String knownHivStatus, boolean screeningPositive, boolean kitsOnly) {
+            super(lastHivStatus, kitsOnly);
             this.knownHivStatus = knownHivStatus;
             this.screeningPositive = screeningPositive;
         }

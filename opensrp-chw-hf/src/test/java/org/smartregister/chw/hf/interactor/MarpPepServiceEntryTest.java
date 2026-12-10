@@ -39,12 +39,15 @@ import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.KvpStructuralServiceActivity;
+import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.listener.KvpServiceActionHandler;
 import org.smartregister.chw.hf.schedulers.HfScheduleTaskExecutor;
 import org.smartregister.chw.hf.sync.HfClientProcessor;
 import org.smartregister.chw.hf.utils.MarpBiomedicalCompletion;
+import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpPep;
+import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback;
 import org.smartregister.chw.hf.utils.MarpPregnancyScreening;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
@@ -60,6 +63,7 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.AppExecutors;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.KvpVisitsUtil;
+import org.smartregister.chw.kvp.util.MarpVisitProcessing;
 import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
@@ -91,6 +95,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -243,6 +248,209 @@ public class MarpPepServiceEntryTest {
         selectLanguage(originalLocale.getLanguage());
     }
 
+    @Test public void laterBiomedicalHtsSavesKitYesInEnglishAndKeepsOriginalPositive() throws Exception {
+        assertKitOnlyVisit("en", "yes", "positive");
+    }
+
+    @Test public void laterBiomedicalHtsSavesKitNoInKiswahiliAfterAnInterveningBlankVisit() throws Exception {
+        assertKitOnlyVisit("sw", "no", "known_positive");
+    }
+
+    @Test public void interviewPositiveAndAnotherClientsBiomedicalPositiveLeaveNormalHts() throws Exception {
+        Event screening = htsEvent(CLIENT, KVP_REGISTRATION, "screening", 3,
+                Map.of("hiv_status_on_screening", "positive"));
+        insertAudit(screening, new Gson());
+        db.execSQL("ALTER TABLE event ADD COLUMN eventDate INTEGER");
+        db.execSQL("ALTER TABLE event ADD COLUMN dateCreated INTEGER");
+        db.execSQL("UPDATE event SET eventDate = ? WHERE formSubmissionId = ?",
+                new Object[]{screening.getEventDate().getTime(), screening.getFormSubmissionId()});
+        assertTrue(MarpPrepRegistrationReadback.hasPositiveEnrollmentScreening(repository, CLIENT));
+        storeHtsEvidence(htsEvent("another-synthetic-client", BIO, "other-client", 2,
+                Map.of("tested_hiv", "yes", "hiv_status", "positive")), true, true);
+        try (Card card = ordinary(BIO, null)) {
+            assertNotNull(field(new JSONObject(card.action(R.string.kvp_hts).getJsonPayload()), "tested_hiv"));
+        }
+        storeHtsEvidence(htsEvent(CLIENT, BIO, "negative", 1,
+                Map.of("tested_hiv", "yes", "hiv_status", "negative")), true, true);
+        try (Card card = ordinary(BIO, null)) {
+            assertNotNull(field(new JSONObject(card.action(R.string.kvp_hts).getJsonPayload()), "tested_hiv"));
+        }
+    }
+
+    @Test public void draftFailedAndNondefinitiveBiomedicalEvidenceLeaveNormalHts() throws Exception {
+        Event draft = htsEvent(CLIENT, BIO, "draft", 4, Map.of("hiv_status", "positive"));
+        draft.setFormSubmissionId(null);
+        storeHtsEvidence(draft, false, false);
+        Event failed = htsEvent(CLIENT, BIO, "failed", 3, Map.of("hiv_status", "positive"));
+        Visit failedVisit = storeHtsEvidence(failed, true, false);
+        db.execSQL("CREATE TABLE marp_visit_projection_failure (visit_id TEXT, submission_id TEXT)");
+        db.execSQL("INSERT INTO marp_visit_projection_failure VALUES (?, ?)",
+                new Object[]{failedVisit.getVisitId(), failed.getFormSubmissionId()});
+        assertEquals(MarpVisitProcessing.Outcome.PROJECTION_FAILED, MarpVisitProcessing.getLocalOutcome(failedVisit));
+        storeHtsEvidence(htsEvent(CLIENT, BIO, "inconclusive", 2, Map.of("hiv_status", "inconclusive")),
+                true, true);
+        Event mismatched = htsEvent(CLIENT, BIO, "mismatched", 1, Map.of("hiv_status", "positive"));
+        Visit invalid = storeHtsEvidence(mismatched, true, true);
+        db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = ?", new Object[]{
+                invalid.getJson().replace(CLIENT, "another-synthetic-client"), invalid.getVisitId()});
+        assertEquals(MarpVisitProcessing.Outcome.UNVERIFIED, MarpVisitProcessing.getLocalOutcome(invalid));
+        try (Card card = ordinary(BIO, null)) {
+            assertNotNull(field(new JSONObject(card.action(R.string.kvp_hts).getJsonPayload()), "tested_hiv"));
+        }
+    }
+
+    private void assertKitOnlyVisit(String language, String selection, String confirmed) throws Exception {
+        selectLanguage(language);
+        configureBiomedical407();
+        Visit original = storeHtsEvidence(htsEvent(CLIENT, BIO, "confirmed", 3, Map.of(
+                "tested_hiv", "yes", "previous_hiv_testing_method", "hiv_cv_test",
+                "testing_site", "facility", "hiv_status", confirmed, "kits_distributed", "no")), true, true);
+        assertEquals(MarpVisitProcessing.Outcome.LOCAL_SUCCESS, MarpVisitProcessing.getLocalOutcome(original));
+        String originalAudit = audit(original.getFormSubmissionId());
+        try (Card history = history(original)) {
+            JSONObject payload = new JSONObject(history.action(R.string.kvp_hts).getJsonPayload());
+            assertEquals(confirmed, field(payload, "hiv_status").getString("value"));
+            assertEquals("facility", field(payload, "testing_site").getString("value"));
+        }
+        if ("known_positive".equals(confirmed)) {
+            storeHtsEvidence(htsEvent(CLIENT, BIO, "intervening", 1, Map.of("client_status", "return")),
+                    true, true);
+            Visit peer = NCUtil.eventToVisit(htsEvent(CLIENT, STRUCTURAL, "same-day-peer", 0,
+                    Map.of("gbv_screening", "sexual_violence")), "same-day-peer");
+            repository.addVisit(peer);
+        } else {
+            MarpPepScreeningAdmissionTest.DaoRows.hivResult = confirmed;
+        }
+
+        try (Card later = ordinary(BIO, null)) {
+            if ("known_positive".equals(confirmed)) {
+                later.pep(); // The existing PEP update still runs when HTS has no testing answers.
+            }
+            try (var wizard = openHts(later)) {
+                MarpHtsFormActivity form = wizard.get();
+                assertKitQuestion(form, language);
+                JsonFormFragment step = htsStep(form);
+                step.save(false);
+                assertEquals("Kit provision is required", Activity.RESULT_CANCELED, shadowOf(form).getResultCode());
+                radio(form, "kits_distributed", selection).performClick();
+                settleHts(form);
+                step.save(false);
+                assertEquals(step.getPresenter().getInvalidFields().keySet().toString(),
+                        Activity.RESULT_OK, shadowOf(form).getResultCode());
+                later.result(R.string.kvp_hts, Activity.RESULT_OK, shadowOf(form).getResultIntent());
+            }
+            assertEquals(BaseKvpVisitAction.Status.COMPLETED, later.action(R.string.kvp_hts).getActionStatus());
+            JSONObject status = new JSONObject(later.action(R.string.kvp_client_status).getJsonPayload());
+            field(status, "client_status").put("value", "return");
+            field(status, MarpEnrollmentDate.ENROLLMENT_DATE).put("value", "01-01-2020");
+            field(status, MarpPregnancyStatus.FIELD).put("value", PREGNANT);
+            later.result(R.string.kvp_client_status, Activity.RESULT_OK, new Intent().putExtra("json", status.toString()));
+            assertEquals(BaseKvpVisitAction.Status.COMPLETED,
+                    later.action(R.string.kvp_client_status).getActionStatus());
+            later.submit(Activity.RESULT_OK);
+        }
+        Visit submitted = repository.getLatestVisit(CLIENT, BIO);
+        assertNotEquals(original.getVisitId(), submitted.getVisitId());
+        Event saved = MarpPepVisitInteractor.readEvent(submitted);
+        assertEquals(List.of(selection), observations(saved, "kits_distributed"));
+        for (String field : List.of("tested_hiv", "previous_hiv_testing_method", "testing_site", "hiv_status",
+                "ctc_services", "ctc_number", "prompt_for_hivst")) {
+            assertEquals(field, List.of(), observations(saved, field));
+        }
+        assertTrue("Kit-only Biomedical cards can be processed", KvpVisitsUtil.isBiomedicalComplete(submitted));
+        process(submitted, BIO_TABLE);
+        Visit processed = repository.getVisitByVisitId(submitted.getVisitId());
+        assertEquals(MarpVisitProcessing.Outcome.LOCAL_SUCCESS, MarpVisitProcessing.getLocalOutcome(processed));
+        assertEquals(0, count("SELECT COUNT(*) FROM event WHERE eventType = ?", "HIV Registration"));
+        assertEquals(original.getJson(), repository.getVisitByVisitId(original.getVisitId()).getJson());
+        assertEquals(originalAudit, audit(original.getFormSubmissionId()));
+
+        int writes = count("SELECT total_changes()");
+        try (Card history = history(processed); var wizard = openHts(history)) {
+            assertKitQuestion(wizard.get(), language);
+            assertTrue(radio(wizard.get(), "kits_distributed", selection).isChecked());
+        }
+        assertEquals(writes, count("SELECT total_changes()"));
+    }
+
+    private static void assertKitQuestion(MarpHtsFormActivity form, String language) throws Exception {
+        assertNull("The testing question must not be mounted", form.getFormDataView("step1:tested_hiv"));
+        assertNull(form.getFormDataView("step1:previous_hiv_testing_method"));
+        assertNull(form.getFormDataView("step1:testing_site"));
+        assertNull(form.getFormDataView("step1:hiv_status"));
+        assertNull(form.getFormDataView("step1:ctc_number"));
+        JSONArray fields = form.getmJSONObject().getJSONObject("step1").getJSONArray("fields");
+        assertEquals(2, fields.length());
+        assertEquals("kits_distributed", fields.getJSONObject(0).getString("key"));
+        assertEquals("prompt_for_hivst", fields.getJSONObject(1).getString("key"));
+        assertEquals("toaster_notes", fields.getJSONObject(1).getString("type"));
+        assertEquals("sw".equals(language) ? "Amepewa kitepe cha JIPIME" : "Received HIV Self-Testing (HIVST) Kit",
+                fields.getJSONObject(0).getString("label"));
+        assertTrue(radio(form, "kits_distributed", "yes").isShown());
+        assertTrue(radio(form, "kits_distributed", "no").isShown());
+        assertEquals("sw".equals(language) ? "Ndiyo" : "Yes", radio(form, "kits_distributed", "yes").getText());
+        assertEquals("sw".equals(language) ? "Hapana" : "No", radio(form, "kits_distributed", "no").getText());
+    }
+
+    private static JsonFormFragment htsStep(MarpHtsFormActivity form) {
+        JsonFormFragment step = (JsonFormFragment) form.getSupportFragmentManager()
+                .findFragmentById(com.vijay.jsonwizard.R.id.container);
+        assertNotNull(step);
+        return step;
+    }
+
+    private static ActivityController<MarpHtsFormActivity> openHts(Card card) throws InterruptedException {
+        card.activity.startForm(card.action(R.string.kvp_hts));
+        Intent intent = shadowOf(card.activity).getNextStartedActivityForResult().intent;
+        assertEquals(MarpHtsFormActivity.class.getName(), intent.getComponent().getClassName());
+        ActivityController<MarpHtsFormActivity> controller = Robolectric.buildActivity(MarpHtsFormActivity.class, intent);
+        controller.get().setTheme(R.style.HFTheme_NoActionBar);
+        controller.setup();
+        settleHts(controller.get());
+        return controller;
+    }
+
+    private static void settleHts(MarpHtsFormActivity form) throws InterruptedException {
+        for (int i = 0; i < 2; i++) {
+            CountDownLatch queued = new CountDownLatch(1);
+            form.getAppExecutors().diskIO().execute(queued::countDown);
+            assertTrue("HTS wizard tasks finished", queued.await(5, TimeUnit.SECONDS));
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    private static Event htsEvent(String client, String type, String id, int daysAgo, Map<String, String> answers) {
+        Calendar date = Calendar.getInstance();
+        date.add(Calendar.DATE, -daysAgo);
+        Event event = new Event();
+        event.setBaseEntityId(client);
+        event.setEventType(type);
+        event.setEventDate(date.getTime());
+        event.setFormSubmissionId("hts-" + id);
+        answers.forEach((key, value) -> event.addObs(new Obs("concept", "text", key, "",
+                List.of(value), List.of(value), null, key)));
+        return event;
+    }
+
+    private Visit storeHtsEvidence(Event event, boolean accepted, boolean projected) throws Exception {
+        Visit visit = NCUtil.eventToVisit(event, "visit-" + (event.getFormSubmissionId() == null
+                ? "hts-draft" : event.getFormSubmissionId()));
+        visit.setProcessed(accepted);
+        repository.addVisit(visit);
+        visit.getVisitDetails().values().forEach(details ->
+                details.forEach(KvpLibrary.getInstance().visitDetailsRepository()::addVisitDetails));
+        if (accepted) {
+            insertAudit(event, new Gson());
+        }
+        if (projected) {
+            db.execSQL("INSERT INTO " + BIO_TABLE + " VALUES (?, ?)",
+                    new Object[]{event.getFormSubmissionId(), event.getBaseEntityId()});
+            db.execSQL("UPDATE event SET syncStatus = ? WHERE formSubmissionId = ?",
+                    new Object[]{BaseRepository.TYPE_Unsynced, event.getFormSubmissionId()});
+        }
+        return repository.getVisitByVisitId(visit.getVisitId());
+    }
+
     @Test public void biomedical407OrdinarySubmitOffersProcessForTheSameOptionalCard() throws Exception {
         configureBiomedical407();
         Calendar today = Calendar.getInstance();
@@ -325,7 +533,8 @@ public class MarpPepServiceEntryTest {
                 Map.of("hep_b_testing", "yes", "hep_b_testing_given", "yes", "hep_c_testing", "no"),
                 Map.of("hep_b_testing", "no", "hep_c_testing", "yes", "hep_c_testing_given", "yes",
                         "hep_c_result", "unknown"),
-                Map.of("hiv_status", "negative"))) {
+                Map.of("hiv_status", "negative", "kits_distributed", "yes"),
+                Map.of("kits_distributed", "invalid"))) {
             Visit rejected = biomedical407("rejected", PREGNANT, answers);
             assertNotEquals(answers.toString(), KvpVisitsUtil.Complete, KvpVisitsUtil.getBioMedicalStatus(rejected));
         }
@@ -924,7 +1133,7 @@ public class MarpPepServiceEntryTest {
         assertEquals(1, count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ?", visit.getFormSubmissionId()));
     }
     private void insertAudit(Event event, Gson writer) {
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, ?, ?)",
+        db.execSQL("INSERT INTO event (formSubmissionId, baseEntityId, eventType, syncStatus, json) VALUES (?, ?, ?, ?, ?)",
                 new Object[]{event.getFormSubmissionId(), event.getBaseEntityId(), event.getEventType(),
                         BaseRepository.TYPE_Unprocessed, writer.toJson(event)});
     }

@@ -2,6 +2,7 @@ package org.smartregister.chw.hf.actionhelper.kvp;
 
 import static org.smartregister.chw.hf.utils.MarpHts.CTC_NUMBER;
 import static org.smartregister.chw.hf.utils.MarpHts.CTC_SERVICES;
+import static org.smartregister.chw.hf.utils.MarpHts.KITS_DISTRIBUTED;
 import static org.smartregister.util.JsonFormUtils.VALUE;
 
 import android.content.Context;
@@ -25,17 +26,25 @@ import timber.log.Timber;
 
 public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelper {
 
+    private static final String JIPIME_MODULE_NOTE = "prompt_for_hivst";
     private final String lastHivStatus;
+    private final boolean kitsOnly;
     protected String hiv_status;
     private String testedHiv;
     private String testingMethod;
+    private String kitsDistributed;
     private String jsonPayload;
     private Context context;
     private boolean editingSavedHts;
     private boolean savingSuggestion;
 
     public KvpHtsActionHelper(String lastHivStatus) {
+        this(lastHivStatus, false);
+    }
+
+    protected KvpHtsActionHelper(String lastHivStatus, boolean kitsOnly) {
         this.lastHivStatus = lastHivStatus;
+        this.kitsOnly = kitsOnly;
     }
 
     @Override
@@ -49,14 +58,18 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
     public String getPreProcessed() {
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            JSONArray fields = jsonObject.getJSONObject("step1").getJSONArray("fields");
+            localizeYesNo(fields, KITS_DISTRIBUTED, R.string.marp_hts_kits_distributed);
+            if (kitsOnly) {
+                retainKitProvisionFields(fields);
+                return jsonObject.toString();
+            }
             JSONObject global = jsonObject.getJSONObject("global");
 
             global.put("hiv_status", lastHivStatus);
             global.put("editing_saved_hts", editingSavedHts ? "yes" : "no");
 
-            JSONArray fields = jsonObject.getJSONObject("step1").getJSONArray("fields");
             localizeYesNo(fields, "tested_hiv", R.string.marp_hts_tested_hiv);
-            localizeYesNo(fields, "kits_distributed", R.string.marp_hts_kits_distributed);
 
             JSONArray methods = localizeRadio(fields, "previous_hiv_testing_method", R.string.marp_hts_testing_method);
             localizeChoice(methods, "hiv_cv_test", R.string.marp_hts_conventional_test);
@@ -114,6 +127,10 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
     public void onPayloadReceived(String jsonPayload) {
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            if (kitsOnly) {
+                kitsDistributed = CoreJsonFormUtils.getValue(jsonObject, KITS_DISTRIBUTED);
+                return;
+            }
             testedHiv = CoreJsonFormUtils.getValue(jsonObject, "tested_hiv");
             testingMethod = CoreJsonFormUtils.getValue(jsonObject, "previous_hiv_testing_method");
             savingSuggestion = MarpHtsSuggestion.isShown(jsonObject);
@@ -152,6 +169,10 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
 
     @Override
     public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+        if (kitsOnly) {
+            return MarpHts.isKitProvisionAnswer(kitsDistributed) ? BaseKvpVisitAction.Status.COMPLETED
+                    : BaseKvpVisitAction.Status.PENDING;
+        }
         if (StringUtils.isBlank(testedHiv))
             return BaseKvpVisitAction.Status.PENDING;
         else {
@@ -163,10 +184,15 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
     public void onPayloadReceived(BaseKvpVisitAction baseKvpVisitAction) {
         try {
             JSONObject form = new JSONObject(baseKvpVisitAction.getJsonPayload());
+            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+            if (kitsOnly) {
+                retainKitProvisionFields(fields);
+                baseKvpVisitAction.setProcessedJsonPayload(form.toString());
+                return;
+            }
             if (savingSuggestion) {
                 MarpHtsSuggestion.removeFromPayload(form, hiv_status);
             }
-            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
             // Discard the retired display control if returned by a form opened before the upgrade.
             for (int i = fields.length() - 1; i >= 0; i--) {
                 if ("verify_marp_hts_suggestion".equals(fields.getJSONObject(i).optString("key"))) {
@@ -186,6 +212,15 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             baseKvpVisitAction.setProcessedJsonPayload(form.toString());
         } catch (JSONException e) {
             Timber.e(e, "Unable to prepare the MARP HTS payload");
+        }
+    }
+
+    private static void retainKitProvisionFields(JSONArray fields) throws JSONException {
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            String key = fields.getJSONObject(i).optString("key");
+            if (!KITS_DISTRIBUTED.equals(key) && !JIPIME_MODULE_NOTE.equals(key)) {
+                fields.remove(i);
+            }
         }
     }
 }

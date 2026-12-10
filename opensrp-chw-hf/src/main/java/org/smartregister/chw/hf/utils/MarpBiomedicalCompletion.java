@@ -89,12 +89,13 @@ public final class MarpBiomedicalCompletion {
     }
 
     private static boolean htsComplete(Map<String, JSONArray> answers) {
-        // An untouched HTS card has no testing answers. Keep the existing test-answer gate
-        // for a recorded assessment and leave native answer and PrEP evidence rules in place.
         String tested = answer(answers, "tested_hiv");
-        return "yes".equals(tested) || "no".equals(tested) || !hasAny(answers, "tested_hiv",
-                "previous_hiv_testing_method", "other_previous_hiv_testing_method", "testing_site",
-                "hiv_status", "ctc_services", "ctc_number", "kits_distributed");
+        if ("yes".equals(tested) || "no".equals(tested)) {
+            return true;
+        }
+        // A kit-only submission has no HIV testing observations.
+        return !MarpHts.hasTestingAnswers(answers.keySet()) && (!answers.containsKey(MarpHts.KITS_DISTRIBUTED)
+                || MarpHts.isKitProvisionAnswer(answer(answers, MarpHts.KITS_DISTRIBUTED)));
     }
 
     private static boolean hasAny(Map<String, JSONArray> answers, String... keys) {

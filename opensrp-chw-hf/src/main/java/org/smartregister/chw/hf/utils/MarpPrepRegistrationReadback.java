@@ -86,6 +86,42 @@ public final class MarpPrepRegistrationReadback {
         }
     }
 
+    public static boolean hasConfirmedPositiveBiomedicalBefore(VisitRepository repository, String clientId,
+                                                               Date before) {
+        try {
+            SQLiteDatabase database = repository.getWritableDatabase();
+            boolean ownsTransaction = !database.inTransaction();
+            if (ownsTransaction) {
+                database.beginTransactionNonExclusive();
+            }
+            try {
+                for (Visit visit : repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT)) {
+                    if (!clientId.equals(visit.getBaseEntityId())
+                            || !KVP_BIO_MEDICAL_SERVICE_VISIT.equals(visit.getVisitType())
+                            || !Boolean.TRUE.equals(visit.getProcessed())
+                            || visit.getDate() == null || !visit.getDate().before(before)) {
+                        continue;
+                    }
+                    try {
+                        if (MarpHts.isPositiveResult(biomedicalAnswer(visit))
+                                && MarpVisitProcessing.getLocalOutcome(visit) == LOCAL_SUCCESS) {
+                            return true;
+                        }
+                    } catch (JSONException exception) {
+                        Timber.w("Skipping unverified MARP Biomedical HIV result");
+                    }
+                }
+            } finally {
+                if (ownsTransaction) {
+                    database.endTransaction();
+                }
+            }
+        } catch (RuntimeException exception) {
+            Timber.w("Unable to verify prior MARP Biomedical HIV results");
+        }
+        return false;
+    }
+
     public static PregnancyAnswers readPregnancyAnswers(VisitRepository repository, String clientId, Calendar today) {
         try {
             SQLiteDatabase database = repository.getWritableDatabase();
