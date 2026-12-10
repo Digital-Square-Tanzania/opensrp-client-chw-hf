@@ -102,7 +102,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -131,7 +131,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -234,13 +234,13 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "original_prep_initiation_date_for_continuing_clients",
         "type": "date_picker",
-        "hint": "PrEP Initiation Date",
+        "hint": "{{prep_original_initiation_date_label}}",
         "expanded": false,
         "min_date": "today-2y",
         "max_date": "today",
         "v_required": {
           "value": "true",
-          "err": "Please enter the next visit date"
+          "err": "{{prep_original_initiation_date_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -255,27 +255,27 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "pregnancy_breast_feeding_status",
-        "label": "Pregnancy and Breastfeeding status",
+        "label": "{{prep_initiation_pregnancy_status}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "pregnant",
-            "text": "Pregnant",
+            "text": "{{prep_initiation_pregnant}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "pregnant"
           },
           {
             "key": "breast_feeding",
-            "text": "Breastfeeding",
+            "text": "{{prep_initiation_breastfeeding}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "breast_feeding"
           },
           {
             "key": "none",
-            "text": "None",
+            "text": "{{prep_initiation_neither}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "none"
@@ -283,7 +283,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -612,7 +612,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -658,7 +658,7 @@
         "hint": "{{other_prep_drug_offered_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the other PrEP drug Offered"
+          "err": "{{prep_other_drug_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -674,14 +674,14 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_pills_number",
         "type": "edit_text",
-        "hint": "Number of PrEP pills dispensed",
+        "hint": "{{prep_pills_count_label}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the number"
+          "err": "{{prep_pills_count_required}}"
         },
         "v_numeric": {
           "value": "true",
-          "err": "Please enter the number"
+          "err": "{{prep_pills_count_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -692,7 +692,7 @@
         },
         "v_max": {
           "value": "90",
-          "err": "Number of pills must be equal to or less than  90"
+          "err": "{{prep_pills_max_90}}"
         }
       },
       {
@@ -769,7 +769,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -829,7 +829,7 @@
           },
           {
             "key": "kvp_mobility",
-            "text": "Mobility",
+            "text": "{{prep_adherence_mobility}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "kvp_mobility"
           },
@@ -1056,7 +1056,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select at least one"
+          "err": "{{prep_stopping_reason_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -1075,7 +1075,7 @@
         "hint": "{{other_reason_stopping_prep_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the reason"
+          "err": "{{prep_other_stopping_reason_required}}"
         },
         "relevance": {
           "step2:reasons_stopping_prep": {
@@ -1138,13 +1138,13 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "next_visit_date",
         "type": "date_picker",
-        "hint": "Next visit date",
+        "hint": "{{prep_initiation_next_visit_date}}",
         "expanded": false,
         "min_date": "today",
         "max_date": "today+1y",
         "v_required": {
           "value": "true",
-          "err": "Please enter the next visit date"
+          "err": "{{prep_initiation_next_visit_date_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -1157,12 +1157,12 @@
           {
             "type": "date",
             "ex": "greaterThanEqualTo(., step2:minimum_date_for_next_visit)",
-            "err": "Date should be within 3 days of the medication provided"
+            "err": "{{prep_initiation_next_visit_date_range}}"
           },
           {
             "type": "date",
             "ex": "lessThanEqualTo(., step2:maximum_date_for_next_visit)",
-            "err": "Date should be within 3 days of the medication provided"
+            "err": "{{prep_initiation_next_visit_date_range}}"
           }
         ]
       }

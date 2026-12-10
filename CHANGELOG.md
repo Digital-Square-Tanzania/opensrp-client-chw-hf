@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Localize PrEP captions and validation, both condom quantities, oral dispensing limits, shared MARP and PrEP hepatitis results, All Clients, downstream Jipime enrollment and kit issuance, and recorded MARP visit types in History (UCSW-485).
+
 - Hide unselected maternal choices for male and unknown-sex clients when opening PrEP Other Services. Preserve the maternal choices recorded on the selected visit (UCSW-478, UCSW-462, #286).
 
 - Validate reopened PrEP draft ancestry before reading its retired submissions (UCSW-461).

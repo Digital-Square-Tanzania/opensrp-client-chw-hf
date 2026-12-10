@@ -266,9 +266,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                 raw = new JSONObject(raw.toString());
                 PrepCreatinineResults.prepareForm(raw, specimen, PrEPScreeningHivHistory.clinicDay());
             }
-            JSONObject form = new JSONObject(row.isCreatinine()
-                    ? NativeFormLangUtils.getTranslatedString(raw.toString(), requireContext())
-                    : NativeFormLangUtils.getTranslatedString(raw.toString()));
+            JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(raw.toString(), requireContext()));
             if (row.marpLink != null) {
                 String formName = PrepTestResults.HBV.equals(type)
                         ? Constants.FORMS.HEPATITIS_B_RESULTS : Constants.FORMS.HEPATITIS_C_RESULTS;

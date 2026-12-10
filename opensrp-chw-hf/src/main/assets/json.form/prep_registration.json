@@ -72,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_registration_answer_required}}"
         }
       },
       {
@@ -85,7 +85,7 @@
         "edit_type": "name",
         "v_regex": {
           "value": "[A-Za-z\\u00C0-\\u017F\\s\\u00C0-\\u017F\\.\\-\\']*",
-          "err": "Please enter a valid name"
+          "err": "{{prep_registration_valid_name}}"
         },
         "relevance": {
           "rules-engine": {
@@ -100,20 +100,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "is_the_client_pregnant",
-        "label": "Is the client pregnant?",
+        "label": "{{prep_registration_pregnancy}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_registration_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_registration_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -121,7 +121,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_registration_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -136,20 +136,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "is_the_client_breast_feeding",
-        "label": "Is the client Breast-feeding?",
+        "label": "{{prep_registration_breastfeeding}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_registration_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_registration_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -157,7 +157,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_registration_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -193,7 +193,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_registration_answer_required}}"
         },
         "relevance": {
           "rules-engine": {

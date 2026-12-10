@@ -61,27 +61,27 @@
     "prep_appointment_elapsed_window": "{{prep_appointment_elapsed_window}}"
   },
   "step1": {
-    "title": "PrEP Other Services",
+    "title": "{{prep_other_services_title}}",
     "fields": [
       {
         "key": "health_edu_sti_provided",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "health_edu_sti_provided",
-        "label": "Health education on sexually transmitted infection provided?",
+        "label": "{{prep_other_services_sti_education}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_other_services_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_other_services_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -89,7 +89,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         }
       },
       {
@@ -97,27 +97,27 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sti_rti_screening",
-        "label": "Screened for STI/RTI",
+        "label": "{{prep_other_services_sti_screening}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "positive",
-            "text": "Positive",
+            "text": "{{prep_other_services_sti_positive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "positive"
           },
           {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{prep_other_services_sti_negative}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
           },
           {
             "key": "not_screened",
-            "text": "Not Screened",
+            "text": "{{prep_other_services_sti_not_screened}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_screened"
@@ -125,7 +125,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         }
       },
       {
@@ -133,20 +133,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sti_rti_treatment",
-        "label": "STI/RTI treatment",
+        "label": "{{prep_other_services_sti_treatment}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "treated",
-            "text": "Treated",
+            "text": "{{prep_other_services_sti_treated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "treated"
           },
           {
             "key": "not_treated",
-            "text": "Not Treated",
+            "text": "{{prep_other_services_sti_not_treated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_treated"
@@ -154,7 +154,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         },
         "relevance": {
           "step1:sti_rti_screening": {
@@ -189,7 +189,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         }
       },
       {
@@ -220,7 +220,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         },
         "relevance": {
           "step1:condoms_given": {
@@ -238,15 +238,15 @@
         "hint": "{{male_condoms_count_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{prep_condom_count_numeric}}"
         },
         "v_min": {
           "value": "0",
-          "err": "The number must be equal or greater than 0"
+          "err": "{{prep_condom_count_min}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{prep_condom_count_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -269,15 +269,15 @@
         "hint": "{{female_condoms_count_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{prep_condom_count_numeric}}"
         },
         "v_min": {
           "value": "0",
-          "err": "The number must be equal or greater than 0"
+          "err": "{{prep_condom_count_min}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{prep_condom_count_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {

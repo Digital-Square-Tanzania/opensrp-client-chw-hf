@@ -44,7 +44,7 @@
   },
   "global": {},
   "step1": {
-    "title": "Serum Creatinine (CrCL)",
+    "title": "{{prep_crcl_legacy_title}}",
     "fields": [
       {
         "key": "crcl_result_given",
@@ -60,7 +60,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "crcl_results",
         "type": "native_radio",
-        "label": "Creatinine Clearance (CrCL) results",
+        "label": "{{prep_crcl_legacy_category}}",
         "options": [
           {
             "key": "greater_than_60",
@@ -79,7 +79,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_crcl_answer_required}}"
         }
       },
       {
@@ -99,7 +99,7 @@
       {
         "key": "prompt_for_stopping_prep",
         "type": "toaster_notes",
-        "text": "Client should stop PrEP Services",
+        "text": "{{prep_crcl_stop_prep}}",
         "openmrs_entity_id": "prompt_for_stopping_prep",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",

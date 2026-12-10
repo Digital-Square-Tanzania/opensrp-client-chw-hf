@@ -21,6 +21,7 @@ import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.interactors.JsonFormInteractor;
 import com.vijay.jsonwizard.interfaces.JsonApi;
 import com.vijay.jsonwizard.presenters.JsonWizardFormFragmentPresenter;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 import com.vijay.jsonwizard.utils.Utils;
 import com.vijay.jsonwizard.utils.ValidationStatus;
 
@@ -49,6 +50,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.ResourceBundle;
 
 import timber.log.Timber;
 
@@ -180,11 +182,11 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                         if (prepStatus.equalsIgnoreCase("initiated") || prepInitiationDateObj.has(VALUE)) {
                             int monthsBetween = prepStatus.equalsIgnoreCase("initiated") ? 0 : monthsBetween(new SimpleDateFormat(
                                     NATIIVE_FORM_DATE_FORMAT_PATTERN, Locale.ENGLISH).parse(prepInitiationDateObj.getString(VALUE)));
-                            if (monthsBetween >= 6) {
-                                numberOfPillsObj.put(V_MAX, new JSONObject("{\"value\":\"90\",\"err\":\"Number of pills must be equal to or less than  90\"}"));
-                            } else {
-                                numberOfPillsObj.put(V_MAX, new JSONObject("{\"value\":\"30\",\"err\":\"Number of pills must be equal to or less than  30\"}"));
-                            }
+                            String maxPills = monthsBetween >= 6 ? "90" : "30";
+                            Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
+                            String error = ResourceBundle.getBundle("prep_initiation", locale)
+                                    .getString("prep_pills_max_" + maxPills);
+                            numberOfPillsObj.put(V_MAX, new JSONObject().put(VALUE, maxPills).put("err", error));
                         }
                     } catch (Exception e) {
                         Timber.e(e);
