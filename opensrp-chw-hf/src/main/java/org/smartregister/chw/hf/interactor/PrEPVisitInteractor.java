@@ -999,27 +999,29 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     public void prepareOtherServicesLaunch(JSONObject prepared, Consumer<JSONObject> onReady) {
+        boolean staged = historyChanges.containsKey(Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES);
         appExecutors.diskIO().execute(() -> {
             Date now = new Date(DateTimeUtils.currentTimeMillis());
             TimeZone zone = TimeZone.getDefault();
-            JSONObject launch = historyEdit ? historicalOtherServicesCopy(prepared, now, zone)
+            JSONObject launch = historyEdit ? historicalOtherServicesCopy(prepared, now, zone, staged)
                     : otherServicesLaunchCopy(prepared, now, zone);
             appExecutors.mainThread().execute(() -> onReady.accept(launch));
         });
     }
 
-    private JSONObject historicalOtherServicesCopy(JSONObject prepared, Date now, TimeZone zone) {
+    private JSONObject historicalOtherServicesCopy(JSONObject prepared, Date now, TimeZone zone, boolean staged) {
         try {
             Visit selected = resolveSelection(now, zone);
             Event saved = MarpPepVisitInteractor.readEvent(selected);
             if (!isExactSavedEvent(selected, saved)) {
                 return null;
             }
-            if (!PrEPOtherServicesActionHelper.hasLegacyPepReferral(saved.getObs())) {
-                return prepared;
-            }
-            return PrEPOtherServicesActionHelper.withSavedReferral(prepared, saved.getObs(),
-                    savedDetailFields(loadDetails(selected)));
+            Map<String, List<VisitDetail>> details = loadDetails(selected);
+            JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(
+                    prepared, memberObject.getGender(), saved.getObs(), details, staged);
+            return PrEPOtherServicesActionHelper.hasLegacyPepReferral(saved.getObs())
+                    ? PrEPOtherServicesActionHelper.withSavedReferral(launch, saved.getObs(), savedDetailFields(details))
+                    : launch;
         } catch (JSONException | RuntimeException e) {
             Timber.d("PrEP Other Services History selection unavailable (%s)", e.getClass().getSimpleName());
             return null;
@@ -1027,20 +1029,30 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     private JSONObject otherServicesLaunchCopy(JSONObject prepared, Date now, TimeZone zone) {
+        Visit destination;
+        Event event;
+        Map<String, List<VisitDetail>> savedDetails;
         try {
-            Visit destination = resolveSelection(now, zone);
+            destination = resolveSelection(now, zone);
+            event = MarpPepVisitInteractor.readEvent(destination);
+            if (destination != null && !isExactSavedEvent(destination, event)) {
+                return null;
+            }
+            savedDetails = destination == null ? Collections.emptyMap() : loadDetails(destination);
+            prepared = PrEPOtherServicesActionHelper.withMaternalOptions(prepared, memberObject.getGender(),
+                    event == null ? Collections.emptyList() : event.getObs(), savedDetails, false);
+        } catch (JSONException | RuntimeException e) {
+            Timber.d("PrEP Other Services selection unavailable (%s)", e.getClass().getSimpleName());
+            return null;
+        }
+
+        try {
             String clientId = memberObject.getBaseEntityId();
             Set<String> savedFields = Collections.emptySet();
             List<Obs> savedObservations = Collections.emptyList();
-            Set<String> savedDetailKeys = Collections.emptySet();
+            Set<String> savedDetailKeys = savedDetails.keySet();
             boolean stockOut = false;
-            if (destination != null) {
-                Event event = MarpPepVisitInteractor.readEvent(destination);
-                // An unreadable or mismatched exact event cannot establish that a field is unanswered.
-                if (!isExactSavedEvent(destination, event)) {
-                    return prepared;
-                }
-                Map<String, List<VisitDetail>> savedDetails = loadDetails(destination);
+            if (event != null) {
                 stockOut = PrEPLenStockOut.isRecorded(event);
                 PrEPSuppliedAppointment supplied = suppliedAppointment(destination, savedDetails, now, zone);
                 if (supplied != null) {
@@ -1056,7 +1068,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 Set<String> detailAnswers = savedDetailFields(savedDetails);
                 savedFields = savedAnswerFields(event, savedDetails.keySet());
                 savedObservations = event.getObs();
-                savedDetailKeys = savedDetails.keySet();
                 if (savedFields.stream().anyMatch(PrEPOtherServicesActionHelper::isReferralField)) {
                     prepared = PrEPOtherServicesActionHelper.withSavedReferral(prepared, event.getObs(), detailAnswers);
                 }
@@ -1064,8 +1075,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     PrEPLenStockOut.prepareReferral(prepared);
                 }
             }
-            prepared = PrEPOtherServicesActionHelper.withNewCardOptions(
-                    prepared, memberObject.getGender(), savedObservations, savedDetailKeys);
             Calendar serviceDay = marpPrefillDay(destination, now, zone);
             if (serviceDay == null) {
                 return prepared;

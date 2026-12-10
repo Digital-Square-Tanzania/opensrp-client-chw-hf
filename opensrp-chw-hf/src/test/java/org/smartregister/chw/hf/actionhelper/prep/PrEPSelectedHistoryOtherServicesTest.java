@@ -5,7 +5,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -38,6 +40,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
@@ -46,6 +50,7 @@ import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.interactor.BaseKvpVisitInteractor;
@@ -55,6 +60,7 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitWrite;
 import org.smartregister.chw.kvp.util.AppExecutors;
 import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
 import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.clientandeventmodel.Event;
@@ -228,6 +234,161 @@ public class PrEPSelectedHistoryOtherServicesTest {
         assertReadOnly();
     }
 
+    @Test
+    @Config(shadows = OpenPrEPRegistration.class)
+    public void continuedMaleDraftKeepsSavedNonmaternalAnswersWithoutMaternalChoices() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            Event event;
+            try (var wizard = PrEPPreferredTypeFormTest.open(preparedForm(language, opposite(language)))) {
+                var form = wizard.get();
+                answerCondomsIfBlank(form);
+                choose(form, SERVICES, "mental_health");
+                choose(form, REFERRALS, "legal_service");
+                JSONObject saved = PrEPPreferredTypeFormTest.save(form);
+                event = KvpJsonFormUtils.processVisitJsonForm(mock(AllSharedPreferences.class), CLIENT, ENCOUNTER,
+                        Map.of(FORM, saved.toString()), Constants.TABLES.PrEP_FOLLOWUP);
+            }
+            event.setFormSubmissionId(SUBMISSION);
+            event.setEventDate(new Date());
+            PrEPVisitsUtil.markCondomCompletionRule(event);
+            Visit draft = NCUtil.eventToVisit(event, VISIT);
+            when(visits.getPrEPDraft(eq(CLIENT), eq(VISIT), eq(SUBMISSION), any(Date.class), any(TimeZone.class)))
+                    .thenReturn(draft);
+            when(details.getPrEPVisitDetails(VISIT)).thenReturn(draft.getVisitDetails().values()
+                    .stream().flatMap(List::stream).collect(Collectors.toList()));
+            var continued = selectedVisit(language, opposite(language), draft, SUBMISSION, "Male", false);
+            try (var wizard = openWizard(continued.openCard())) {
+                var form = wizard.get();
+                PrEPOtherServicesLocaleFormTest.assertCaptions(form, language, false);
+                assertEquals(Set.of("mental_health"), selections(form.getmJSONObject(), SERVICES));
+                assertEquals(Set.of("legal_service"), selections(form.getmJSONObject(), REFERRALS));
+                cancel(continued, form);
+            }
+            verify(visits, never()).getWritableDatabase();
+        }
+    }
+
+    @Test
+    public void selectedMaleAndUnknownHistoryDoNotExposeUncheckedMaternalChoices() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            for (String sex : List.of("Male", "")) {
+                Visit selected = seedLists(List.of("mental_health"), List.of("legal_service"));
+                // The same client also has a different dated visit with both maternal codes.
+                Visit adjacent = seedLists(List.of("rch"), List.of("rch"), "adjacent", "adjacent-submission");
+                when(visits.getVisitByVisitId("adjacent")).thenReturn(adjacent);
+                HistoryHostActivity history = selectedHistory(language, opposite(language), selected, SUBMISSION, sex);
+                try (var wizard = openWizard(history.openCard())) {
+                    var form = wizard.get();
+                    PrEPOtherServicesLocaleFormTest.assertCaptions(form, language, false);
+                    assertEquals(Set.of("mental_health"), selections(form.getmJSONObject(), SERVICES));
+                    assertEquals(Set.of("legal_service"), selections(form.getmJSONObject(), REFERRALS));
+                    cancel(history, form);
+                }
+                verify(visits, never()).getVisitByVisitId("adjacent");
+                verify(details, never()).getPrEPVisitDetails("adjacent");
+                assertReadOnly();
+            }
+        }
+    }
+
+    @Test
+    public void selectedHistoryPreservesTheRecordedMaternalListThroughUnrelatedSave() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            for (String recordedList : List.of(SERVICES, REFERRALS)) {
+                List<String> services = SERVICES.equals(recordedList)
+                        ? List.of("rch", "mental_health") : List.of("mental_health");
+                List<String> referrals = REFERRALS.equals(recordedList)
+                        ? List.of("rch", "legal_service") : List.of("legal_service");
+                Visit selected = seedLists(services, referrals);
+                String stored = selected.getJson();
+                HistoryHostActivity history = selectedHistory(language, opposite(language), selected, SUBMISSION, "Male");
+
+                try (var wizard = openWizard(history.openCard())) {
+                    var form = wizard.get();
+                    assertMaternalSelection(form, language, recordedList);
+                    assertEquals("Opened Services", Set.copyOf(services), selections(form.getmJSONObject(), SERVICES));
+                    assertEquals("Opened Referrals", Set.copyOf(referrals), selections(form.getmJSONObject(), REFERRALS));
+                    answerCondomsIfBlank(form);
+                    // The two checklists should keep their answers on staged reopen.
+                    save(history, form);
+                }
+                try (var wizard = openWizard(history.openCard())) {
+                    var form = wizard.get();
+                    assertMaternalSelection(form, language, recordedList);
+                    answerCondomsIfBlank(form);
+                    choose(form, "prep_iec_communication_channels", "leaflets");
+                    save(history, form);
+                }
+
+                Visit replacement = stagedReplacement(selected);
+                assertNotNull(replacement);
+                assertEquals(VISIT, replacement.getVisitId());
+                assertEquals("Replacement Services", Set.copyOf(services), storedCodes(replacement, SERVICES));
+                assertEquals("Replacement Referrals", Set.copyOf(referrals), storedCodes(replacement, REFERRALS));
+                assertEquals(List.of("leaflets"), obs(replacement, "prep_iec_communication_channels").getValues());
+                assertEquals(stored, selected.getJson());
+
+                // Read the Native Form per-option observations through a new exact History selection.
+                bindHistory(replacement);
+                HistoryHostActivity reopened = selectedHistory(
+                        language, opposite(language), replacement, replacement.getFormSubmissionId(), "Male");
+                try (var wizard = openWizard(reopened.openCard())) {
+                    var form = wizard.get();
+                    assertMaternalSelection(form, language, recordedList);
+                    assertEquals(Set.copyOf(services), selections(form.getmJSONObject(), SERVICES));
+                    assertEquals(Set.copyOf(referrals), selections(form.getmJSONObject(), REFERRALS));
+                    cancel(reopened, form);
+                }
+                assertReadOnly();
+            }
+        }
+    }
+
+    @Test
+    public void femaleHistoryOffersBothMaternalChoicesWithNonmaternalAnswers() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            Visit selected = seedLists(List.of("mental_health"), List.of("legal_service"));
+            HistoryHostActivity history = selectedHistory(language, selected, SUBMISSION);
+            try (var wizard = openWizard(history.openCard())) {
+                var form = wizard.get();
+                PrEPOtherServicesLocaleFormTest.assertCaptions(form, language, true);
+                assertFalse(PrEPPreferredTypeFormTest.widget(form, CheckBox.class, SERVICES, "rch").isChecked());
+                assertFalse(PrEPPreferredTypeFormTest.widget(form, CheckBox.class, REFERRALS, "rch").isChecked());
+                cancel(history, form);
+            }
+        }
+    }
+
+    @Test
+    public void explicitMaternalRemovalIsNotReappliedOnStagedHistoryReopen() throws Exception {
+        Visit selected = seedLists(List.of("rch", "mental_health"), List.of("legal_service"));
+        HistoryHostActivity history = selectedHistory("en", "sw", selected, SUBMISSION, "Male");
+        try (var wizard = openWizard(history.openCard())) {
+            var form = wizard.get();
+            answerCondomsIfBlank(form);
+            choose(form, SERVICES, "rch");
+            save(history, form);
+        }
+        try (var wizard = openWizard(history.openCard())) {
+            var form = wizard.get();
+            PrEPOtherServicesLocaleFormTest.assertCaptions(form, "en", false);
+            assertEquals(Set.of("mental_health"), selections(form.getmJSONObject(), SERVICES));
+            cancel(history, form);
+        }
+        assertEquals(List.of("mental_health"), obs(stagedReplacement(selected), SERVICES).getValues());
+    }
+
+    private static void assertMaternalSelection(KvpJsonWizardFormActivity form, String language, String recordedList)
+            throws Exception {
+        var checked = PrEPPreferredTypeFormTest.widget(form, CheckBox.class, recordedList, "rch");
+        assertTrue(checked.isChecked());
+        assertEquals("sw".equals(language) ? "Huduma za Mama na mtoto"
+                : SERVICES.equals(recordedList) ? "RCH" : "Maternal and child health services", checked.getText().toString());
+        String otherList = SERVICES.equals(recordedList) ? REFERRALS : SERVICES;
+        assertNull(org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                field(form.getmJSONObject(), otherList).getJSONArray("options"), "rch"));
+    }
+
     private void verifyUnrelatedSave(String language, List<String> codes, boolean savedServices) throws Exception {
         Visit selected = seed(codes, savedServices);
         String original = selected.getJson();
@@ -293,12 +454,53 @@ public class PrEPSelectedHistoryOtherServicesTest {
         return selected;
     }
 
+    private Visit seedLists(List<String> services, List<String> referrals) throws Exception {
+        return seedLists(services, referrals, VISIT, SUBMISSION);
+    }
+
+    private Visit seedLists(List<String> services, List<String> referrals, String visitId, String submission)
+            throws Exception {
+        Event event = new Event();
+        event.setBaseEntityId(CLIENT);
+        event.setEventType(ENCOUNTER);
+        event.setFormSubmissionId(submission);
+        event.setEventDate(new Date(VISIT.equals(visitId) ? 1795593600000L : 1795680000000L));
+        PrEPVisitsUtil.markCondomCompletionRule(event);
+        event.addObs(answer("condoms_given", List.of("no"), List.of("No")));
+        event.addObs(answer(SERVICES, services, services));
+        event.addObs(answer(REFERRALS, referrals, referrals));
+        Visit visit = NCUtil.eventToVisit(event, visitId);
+        bindHistory(visit);
+        return visit;
+    }
+
+    private void bindHistory(Visit visit) {
+        visit.setProcessed(true);
+        when(visits.getVisitByVisitId(visit.getVisitId())).thenReturn(visit);
+        when(details.getPrEPVisitDetails(visit.getVisitId())).thenReturn(visit.getVisitDetails().values()
+                .stream().flatMap(List::stream).collect(Collectors.toList()));
+    }
+
+    private static String opposite(String language) {
+        return "en".equals(language) ? "sw" : "en";
+    }
+
     private HistoryHostActivity selectedHistory(String language, Visit selected, String submission) throws Exception {
-        return selectedHistory(language, language.equals("en") ? "sw" : "en", selected, submission);
+        return selectedHistory(language, opposite(language), selected, submission);
     }
 
     private HistoryHostActivity selectedHistory(String language, String device, Visit selected, String submission)
             throws Exception {
+        return selectedHistory(language, device, selected, submission, "Female");
+    }
+
+    private HistoryHostActivity selectedHistory(String language, String device, Visit selected, String submission,
+                                                String sex) throws Exception {
+        return selectedVisit(language, device, selected, submission, sex, true);
+    }
+
+    private HistoryHostActivity selectedVisit(String language, String device, Visit selected, String submission,
+                                              String sex, boolean historyEdit) throws Exception {
         var context = RuntimeEnvironment.getApplication();
         JSONObject form = preparedForm(language, device);
         var action = new BaseKvpVisitAction.Builder(context, "Other Services")
@@ -306,12 +508,17 @@ public class PrEPSelectedHistoryOtherServicesTest {
                 .withDetails(selected.getVisitDetails()).withHelper(new PrEPOtherServicesActionHelper(true)).build();
 
         Activity launcher = Robolectric.buildActivity(Activity.class).get();
-        PrEPVisitActivity.editHistoryVisit(launcher, CLIENT, VISIT, submission);
+        if (historyEdit) {
+            PrEPVisitActivity.editHistoryVisit(launcher, CLIENT, VISIT, submission);
+        } else {
+            PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, VISIT, submission);
+        }
         Intent selection = Shadow.<ShadowActivity>extract(launcher).getNextStartedActivityForResult().intent;
         interactor = new PrEPVisitInteractor(PrEPVisitInteractor.deviceDay(new Date(), TimeZone.getDefault()),
-                true, VISIT, submission);
+                historyEdit, VISIT, submission);
         var member = mock(MemberObject.class);
         when(member.getBaseEntityId()).thenReturn(CLIENT);
+        when(member.getGender()).thenReturn(sex);
         inject(BaseKvpVisitInteractor.class, interactor, "memberObject", member);
         inject(BaseKvpVisitInteractor.class, interactor, "context", context);
         inject(BaseKvpVisitInteractor.class, interactor, "appExecutors",
@@ -407,11 +614,11 @@ public class PrEPSelectedHistoryOtherServicesTest {
             return null;
         }
         var build = PrEPVisitInteractor.class.getDeclaredMethod("prepareReplacement", Visit.class,
-                Map.class, PrEPVisitWrite.class, Date.class, TimeZone.class, boolean.class);
+                Map.class, Map.class, PrEPVisitWrite.class, Date.class, TimeZone.class, boolean.class, boolean.class);
         build.setAccessible(true);
-        // Ordinary History Submit has no direct HIV stop confirmation.
-        return (Visit) build.invoke(interactor, selected, staged, PrEPVisitWrite.SUBMIT, new Date(),
-                TimeZone.getDefault(), false);
+        // This is an ordinary Other Services edit on the selected historical visit.
+        return (Visit) build.invoke(interactor, selected, selected.getVisitDetails(), staged, PrEPVisitWrite.SUBMIT,
+                new Date(), TimeZone.getDefault(), false, false);
     }
 
     private static Obs answer(String key, List<String> values, List<String> captions) {
@@ -421,6 +628,22 @@ public class PrEPSelectedHistoryOtherServicesTest {
     private static Obs obs(Visit visit, String key) {
         return GSON.fromJson(visit.getJson(), Event.class).getObs().stream()
                 .filter(obs -> key.equals(obs.getFormSubmissionField())).findFirst().orElseThrow();
+    }
+
+    private static Set<String> storedCodes(Visit visit, String key) {
+        return GSON.fromJson(visit.getJson(), Event.class).getObs().stream()
+                .filter(obs -> key.equals(obs.getFormSubmissionField()) && key.equals(obs.getFieldCode()))
+                .flatMap(obs -> obs.getValues().stream())
+                .map(Object::toString)
+                .collect(Collectors.toSet());
+    }
+
+    @Implements(value = KvpDao.class, isInAndroidSdk = false)
+    public static class OpenPrEPRegistration {
+        @Implementation
+        protected static boolean isClientClosed(String client, String profile) {
+            return false;
+        }
     }
 
     public static class HistoryHostActivity extends PrEPVisitActivity {

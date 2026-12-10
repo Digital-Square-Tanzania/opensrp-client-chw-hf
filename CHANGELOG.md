@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Hide unselected maternal choices for male and unknown-sex clients when opening PrEP Other Services. Preserve the maternal choices recorded on the selected visit (UCSW-478, UCSW-462, #286).
+
 - Validate reopened PrEP draft ancestry before reading its retired submissions (UCSW-461).
 
 - Reopen exact saved high glucose when the original Screening treatment hold can be verified (UCSW-458).
