@@ -121,19 +121,19 @@
         "hint": "{{condoms_issued_male_quantity_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{condoms_quantity_invalid}}"
         },
         "v_min": {
           "value": 0,
-          "err": "The value must be 0 or higher"
+          "err": "{{condoms_quantity_min}}"
         },
         "v_max": {
           "value": 999,
-          "err": "The value should be less than to 1000"
+          "err": "{{condoms_quantity_max}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{condoms_quantity_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -156,19 +156,19 @@
         "hint": "{{condoms_issued_female_quantity_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{condoms_quantity_invalid}}"
         },
         "v_min": {
           "value": 0,
-          "err": "The value must be 0 or higher"
+          "err": "{{condoms_quantity_min}}"
         },
         "v_max": {
           "value": 999,
-          "err": "The value should be less than to 1000"
+          "err": "{{condoms_quantity_max}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{condoms_quantity_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {

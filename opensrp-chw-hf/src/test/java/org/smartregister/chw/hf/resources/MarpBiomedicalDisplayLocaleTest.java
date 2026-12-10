@@ -14,6 +14,8 @@ import android.app.Application;
 import android.content.Intent;
 import android.os.Looper;
 import android.preference.PreferenceManager;
+import android.text.SpannedString;
+import android.text.method.DigitsKeyListener;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -23,6 +25,7 @@ import android.widget.RadioButton;
 import android.widget.TextView;
 
 import com.vijay.jsonwizard.R;
+import com.rengwuxian.materialedittext.MaterialEditText;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
@@ -209,8 +212,8 @@ public class MarpBiomedicalDisplayLocaleTest {
 
             CheckBox male = checkbox(form, types, "male_condoms");
             CheckBox female = checkbox(form, types, "female_condoms");
-            EditText maleQuantity = (EditText) widget(form, maleCount);
-            EditText femaleQuantity = (EditText) widget(form, femaleCount);
+            MaterialEditText maleQuantity = (MaterialEditText) widget(form, maleCount);
+            MaterialEditText femaleQuantity = (MaterialEditText) widget(form, femaleCount);
             male.performClick();
             settle(form);
             assertTrue(maleQuantity.isShown());
@@ -227,15 +230,39 @@ public class MarpBiomedicalDisplayLocaleTest {
             assertTrue(femaleQuantity.isShown());
             captions = condomCaptions(form, maleQuantity, femaleQuantity);
 
-            assertInvalid(form, maleCount, femaleCount);
+            assertQuantityErrors(form, maleQuantity, femaleQuantity,
+                    copy("Please enter the number", "Tafadhali ingiza idadi"));
+            for (MaterialEditText quantity : List.of(maleQuantity, femaleQuantity)) {
+                assertTrue(quantity.getKeyListener() instanceof DigitsKeyListener);
+                DigitsKeyListener digits = (DigitsKeyListener) quantity.getKeyListener();
+                assertEquals("", digits.filter("abc", 0, 3, new SpannedString(""), 0, 0).toString());
+                assertEquals("1", digits.filter("-1", 0, 2, new SpannedString(""), 0, 0).toString());
+                assertNull(digits.filter("1000", 0, 4, new SpannedString(""), 0, 0));
+
+                // The unsigned keyboard strips the minus sign, and the numeric regexp rejects signed input
+                // before the minimum check. Exercise the mounted minimum validator directly.
+                assertTrue(quantity.getValidators().stream().anyMatch(validator ->
+                        copy("The value must be 0 or higher", "Idadi lazima iwe 0 au zaidi")
+                                .equals(validator.getErrorMessage())
+                                && !validator.isValid("-1", false)
+                                && validator.isValid("0", false)));
+
+                // Bypass the key listener to exercise malformed text at the Save validation boundary.
+                quantity.setKeyListener(null);
+                quantity.setText("abc");
+            }
+            assertQuantityErrors(form, maleQuantity, femaleQuantity,
+                    copy("Please enter a valid number", "Tafadhali ingiza idadi halali"));
             maleQuantity.setText("1000");
-            femaleQuantity.setText("text");
-            settle(form);
-            assertInvalid(form, maleCount, femaleCount);
-            maleQuantity.setText("17");
-            femaleQuantity.setText("29");
+            femaleQuantity.setText("1000");
+            assertQuantityErrors(form, maleQuantity, femaleQuantity,
+                    copy("The value should be less than to 1000", "Idadi lazima iwe chini ya 1000"));
+            maleQuantity.setText("0");
+            femaleQuantity.setText("999");
             settle(form);
             save(form, action);
+            assertNull(maleQuantity.getError());
+            assertNull(femaleQuantity.getError());
         }
         Event event = event(action);
         assertAnswer(event, "condoms_given", "yes");
@@ -243,8 +270,8 @@ public class MarpBiomedicalDisplayLocaleTest {
         assertNotNull(typeAnswer);
         assertEquals(types, typeAnswer.getFieldCode());
         assertEquals(Set.of("male_condoms", "female_condoms"), new HashSet<>(typeAnswer.getValues()));
-        assertAnswer(event, maleCount, "17");
-        assertAnswer(event, femaleCount, "29");
+        assertAnswer(event, maleCount, "0");
+        assertAnswer(event, femaleCount, "999");
 
         BaseKvpVisitAction reopened = action("evaluateCondomProvision", title, details(event));
         try (ActivityController<FamilyWizardFormActivity> controller = open(reopened, FamilyWizardFormActivity.class)) {
@@ -253,14 +280,38 @@ public class MarpBiomedicalDisplayLocaleTest {
             assertTrue(checkbox(form, types, "female_condoms").isChecked());
             EditText maleQuantity = (EditText) widget(form, maleCount);
             EditText femaleQuantity = (EditText) widget(form, femaleCount);
-            assertEquals("17", maleQuantity.getText().toString());
-            assertEquals("29", femaleQuantity.getText().toString());
+            assertEquals("0", maleQuantity.getText().toString());
+            assertEquals("999", femaleQuantity.getText().toString());
             assertEquals(captions, condomCaptions(form, maleQuantity, femaleQuantity));
         }
+        BaseKvpVisitAction declined = action("evaluateCondomProvision", title, Map.of());
+        try (ActivityController<FamilyWizardFormActivity> controller = open(declined, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            choose(form, "condoms_given", "yes");
+            checkbox(form, types, "male_condoms").performClick();
+            checkbox(form, types, "female_condoms").performClick();
+            settle(form);
+            assertInvalid(form, maleCount, femaleCount);
+            choose(form, "condoms_given", "no");
+            assertFalse(widget(form, maleCount).isShown());
+            assertFalse(widget(form, femaleCount).isShown());
+            save(form, declined);
+        }
+        Event declinedEvent = event(declined);
+        assertAnswer(declinedEvent, "condoms_given", "no");
+        assertNull(observation(declinedEvent, maleCount));
+        assertNull(observation(declinedEvent, femaleCount));
         assertEquals(List.of(copy("Condom Provision", "Ugawaji Kondomu"),
                 copy("Number of Male condoms issued (Pieces)", "Idadi ya kondomu za kiume zilizotolewa (vipande)") + " *",
                 copy("Number of Female condoms issued (Pieces)", "Idadi ya kondomu za kike zilizotolewa (vipande)") + " *"),
                 captions);
+    }
+
+    private static void assertQuantityErrors(FamilyWizardFormActivity form, EditText male, EditText female,
+                                             String expected) {
+        assertInvalid(form, "number_of_male_condoms_issued", "number_of_female_condoms_issued");
+        assertEquals(expected, male.getError().toString());
+        assertEquals(expected, female.getError().toString());
     }
 
     private static List<String> condomCaptions(FamilyWizardFormActivity form, EditText male, EditText female) {
