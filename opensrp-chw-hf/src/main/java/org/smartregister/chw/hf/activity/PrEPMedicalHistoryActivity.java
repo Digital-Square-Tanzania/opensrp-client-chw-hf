@@ -164,6 +164,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         private static final String VISIT_TYPE = "visit_type";
         private static final String SIDE_EFFECTS = "prep_side_effects";
         private static final String OTHER_SIDE_EFFECT = "other_prep_side_effects";
+        private static final String OTHER_STOPPING_REASON = "other_reason_stopping_prep";
         private static final String OTHER_EFFECT_CODE = "others";
         private static final List<String> VISIT_TYPE_CHOICES = Arrays.asList(
                 "new_client", "returning_client", "transfer_in", "visited_another_facility");
@@ -223,10 +224,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     }
                     extractVisitDetails(visits, otherServicesParams, visitDetails, x, context);
 
-                    String[] prepInitiationServicesParams = {"prep_status", PrEPDispensing.PILLS,
+                    String[] prepInitiationServicesParams = {PrEPDirectHivStop.STATUS, PrEPDispensing.PILLS,
                             PrEPDispensing.DATE, PrEPDispensing.DAYS, "prep_adherence", "poor_prep_adherence_reason",
                             "other_poor_prep_adherence_reason", SIDE_EFFECTS, OTHER_SIDE_EFFECT,
-                            "reasons_stopping_prep", "other_reason_stopping_prep", "next_visit_date"};
+                            PrEPDirectHivStop.REASON, OTHER_STOPPING_REASON, "next_visit_date"};
                     extractVisitDetails(visits, prepInitiationServicesParams, visitDetails, x, context);
 
                     String[] stiScreeningServicesParams = {"sti_screening", "treatment_provided"};
@@ -661,7 +662,11 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
         private boolean renderLocalizedPrEPAnswer(Visit visit, Context context, TextView row, String field,
                                                   int title, String previousText) {
-            if (!VISIT_TYPE.equals(field) && !SIDE_EFFECTS.equals(field) && !OTHER_SIDE_EFFECT.equals(field)) {
+            boolean visitType = VISIT_TYPE.equals(field);
+            boolean otherSideEffect = OTHER_SIDE_EFFECT.equals(field);
+            boolean literalField = otherSideEffect || OTHER_STOPPING_REASON.equals(field);
+            if (!visitType && !literalField && !SIDE_EFFECTS.equals(field)
+                    && !PrEPDirectHivStop.STATUS.equals(field) && !PrEPDirectHivStop.REASON.equals(field)) {
                 return false;
             }
             if (!Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
@@ -670,11 +675,11 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     || StringUtils.isBlank(visit.getVisitId()) || visit.getVisitDetails() == null) {
                 return false;
             }
-            if (OTHER_SIDE_EFFECT.equals(field)) {
-                if (!getSelectedCodes(visit, SIDE_EFFECTS).contains(OTHER_EFFECT_CODE)) {
+            if (literalField) {
+                if (otherSideEffect && !getSelectedCodes(visit, SIDE_EFFECTS).contains(OTHER_EFFECT_CODE)) {
                     return false;
                 }
-                String literal = getOtherSideEffect(visit);
+                String literal = getLiteralAnswer(visit, field);
                 if (literal == null || !NON_WHITESPACE.matcher(literal).find()) {
                     return false;
                 }
@@ -686,7 +691,6 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             if (codes.isEmpty()) {
                 return false;
             }
-            boolean visitType = VISIT_TYPE.equals(field);
             Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
             ResourceBundle captions = ResourceBundle.getBundle(visitType ? "prep_visit_type" : "prep_initiation", locale);
             String[] previousValues = StringUtils.split(previousText, ',');
@@ -694,7 +698,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             boolean localized = false;
             for (int index = 0; index < codes.size(); index++) {
                 String code = codes.get(index);
-                String key = visitType ? code : SIDE_EFFECTS + "_" + code;
+                String key = visitType ? code : field + "_" + code;
                 boolean known = visitType ? VISIT_TYPE_CHOICES.contains(code)
                         : !"prompt".equals(code) && captions.containsKey(key);
                 String value;
@@ -766,12 +770,12 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             return null;
         }
 
-        private String getOtherSideEffect(Visit visit) {
-            String literal = isClientPrEPVisit(visit) ? getSavedAnswer(visit, OTHER_SIDE_EFFECT) : null;
-            List<VisitDetail> details = visit.getVisitDetails().get(OTHER_SIDE_EFFECT);
+        private String getLiteralAnswer(Visit visit, String field) {
+            String literal = isClientPrEPVisit(visit) ? getSavedAnswer(visit, field) : null;
+            List<VisitDetail> details = visit.getVisitDetails().get(field);
             if (literal == null && StringUtils.isBlank(visit.getJson()) && details != null && details.size() == 1) {
                 VisitDetail detail = details.get(0);
-                if (isSelectedDetail(visit, OTHER_SIDE_EFFECT, detail) && StringUtils.isBlank(detail.getJsonDetails())) {
+                if (isSelectedDetail(visit, field, detail) && StringUtils.isBlank(detail.getJsonDetails())) {
                     return detail.getDetails();
                 }
             }
