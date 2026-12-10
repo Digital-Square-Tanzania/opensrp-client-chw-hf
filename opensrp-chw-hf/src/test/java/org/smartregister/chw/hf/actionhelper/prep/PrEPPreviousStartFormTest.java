@@ -4,6 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.ALTERNATE_STATUS;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.DISCONTINUED_QUIT;
@@ -17,12 +21,16 @@ import static org.smartregister.chw.kvp.util.Constants.TABLES.PrEP_FOLLOWUP;
 import static org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitWrite.SAVE_DRAFT;
 import static org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitWrite.SUBMIT;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.database.Cursor;
+import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
 import android.widget.RadioButton;
 
 import com.vijay.jsonwizard.R;
@@ -37,22 +45,31 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
+import org.smartregister.CoreLibrary;
+import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
+import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
+import org.smartregister.chw.kvp.interactor.BaseKvpVisitInteractor;
+import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitWrite;
+import org.smartregister.chw.kvp.util.AppExecutors;
 import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
 import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
@@ -72,7 +89,7 @@ import java.util.TimeZone;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28, shadows = {
         PrEPPreviousStartFormTest.TestCipher.class, PrEPPreviousStartFormTest.ProjectedStatus.class,
-        PrEPPreviousStartFormTest.MemberLookup.class})
+        PrEPPreviousStartFormTest.MemberLookup.class, PrEPPreviousStartFormTest.StockForms.class})
 public class PrEPPreviousStartFormTest {
     private static final String CLIENT = "synthetic-client";
     private static final String OTHER_CLIENT = "synthetic-other-client";
@@ -87,6 +104,7 @@ public class PrEPPreviousStartFormTest {
     private VisitRepository visits;
     private VisitDetailsRepository details;
     private KvpLibrary originalLibrary;
+    private CoreLibrary originalCore;
 
     @Before
     public void setUp() {
@@ -107,14 +125,20 @@ public class PrEPPreviousStartFormTest {
         };
         originalLibrary = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
         ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", null);
-        KvpLibrary.init(null, null, 67, 32);
+        org.smartregister.Context libraryContext = mock(org.smartregister.Context.class);
+        when(libraryContext.applicationContext()).thenReturn(RuntimeEnvironment.getApplication());
+        originalCore = ReflectionHelpers.getStaticField(CoreLibrary.class, "instance");
+        CoreLibrary.init(libraryContext);
+        KvpLibrary.init(libraryContext, null, 67, 32);
         ReflectionHelpers.setField(KvpLibrary.getInstance(), "visitRepository", visits);
+        ReflectionHelpers.setField(KvpLibrary.getInstance(), "visitDetailsRepository", details);
         ProjectedStatus.answer = DISCONTINUED_QUIT;
     }
 
     @After
     public void tearDown() {
         ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", originalLibrary);
+        ReflectionHelpers.setStaticField(CoreLibrary.class, "instance", originalCore);
         sqlite.close();
     }
 
@@ -158,6 +182,94 @@ public class PrEPPreviousStartFormTest {
         assertFalse(visits.isPrEPVisitDraft(screening.getVisitId()));
         assertNull(groupedDetails(screening).get(STATUS));
         assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
+    }
+
+    @Test
+    public void exactStoppedDraftReopensThroughOrdinaryContinueInEnglish() throws Exception {
+        reopenStoppedDraft("en", "sw");
+    }
+
+    @Test
+    public void exactStoppedDraftReopensThroughOrdinaryContinueInKiswahili() throws Exception {
+        reopenStoppedDraft("sw", "en");
+    }
+
+    private void reopenStoppedDraft(String language, String device) throws Exception {
+        Visit start = save("processed-start", CLIENT, NEW_CLIENT, -1, SUBMIT,
+                STATUS, "initiated", PRIMARY_STATUS, "initiated", START_DATE, "01-11-2025");
+        sqlite.execSQL("UPDATE " + VisitRepository.VISIT_TABLE + " SET processed = 1 WHERE visit_id = ?",
+                new Object[]{start.getVisitId()});
+        assertTrue(visits.getPrEPVisit(CLIENT, start.getVisitId(), start.getFormSubmissionId()).getProcessed());
+        Visit stopped = save("stopped-draft", CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT,
+                List.of("poor_adherence", "client_decision"),
+                STATUS, DISCONTINUED_QUIT, PRIMARY_STATUS, DISCONTINUED_QUIT, "prep_medicine_allergy", "no");
+        String draftJson = stopped.getJson();
+        RuntimeEnvironment.setQualifiers(device);
+        Application context = RuntimeEnvironment.getApplication();
+        PreferenceManager.getDefaultSharedPreferences(context).edit().putString("locale", language).commit();
+        assertEquals(device, context.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        Activity launcher = Robolectric.buildActivity(Activity.class).get();
+        PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, stopped.getVisitId(),
+                stopped.getFormSubmissionId());
+        Intent selection = Shadows.shadowOf(launcher).getNextStartedActivity();
+
+        PrEPVisitInteractor interactor = new PrEPVisitInteractor(today.toString(), false,
+                stopped.getVisitId(), stopped.getFormSubmissionId());
+        MemberObject member = new MemberObject();
+        member.setBaseEntityId(CLIENT);
+        member.setGender("Male");
+        ReflectionHelpers.setField(BaseKvpVisitInteractor.class, interactor, "memberObject", member);
+        ReflectionHelpers.setField(BaseKvpVisitInteractor.class, interactor, "context", context);
+        ReflectionHelpers.setField(BaseKvpVisitInteractor.class, interactor, "appExecutors",
+                new AppExecutors(Runnable::run, Runnable::run, Runnable::run));
+        ReflectionHelpers.callInstanceMethod(interactor, "evaluatePrEPInitiation",
+                from(Map.class, groupedDetails(stopped)), from(String.class, RETURNING_CLIENT));
+        Map<String, BaseKvpVisitAction> actions = ReflectionHelpers.getField(interactor, "actionList");
+        assertEquals(1, actions.size());
+        BaseKvpVisitAction action = actions.values().iterator().next();
+        PrEPVisitActivity visit = Robolectric.buildActivity(PrEPVisitActivity.class, selection).get();
+        ReflectionHelpers.setField(visit, "visitInteractor", interactor);
+        Map<String, BaseKvpVisitAction> visitActions = ReflectionHelpers.getField(visit, "actionList");
+        visitActions.put(action.getTitle(), action);
+        visit.startForm(action);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        var launch = Shadows.shadowOf(visit).getNextStartedActivityForResult();
+        assertNotNull("Continue did not launch the exact draft card", launch);
+        var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, launch.intent);
+        controller.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
+        try (controller) {
+            controller.setup();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            KvpJsonWizardFormActivity wizard = controller.get();
+            List<RadioButton> radios = new ArrayList<>();
+            visibleStatusOptions(wizard.findViewById(R.id.container), radios);
+            List<String> choices = new ArrayList<>();
+            String checked = null;
+            for (RadioButton radio : radios) {
+                String code = (String) radio.getTag(R.id.childKey);
+                choices.add(code);
+                if (radio.isChecked()) {
+                    checked = code;
+                    assertEquals(label(language, code), radio.getText().toString());
+                }
+            }
+            System.out.println("CONTINUE " + language + "/" + device + " choices=" + choices + " checked=" + checked);
+            assertEquals(FOLLOW_UP, choices);
+            assertEquals(DISCONTINUED_QUIT, checked);
+            PrEPPreferredTypeFormTest.next(wizard);
+            List<String> reasons = new ArrayList<>();
+            for (String reason : List.of("poor_adherence", "client_decision")) {
+                CheckBox option = PrEPPreferredTypeFormTest.widget(wizard, CheckBox.class,
+                        "reasons_stopping_prep", reason);
+                assertTrue(reason, option.isShown() && option.isChecked());
+                reasons.add(option.getText().toString());
+            }
+            assertEquals("sw".equals(language) ? List.of("Matumizi hafifu", "Mteja ameamua kuacha")
+                    : List.of("Poor adherence", "Client's decision"), reasons);
+            System.out.println("Saved reasons " + language + "/" + device + " " + reasons);
+        }
+        assertHistory(start, "initiated");
+        assertEquals(draftJson, visits.getPrEPVisit(CLIENT, stopped.getVisitId(), stopped.getFormSubmissionId()).getJson());
     }
 
     @Test
@@ -257,6 +369,11 @@ public class PrEPPreviousStartFormTest {
 
     private Visit save(String id, String client, String type, int offset, PrEPVisitWrite write, String... fields)
             throws Exception {
+        return save(id, client, type, offset, write, List.of(), fields);
+    }
+
+    private Visit save(String id, String client, String type, int offset, PrEPVisitWrite write,
+                       List<String> stoppingReasons, String... fields) throws Exception {
         Date serviceTime = today.plusDays(offset).toDateTimeAtStartOfDay().plusHours(12).toDate();
         Event event = new Event();
         event.setBaseEntityId(client);
@@ -267,6 +384,11 @@ public class PrEPPreviousStartFormTest {
         addAnswer(event, "visit_type", type);
         for (int i = 0; i < fields.length; i += 2) {
             addAnswer(event, fields[i], fields[i + 1]);
+        }
+        if (!stoppingReasons.isEmpty()) {
+            String reasonField = "reasons_stopping_prep";
+            event.addObs(new Obs("concept", "text", reasonField, "", new ArrayList<>(stoppingReasons),
+                    new ArrayList<>(stoppingReasons), null, reasonField));
         }
         Visit visit = NCUtil.eventToVisit(event, id);
         visit.setPreProcessedJson(visit.getJson());
@@ -360,10 +482,30 @@ public class PrEPPreviousStartFormTest {
 
     @Implements(value = KvpDao.class, isInAndroidSdk = false)
     public static class MemberLookup {
+        @Implementation protected static boolean isClientClosed(String client, String profile) { return false; }
         @Implementation protected static MemberObject getPrEPMember(String client) {
             var member = new MemberObject();
             member.setGender("Male");
             return member;
+        }
+    }
+
+    @Implements(org.smartregister.chw.core.utils.FormUtils.class)
+    public static class StockForms {
+        @Implementation protected static org.smartregister.util.FormUtils getFormUtils() {
+            return assetForms();
+        }
+
+        public static org.smartregister.util.FormUtils assetForms() {
+            org.smartregister.util.FormUtils forms = mock(org.smartregister.util.FormUtils.class);
+            when(forms.getFormJson(anyString())).thenAnswer(call -> {
+                String name = call.getArgument(0);
+                try (InputStream input = RuntimeEnvironment.getApplication().getAssets()
+                        .open("json.form/" + name + ".json")) {
+                    return new JSONObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            });
+            return forms;
         }
     }
 
