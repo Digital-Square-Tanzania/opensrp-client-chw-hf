@@ -44,7 +44,7 @@
   },
   "global": {},
   "step1": {
-    "title": "Condom Provision",
+    "title": "{{marp_condom_provision_form_title}}",
     "fields": [
       {
         "key": "condoms_given",
@@ -118,7 +118,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_male_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Male condoms issued (Pieces)",
+        "hint": "{{condoms_issued_male_quantity_hint}}",
         "v_numeric": {
           "value": "true",
           "err": "Please enter a valid number"
@@ -153,7 +153,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_female_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Female condoms issued (Pieces)",
+        "hint": "{{condoms_issued_female_quantity_hint}}",
         "v_numeric": {
           "value": "true",
           "err": "Please enter a valid number"

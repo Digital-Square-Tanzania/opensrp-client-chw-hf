@@ -16,6 +16,8 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.RadioButton;
 import android.widget.TextView;
@@ -63,9 +65,11 @@ import org.smartregister.repository.Repository;
 import org.smartregister.sync.CloudantDataHandler;
 import org.smartregister.util.FormUtils;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -183,6 +187,103 @@ public class MarpBiomedicalDisplayLocaleTest {
                         "Mteja anapaswa kusajiliwa kupata huduma za PrEP"),
                 copy("Please use HIVST Module to record the Information",
                         "Tafadhali tumia moduli ya Jipime kurekodi taarifa")), captions);
+    }
+
+    @Test
+    public void condomQuantitiesFollowAppLanguageAndKeepDistinctCounts() throws Exception {
+        int title = org.smartregister.chw.hf.R.string.kvp_condom_provision;
+        String types = "type_of_issued_condoms";
+        String maleCount = "number_of_male_condoms_issued";
+        String femaleCount = "number_of_female_condoms_issued";
+        BaseKvpVisitAction action = action("evaluateCondomProvision", title, Map.of());
+        assertEquals("kvp_condom_provision", action.getFormName());
+
+        List<String> captions;
+        try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertFalse(widget(form, types).isShown());
+            assertFalse(widget(form, maleCount).isShown());
+            assertFalse(widget(form, femaleCount).isShown());
+            choose(form, "condoms_given", "yes");
+
+            CheckBox male = checkbox(form, types, "male_condoms");
+            CheckBox female = checkbox(form, types, "female_condoms");
+            EditText maleQuantity = (EditText) widget(form, maleCount);
+            EditText femaleQuantity = (EditText) widget(form, femaleCount);
+            male.performClick();
+            settle(form);
+            assertTrue(maleQuantity.isShown());
+            assertFalse(femaleQuantity.isShown());
+            female.performClick();
+            settle(form);
+            male.performClick();
+            settle(form);
+            assertFalse(maleQuantity.isShown());
+            assertTrue(femaleQuantity.isShown());
+            male.performClick();
+            settle(form);
+            assertTrue(maleQuantity.isShown());
+            assertTrue(femaleQuantity.isShown());
+            captions = condomCaptions(form, maleQuantity, femaleQuantity);
+
+            assertInvalid(form, maleCount, femaleCount);
+            maleQuantity.setText("1000");
+            femaleQuantity.setText("text");
+            settle(form);
+            assertInvalid(form, maleCount, femaleCount);
+            maleQuantity.setText("17");
+            femaleQuantity.setText("29");
+            settle(form);
+            save(form, action);
+        }
+        Event event = event(action);
+        assertAnswer(event, "condoms_given", "yes");
+        Obs typeAnswer = observation(event, types);
+        assertNotNull(typeAnswer);
+        assertEquals(types, typeAnswer.getFieldCode());
+        assertEquals(Set.of("male_condoms", "female_condoms"), new HashSet<>(typeAnswer.getValues()));
+        assertAnswer(event, maleCount, "17");
+        assertAnswer(event, femaleCount, "29");
+
+        BaseKvpVisitAction reopened = action("evaluateCondomProvision", title, details(event));
+        try (ActivityController<FamilyWizardFormActivity> controller = open(reopened, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertTrue(checkbox(form, types, "male_condoms").isChecked());
+            assertTrue(checkbox(form, types, "female_condoms").isChecked());
+            EditText maleQuantity = (EditText) widget(form, maleCount);
+            EditText femaleQuantity = (EditText) widget(form, femaleCount);
+            assertEquals("17", maleQuantity.getText().toString());
+            assertEquals("29", femaleQuantity.getText().toString());
+            assertEquals(captions, condomCaptions(form, maleQuantity, femaleQuantity));
+        }
+        assertEquals(List.of(copy("Condom Provision", "Ugawaji Kondomu"),
+                copy("Number of Male condoms issued (Pieces)", "Idadi ya kondomu za kiume zilizotolewa (vipande)") + " *",
+                copy("Number of Female condoms issued (Pieces)", "Idadi ya kondomu za kike zilizotolewa (vipande)") + " *"),
+                captions);
+    }
+
+    private static List<String> condomCaptions(FamilyWizardFormActivity form, EditText male, EditText female) {
+        return List.of(form.getToolbar().getTitle().toString(), male.getHint().toString(), female.getHint().toString());
+    }
+
+    private static CheckBox checkbox(FamilyWizardFormActivity form, String key, String code) {
+        ViewGroup group = (ViewGroup) widget(form, key);
+        for (int i = 1; i < group.getChildCount(); i++) {
+            CheckBox option = (CheckBox) ((ViewGroup) group.getChildAt(i)).getChildAt(0);
+            if (code.equals(option.getTag(R.id.childKey))) {
+                return option;
+            }
+        }
+        throw new AssertionError(key + "/" + code);
+    }
+
+    private static void assertInvalid(FamilyWizardFormActivity form, String... keys) {
+        JsonFormFragment fragment = pressSave(form);
+        assertNull(shadowOf(form).getResultIntent());
+        for (String key : keys) {
+            assertTrue(key, fragment.getPresenter().getInvalidFields().keySet().stream()
+                    .anyMatch(address -> address.endsWith(":" + key)));
+        }
     }
 
     private static List<String> htsCaptions(MarpHtsFormActivity form) {
