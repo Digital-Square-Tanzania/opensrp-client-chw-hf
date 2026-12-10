@@ -5,6 +5,7 @@ import static android.app.Activity.RESULT_OK;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -17,6 +18,7 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
@@ -49,6 +51,7 @@ import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.activity.HivstResultViewActivity;
 import org.smartregister.chw.hf.fragment.HivstResultsViewFragment;
 import org.smartregister.chw.hivst.contract.BaseHivstResultViewContract;
+import org.smartregister.chw.hivst.provider.HivstResultsViewProvider;
 import org.smartregister.chw.hivst.util.Constants;
 import org.smartregister.chw.hivst.util.DBConstants;
 import org.smartregister.client.utils.contract.ClientFormContract;
@@ -63,6 +66,7 @@ import org.smartregister.view.activity.MultiLanguageActivity;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -165,6 +169,39 @@ public class HivstResultsLocaleTest {
     }
 
     @Test
+    public void nonReactiveEntryAndResolvedKitRowUseTheSameCaption() throws Exception {
+        String expected = copy("Non-reactive", "Hana viashiria");
+        JSONObject saved = recordResult("client", "assisted_testing_off_site", wizard -> {
+            choose(wizard, FOUND, 0);
+            choose(wizard, DISCLOSE, 0);
+            assertEquals(expected, radio(wizard, CLIENT_RESULT, 1).getText().toString());
+            choose(wizard, CLIENT_RESULT, 1);
+        }, CLIENT_RESULT, "non_reactive", "yes");
+
+        // Use the captured result and issuance link at the saved-list projection boundary.
+        var client = new CommonPersonObjectClient(CLIENT, Map.of(), "Synthetic");
+        Map<String, String> projection = Map.of(DBConstants.KEY.BASE_ENTITY_ID, CLIENT,
+                DBConstants.KEY.ENTITY_ID, "synthetic-kit-client", DBConstants.KEY.KIT_FOR, "client",
+                DBConstants.KEY.KIT_CODE, "SYNTHETIC-KIT",
+                DBConstants.KEY.SOURCE_FORM_SUBMISSION_ID, field(saved, SOURCE_SUBMISSION).getString("value"),
+                DBConstants.KEY.HIVST_RESULT, field(saved, "hivst_result").getString("value"));
+        client.setColumnmaps(projection);
+        try (var host = Robolectric.buildActivity(MultiLanguageActivity.class)) {
+            host.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
+            host.create();
+            HivstResultsViewProvider provider = new HivstResultsViewProvider(host.get(), null, null, Set.of());
+            var row = provider.createViewHolder(new LinearLayout(host.get()));
+            provider.getView(null, client, row);
+            assertEquals(expected, row.hivstResult.getText().toString());
+            assertEquals("SYNTHETIC-KIT", row.kitCode.getText().toString());
+            assertEquals(View.VISIBLE, row.hivstWrapper.getVisibility());
+            assertEquals(View.GONE, row.recordHivstResult.getVisibility());
+            assertSame(client, row.recordHivstResult.getTag());
+            assertEquals(projection, client.getColumnmaps());
+        }
+    }
+
+    @Test
     public void localizedRepositoryFormTakesPrecedenceOverTheAsset() throws Exception {
         String identity = Constants.FORMS.HIVST_RECORD_RESULTS;
         String localizedIdentity = "sw".equals(appLanguage) ? identity + "-sw" : identity;
@@ -221,7 +258,7 @@ public class HivstResultsLocaleTest {
         }, key, code, "no");
     }
 
-    private void recordResult(String recipient, String approach, FormSteps steps, String key, String code, String hts)
+    private JSONObject recordResult(String recipient, String approach, FormSteps steps, String key, String code, String hts)
             throws Exception {
         String kit = "synthetic-kit-" + recipient;
         String source = "synthetic-issuance-" + recipient;
@@ -250,7 +287,8 @@ public class HivstResultsLocaleTest {
                 assertEquals(copy("HIVST Result:", "Majibu ya Jipime"), wizard.getToolbar().getTitle().toString());
                 steps.run(wizard);
                 assertTrue(pressSave(wizard).getPresenter().getInvalidFields().isEmpty());
-                assertFalse(fieldView(wizard, key).findViewById(R.id.error_textView).isShown());
+                View error = fieldView(wizard, key).findViewById(R.id.error_textView);
+                assertFalse(error != null && error.isShown());
                 assertEquals(RESULT_OK, shadowOf(wizard).getResultCode());
                 Intent saved = shadowOf(wizard).getResultIntent();
                 String savedJson = saved.getStringExtra(Constants.JSON_FORM_EXTRA.JSON);
@@ -266,6 +304,7 @@ public class HivstResultsLocaleTest {
                         ClassParameter.from(int.class, launched.requestCode), ClassParameter.from(int.class, RESULT_OK),
                         ClassParameter.from(Intent.class, saved));
                 verify(presenter).saveForm(savedJson, CLIENT, kit);
+                return payload;
             }
         }
     }

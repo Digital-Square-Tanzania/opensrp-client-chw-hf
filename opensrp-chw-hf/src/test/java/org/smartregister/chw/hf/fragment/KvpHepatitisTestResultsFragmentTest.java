@@ -1,7 +1,9 @@
 package org.smartregister.chw.hf.fragment;
 
+import static android.app.Activity.RESULT_OK;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -16,15 +18,24 @@ import android.content.Intent;
 import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
+import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.RadioButton;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ApplicationProvider;
+
+import com.vijay.jsonwizard.NativeFormLibrary;
+import com.vijay.jsonwizard.constants.JsonFormConstants;
+import com.vijay.jsonwizard.fragments.JsonFormFragment;
+import com.vijay.jsonwizard.utils.FormUtils;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
 import org.joda.time.DateTime;
 import org.joda.time.DateTimeZone;
@@ -38,10 +49,14 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.Context;
+import org.smartregister.CoreLibrary;
+import org.smartregister.chw.core.utils.CoreConstants;
+import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
@@ -52,10 +67,15 @@ import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.DBConstants;
+import org.smartregister.client.utils.contract.ClientFormContract;
 import org.smartregister.commonregistry.CommonPersonObject;
 import org.smartregister.commonregistry.CommonPersonObjectClient;
 import org.smartregister.commonregistry.CommonRepository;
+import org.smartregister.family.FamilyLibrary;
+import org.smartregister.family.activity.FamilyWizardFormActivity;
 import org.smartregister.repository.Repository;
+import org.smartregister.util.JsonFormUtils;
+import org.smartregister.view.activity.MultiLanguageActivity;
 
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -69,6 +89,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
@@ -113,7 +134,7 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
-    public void reusesRowWithOriginalClientAndCorrectEditOrRecordAction() throws JSONException {
+    public void reusesRowWithOriginalClientAndCorrectEditOrRecordAction() throws Exception {
         RuntimeEnvironment.setQualifiers("sw");
         selectLanguage("sw");
         try (Fixture fixture = new Fixture(false)) {
@@ -122,7 +143,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
             assertEquals(new SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(new Date()),
                     fixture.row.testDate.getText().toString());
-            assertSame(edited, fixture.click(true, "Hepatitis B").getColumnmaps());
+            assertSame(edited, fixture.click(true, "b", null).getColumnmaps());
 
             Map<String, String> pending = fixture.bind("record-hcv", "hep_c", null, 0);
             assertEquals("Homa ya Ini C", fixture.row.testType.getText().toString());
@@ -131,7 +152,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
             assertEquals(fixture.row.itemView.getContext().getString(R.string.record_results),
                     fixture.row.recordTestResults.getText().toString());
-            assertSame(pending, fixture.click(false, "Hepatitis C").getColumnmaps());
+            assertSame(pending, fixture.click(false, "c", null).getColumnmaps());
 
             fixture.bind("blank", "hep_b", "  ", 45);
             assertEquals("", fixture.row.testResult.getText().toString());
@@ -286,7 +307,7 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
-    public void unverifiedLabelKeepsTheOriginalEditBoundaryAndTarget() throws JSONException {
+    public void unverifiedLabelKeepsTheOriginalEditBoundaryAndTarget() throws Exception {
         selectLanguage("en");
         try (Fixture legacy = new Fixture(false)) {
             LocalDate today = new DateTime(Calendar.getInstance().getTimeInMillis()).toLocalDate();
@@ -295,12 +316,64 @@ public class KvpHepatitisTestResultsFragmentTest {
             assertEquals("Collection date unverified", legacy.row.testDate.getText().toString());
             assertEquals("Negative", legacy.row.testResult.getText().toString());
             assertEquals(View.VISIBLE, legacy.row.dueWrapper.getVisibility());
-            assertSame(edited, legacy.click(true, "Hepatitis B").getColumnmaps());
+            assertSame(edited, legacy.click(true, "b", null).getColumnmaps());
 
             legacy.bind("cutoff-hcv", PrepTestResults.HCV, "positive", today.minusDays(30) + "T12:00:00.000Z");
             assertEquals("Collection date unverified", legacy.row.testDate.getText().toString());
             assertEquals("Positive", legacy.row.testResult.getText().toString());
             assertEquals(View.GONE, legacy.row.dueWrapper.getVisibility());
+        }
+    }
+
+    @Test
+    public void standaloneWizardsUseTheAppLanguageOnEnglishAndroid() throws Exception {
+        assertStandaloneWizards("en");
+    }
+
+    @Test
+    public void standaloneWizardsUseTheAppLanguageOnKiswahiliAndroid() throws Exception {
+        assertStandaloneWizards("sw");
+    }
+
+    private void assertStandaloneWizards(String androidLanguage) throws Exception {
+        Locale previousLocale = Locale.getDefault();
+        ClientFormContract.Dao previousDao = NativeFormLibrary.getInstance().getClientFormDao();
+        try {
+            for (String language : List.of("en", "sw")) {
+                RuntimeEnvironment.setQualifiers(androidLanguage);
+                Locale.setDefault(Locale.forLanguageTag(androidLanguage));
+                selectLanguage(language);
+                Application application = ApplicationProvider.getApplicationContext();
+                assertEquals(androidLanguage, application.getResources().getConfiguration().locale.getLanguage());
+                assertEquals(language, NativeFormLangUtils.getLanguage(application));
+                for (boolean deployed : List.of(false, true)) {
+                    ClientFormContract.Dao dao = mock(ClientFormContract.Dao.class);
+                    NativeFormLibrary.getInstance().setClientFormDao(dao);
+                    try (Fixture fixture = new Fixture(false)) {
+                        for (String virus : List.of("b", "c")) {
+                            String version = deployed ? "synthetic-repository-" + virus : null;
+                            if (deployed) {
+                                String formName = "kvp_hepatitis_" + virus + "_results";
+                                String identity = "sw".equals(language) ? formName + "-sw" : formName;
+                                JSONObject raw = new FormUtils().getFormJson(application, formName);
+                                ClientFormContract.Model form = mock(ClientFormContract.Model.class);
+                                when(form.getJson()).thenReturn(raw.toString());
+                                when(form.getVersion()).thenReturn(version);
+                                when(dao.getActiveClientFormByIdentifier(identity)).thenReturn(form);
+                            }
+                            String specimen = "standalone-hep-" + virus;
+                            String type = "hep_" + virus;
+                            fixture.bind(specimen, type, null, 0);
+                            fixture.click(false, virus, version);
+                            fixture.bind(specimen, type, "positive", 0);
+                            fixture.click(true, virus, version);
+                        }
+                    }
+                }
+            }
+        } finally {
+            NativeFormLibrary.getInstance().setClientFormDao(previousDao);
+            Locale.setDefault(previousLocale);
         }
     }
 
@@ -460,7 +533,7 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     private static final class Fixture implements AutoCloseable {
-        private final ActivityController<FragmentActivity> controller;
+        private final ActivityController<? extends FragmentActivity> controller;
         private final KvpHepatitisTestResultsFragment fragment;
         private final CommonRepository repository = mock(CommonRepository.class);
         private final MatrixCursor cursor = new MatrixCursor(new String[0]);
@@ -475,7 +548,8 @@ public class KvpHepatitisTestResultsFragmentTest {
             when(context.IsUserLoggedOut()).thenReturn(false);
             when(context.commonrepository(TABLE)).thenReturn(repository);
 
-            controller = Robolectric.buildActivity(FragmentActivity.class).create();
+            controller = prep ? Robolectric.buildActivity(FragmentActivity.class).create()
+                    : Robolectric.buildActivity(MultiLanguageActivity.class).create();
             FragmentActivity activity = controller.get();
             fragment = prep ? new PrepFragment(context) : new LegacyFragment(context);
             Bundle arguments = new Bundle();
@@ -543,7 +617,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             return prep.clicked;
         }
 
-        CommonPersonObjectClient click(boolean edit, String formTitle) throws JSONException {
+        CommonPersonObjectClient click(boolean edit, String virus, String version) throws Exception {
             LegacyFragment legacy = (LegacyFragment) fragment;
             Object clientTag = row.recordTestResults.getTag();
             assertSame(KvpHepatitisTestResultsFragment.CLICK_VIEW_NORMAL,
@@ -560,12 +634,13 @@ public class KvpHepatitisTestResultsFragmentTest {
                     intent.getStringExtra(Constants.ACTIVITY_PAYLOAD.PARENT_FORM_ENTITY_ID));
             JSONObject form = new JSONObject(intent.getStringExtra(Constants.ACTIVITY_PAYLOAD.KVP_FORM_NAME));
             assertEquals("KVP Hepatitis Results", form.getString("encounter_type"));
-            assertEquals(formTitle, form.getJSONObject("step1").getString("title"));
+            assertEquals(version, form.optString(JsonFormConstants.FORM_VERSION, null));
             if (edit) {
                 assertEquals(clicked.get(FORM_SUBMISSION_ID), form.getString(FORM_SUBMISSION_ID));
             } else {
                 assertFalse(form.has(FORM_SUBMISSION_ID));
             }
+            assertRenderedWizard(intent, virus, edit, clicked);
             return legacy.clicked;
         }
 
@@ -579,6 +654,77 @@ public class KvpHepatitisTestResultsFragmentTest {
             child.setId(id);
             parent.addView(child);
         }
+    }
+
+    private static void assertRenderedWizard(Intent intent, String virus, boolean edit, Map<String, String> row)
+            throws Exception {
+        Application application = ApplicationProvider.getApplicationContext();
+        String language = NativeFormLangUtils.getLanguage(application);
+        boolean kiswahili = "sw".equals(language);
+        Locale previousLocale = Locale.getDefault();
+        CoreLibrary previousCore = ReflectionHelpers.getStaticField(CoreLibrary.class, "instance");
+        FamilyLibrary previousFamily = ReflectionHelpers.getStaticField(FamilyLibrary.class, "instance");
+        try (var launcher = Robolectric.buildActivity(KvpTestResultsViewActivity.class, intent)) {
+            CoreLibrary.init(Context.getInstance().updateApplicationContext(application));
+            CoreConstants.JSON_FORM.setLocaleAndAssetManager(Locale.forLanguageTag(language), application.getAssets());
+            FamilyLibrary.init(CoreLibrary.getInstance().context(), new HealthFacilityApplication().getMetadata(), 67, 32);
+            launcher.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
+            ReflectionHelpers.callInstanceMethod(launcher.get(), "onCreation");
+            var launched = shadowOf(launcher.get()).getNextStartedActivityForResult();
+            assertEquals(Constants.REQUEST_CODE_GET_JSON, launched.requestCode);
+            assertEquals(FamilyWizardFormActivity.class.getName(), launched.intent.getComponent().getClassName());
+            assertTrue(launched.intent.getBooleanExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, false));
+            try (var renderer = Robolectric.buildActivity(FamilyWizardFormActivity.class, launched.intent)) {
+                FamilyWizardFormActivity wizard = renderer.get();
+                wizard.setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
+                renderer.setup();
+                settle(wizard);
+                String capital = virus.toUpperCase(Locale.ROOT);
+                TextView title = wizard.findViewById(com.vijay.jsonwizard.R.id.step_title);
+                assertEquals((kiswahili ? "Homa ya ini aina ya " : "Hepatitis ") + capital, title.getText().toString());
+                String key = "hep_" + virus + "_result";
+                ViewGroup options = (ViewGroup) wizard.getFormDataView("step1:" + key);
+                assertNotNull(key, options);
+                TextView label = ((View) options.getParent()).findViewById(com.vijay.jsonwizard.R.id.label_text);
+                String acronym = "H" + capital + "V";
+                assertTrue(label.isShown());
+                assertEquals(kiswahili ? "Majibu ya kipimo cha " + acronym : "Client " + acronym + " test result",
+                        label.getText().toString().replaceFirst(" \\*$", ""));
+                RadioButton positive = radio(options, 0);
+                RadioButton negative = radio(options, 1);
+                assertEquals(kiswahili ? "Chanya" : "Positive", positive.getText().toString());
+                assertEquals(kiswahili ? "Hasi" : "Negative", negative.getText().toString());
+                assertTrue(positive.isShown() && negative.isShown());
+                negative.performClick();
+                settle(wizard);
+                JsonFormFragment fragment = (JsonFormFragment) wizard.getSupportFragmentManager()
+                        .findFragmentById(com.vijay.jsonwizard.R.id.container);
+                fragment.onOptionsItemSelected(new RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
+                settle(wizard);
+                assertEquals(RESULT_OK, shadowOf(wizard).getResultCode());
+                JSONObject saved = new JSONObject(shadowOf(wizard).getResultIntent().getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+                var fields = saved.getJSONObject("step1").getJSONArray("fields");
+                assertEquals("negative", JsonFormUtils.getFieldJSONObject(fields, key).getString("value"));
+                assertEquals("negative", JsonFormUtils.getFieldJSONObject(fields, "test_results").getString("value"));
+                assertEquals(edit ? row.get(FORM_SUBMISSION_ID) : null, saved.optString(FORM_SUBMISSION_ID, null));
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(CoreLibrary.class, "instance", previousCore);
+            ReflectionHelpers.setStaticField(FamilyLibrary.class, "instance", previousFamily);
+            Locale.setDefault(previousLocale);
+        }
+    }
+
+    private static RadioButton radio(ViewGroup options, int index) {
+        View row = options.getChildAt(index);
+        return row.findViewById((Integer) row.getTag(com.vijay.jsonwizard.R.id.native_radio_button_view_id));
+    }
+
+    private static void settle(FamilyWizardFormActivity wizard) throws InterruptedException {
+        CountDownLatch idle = new CountDownLatch(1);
+        wizard.getAppExecutors().diskIO().execute(idle::countDown);
+        assertTrue(idle.await(5, TimeUnit.SECONDS));
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     public static final class LegacyFragment extends KvpHepatitisTestResultsFragment {
