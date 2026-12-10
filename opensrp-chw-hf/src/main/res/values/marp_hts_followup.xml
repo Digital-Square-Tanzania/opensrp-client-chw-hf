@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="marp_hts_ctc_enrollment_question">Has the client been enrolled in CTC services?</string>
+</resources>

@@ -12,13 +12,18 @@ public final class MarpHts {
     public static final String ENCOUNTER_TYPE = "KVP HTS";
     public static final String CTC_SERVICES = "ctc_services";
     public static final String CTC_NUMBER = "ctc_number";
+    public static final String CTC_ENROLLED = "ctc_enrolled";
     public static final String KITS_DISTRIBUTED = "kits_distributed";
 
     private static final Set<String> TESTING_FIELDS = Set.of("tested_hiv", "previous_hiv_testing_method",
-            "other_previous_hiv_testing_method", "testing_site", "hiv_status", CTC_SERVICES, CTC_NUMBER);
+            "other_previous_hiv_testing_method", "testing_site", "testing_approach", "hiv_status");
     private static final Pattern UNFORMATTED_CTC_ID = Pattern.compile("[0-9]{14}");
 
     private MarpHts() {
+    }
+
+    public enum FollowUp {
+        STANDARD, CTC_ENROLLMENT, CTC_NUMBER, KIT_ONLY
     }
 
     public static boolean isPositiveResult(String result) {

@@ -19,6 +19,7 @@ import org.smartregister.clientandeventmodel.Event;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -86,8 +87,7 @@ public final class MarpPrepRegistrationReadback {
         }
     }
 
-    public static boolean hasConfirmedPositiveBiomedicalBefore(VisitRepository repository, String clientId,
-                                                               Date before) {
+    public static MarpHts.FollowUp readHtsFollowUp(VisitRepository repository, String clientId, Date before) {
         try {
             SQLiteDatabase database = repository.getWritableDatabase();
             boolean ownsTransaction = !database.inTransaction();
@@ -95,7 +95,11 @@ public final class MarpPrepRegistrationReadback {
                 database.beginTransactionNonExclusive();
             }
             try {
-                for (Visit visit : repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT)) {
+                List<Visit> visits = new ArrayList<>(repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT));
+                visits.sort(Comparator.comparing(Visit::getDate, Comparator.nullsLast(Comparator.naturalOrder())));
+                boolean confirmedPositive = false;
+                boolean enrolled = false;
+                for (Visit visit : visits) {
                     if (!clientId.equals(visit.getBaseEntityId())
                             || !KVP_BIO_MEDICAL_SERVICE_VISIT.equals(visit.getVisitType())
                             || !Boolean.TRUE.equals(visit.getProcessed())
@@ -103,13 +107,31 @@ public final class MarpPrepRegistrationReadback {
                         continue;
                     }
                     try {
-                        if (MarpHts.isPositiveResult(biomedicalAnswer(visit))
-                                && MarpVisitProcessing.getLocalOutcome(visit) == LOCAL_SUCCESS) {
-                            return true;
+                        JSONObject event = biomedicalEvent(visit);
+                        String result = biomedicalAnswer(event);
+                        boolean positive = MarpHts.isPositiveResult(result);
+                        // Later CTC-only visits refer to an already confirmed positive.
+                        if ((!positive && (result != null || !confirmedPositive))
+                                || MarpVisitProcessing.getLocalOutcome(visit) != LOCAL_SUCCESS) {
+                            continue;
+                        }
+                        confirmedPositive |= positive;
+                        String enrollment = recordedAnswer(event, MarpHts.CTC_ENROLLED, true);
+                        if ("no".equals(enrollment)) {
+                            enrolled = false;
+                            continue;
+                        }
+                        enrolled |= "yes".equals(enrollment)
+                                || MarpHts.isCtcEnrolled(recordedAnswer(event, MarpHts.CTC_SERVICES, true));
+                        if (enrolled && StringUtils.isNotBlank(recordedAnswer(event, MarpHts.CTC_NUMBER, true))) {
+                            return MarpHts.FollowUp.KIT_ONLY;
                         }
                     } catch (JSONException exception) {
-                        Timber.w("Skipping unverified MARP Biomedical HIV result");
+                        Timber.w("Skipping unverified MARP Biomedical HIV or CTC evidence");
                     }
+                }
+                if (confirmedPositive) {
+                    return enrolled ? MarpHts.FollowUp.CTC_NUMBER : MarpHts.FollowUp.CTC_ENROLLMENT;
                 }
             } finally {
                 if (ownsTransaction) {
@@ -117,9 +139,9 @@ public final class MarpPrepRegistrationReadback {
                 }
             }
         } catch (RuntimeException exception) {
-            Timber.w("Unable to verify prior MARP Biomedical HIV results");
+            Timber.w("Unable to verify prior MARP Biomedical HIV and CTC evidence");
         }
-        return false;
+        return MarpHts.FollowUp.STANDARD;
     }
 
     public static PregnancyAnswers readPregnancyAnswers(VisitRepository repository, String clientId, Calendar today) {
@@ -237,7 +259,7 @@ public final class MarpPrepRegistrationReadback {
                 if (!hasLocalSuccess(biomedicalCards, outcome)) {
                     return HIDDEN;
                 }
-                hts = biomedicalAnswer(biomedicalCards.get(0));
+                hts = biomedicalAnswer(biomedicalEvent(biomedicalCards.get(0)));
             }
             if (!closedAndProcessed && MarpVisitStatus.hasAllServiceCards(cards.keySet())) {
                 closedAndProcessed = cards.values().stream().allMatch(card -> hasLocalSuccess(card, outcome));
@@ -253,8 +275,8 @@ public final class MarpPrepRegistrationReadback {
         return cards.size() == 1 && outcome.apply(cards.get(0)) == LOCAL_SUCCESS;
     }
 
-    private static String biomedicalAnswer(Visit visit) throws JSONException {
-        return answer(biomedicalEvent(visit), "hiv_status", "negative", "positive", "known_positive", "inconclusive", "refused_results");
+    private static String biomedicalAnswer(JSONObject event) throws JSONException {
+        return answer(event, "hiv_status", "negative", "positive", "known_positive", "inconclusive", "refused_results");
     }
 
     private static JSONObject biomedicalEvent(Visit visit) throws JSONException {
@@ -397,6 +419,19 @@ public final class MarpPrepRegistrationReadback {
 
     private static String answer(JSONObject event, String field, boolean allowUnanswered, String... choices)
             throws JSONException {
+        String recorded = recordedAnswer(event, field, allowUnanswered);
+        if (recorded == null) {
+            return null;
+        }
+        for (String choice : choices) {
+            if (choice.equalsIgnoreCase(recorded)) {
+                return choice;
+            }
+        }
+        throw new JSONException("Local registration answer is unverified");
+    }
+
+    private static String recordedAnswer(JSONObject event, String field, boolean allowUnanswered) throws JSONException {
         JSONArray observations = event.getJSONArray("obs");
         String recorded = null;
         for (int index = 0; index < observations.length(); index++) {
@@ -414,17 +449,11 @@ public final class MarpPrepRegistrationReadback {
             if (recorded != null || values.length() != 1) {
                 throw new JSONException("Local registration answer is ambiguous");
             }
-            String value = values.getString(0);
-            for (String choice : choices) {
-                if (choice.equalsIgnoreCase(value)) {
-                    recorded = choice;
-                    break;
-                }
-            }
-            if (recorded == null) {
+            if (!(values.opt(0) instanceof String)) {
                 throw new JSONException("Local registration answer is unverified");
             }
+            recorded = values.getString(0);
         }
-        return StringUtils.defaultIfEmpty(recorded, null);
+        return allowUnanswered ? StringUtils.defaultIfEmpty(recorded, null) : recorded;
     }
 }

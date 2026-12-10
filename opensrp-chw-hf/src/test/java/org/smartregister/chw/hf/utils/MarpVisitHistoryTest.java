@@ -28,6 +28,18 @@ import java.util.Map;
 @Config(application = Application.class, sdk = 28)
 public class MarpVisitHistoryTest {
     @Test
+    public void rendersFollowUpCtcEnrollmentInBothLanguages() throws Exception {
+        Map<String, List<VisitDetail>> visit = Map.of("ctc_enrolled", recorded("no"),
+                MarpHts.KITS_DISTRIBUTED, recorded("yes"));
+        Map<String, List<String>> english = rows(visit, Locale.ENGLISH);
+        Map<String, List<String>> swahili = rows(visit, new Locale("sw"));
+        assertEquals(List.of("No"), english.get("Has the client been enrolled in CTC services?"));
+        assertEquals(List.of("Hapana"), swahili.get("Je, mteja ameandikishwa katika huduma za CTC?"));
+        assertEquals(List.of("Yes"), english.get("Received HIV Self-Testing (HIVST) Kit"));
+        assertEquals(List.of("Ndiyo"), swahili.get("Amepewa kitepe cha JIPIME"));
+    }
+
+    @Test
     public void projectsNativeCodesInBothLanguagesWithoutUsingTheSavedDisplayLanguage() throws Exception {
         Map<String, List<VisitDetail>> visit = Map.ofEntries(
                 Map.entry("other_services_provided", recorded("mental_health")),

@@ -93,9 +93,22 @@ public final class MarpBiomedicalCompletion {
         if ("yes".equals(tested) || "no".equals(tested)) {
             return true;
         }
-        // A kit-only submission has no HIV testing observations.
-        return !MarpHts.hasTestingAnswers(answers.keySet()) && (!answers.containsKey(MarpHts.KITS_DISTRIBUTED)
-                || MarpHts.isKitProvisionAnswer(answer(answers, MarpHts.KITS_DISTRIBUTED)));
+        if (MarpHts.hasTestingAnswers(answers.keySet())) {
+            return false;
+        }
+        boolean hasCtcStatus = answers.containsKey(MarpHts.CTC_SERVICES);
+        boolean hasCtcNumber = answers.containsKey(MarpHts.CTC_NUMBER);
+        boolean kitAnswered = MarpHts.isKitProvisionAnswer(answer(answers, MarpHts.KITS_DISTRIBUTED));
+        String enrollment = answer(answers, MarpHts.CTC_ENROLLED);
+        if (answers.containsKey(MarpHts.CTC_ENROLLED)) {
+            return kitAnswered && ("no".equals(enrollment) && !hasCtcStatus && !hasCtcNumber
+                    || "yes".equals(enrollment) && MarpHts.isCtcEnrolled(answer(answers, MarpHts.CTC_SERVICES))
+                    && StringUtils.isNotBlank(answer(answers, MarpHts.CTC_NUMBER)));
+        }
+        if (hasCtcStatus || hasCtcNumber) {
+            return kitAnswered && !hasCtcStatus && StringUtils.isNotBlank(answer(answers, MarpHts.CTC_NUMBER));
+        }
+        return !answers.containsKey(MarpHts.KITS_DISTRIBUTED) || kitAnswered;
     }
 
     private static boolean hasAny(Map<String, JSONArray> answers, String... keys) {

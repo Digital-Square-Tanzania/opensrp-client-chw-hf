@@ -8,6 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.anc.domain.VisitDetail;
+import org.smartregister.chw.hf.R;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,7 +24,8 @@ public final class MarpVisitHistory {
     private static final String HISTORY_BUNDLE = "marp_visit_history";
     private static final List<String> FIELDS = List.of(
             "tested_hiv", "previous_hiv_testing_method", "other_previous_hiv_testing_method",
-            "testing_site", "testing_approach", "hiv_status", "ctc_services", "ctc_number", "kits_distributed",
+            "testing_site", "testing_approach", "hiv_status", MarpHts.CTC_ENROLLED,
+            "ctc_services", "ctc_number", "kits_distributed",
             MarpPep.PREP_ENROLMENT, "sti_screening", "treatment_provided", "tb_screening", "vmcc_provided",
             "cervical_cancer_screening", "client_status", "other_kvp_category", "condoms_given",
             "type_of_issued_condoms", "number_of_male_condoms_issued", "number_of_female_condoms_issued",
@@ -97,6 +99,10 @@ public final class MarpVisitHistory {
             field.alias("ndiyo", "yes");
         }
         fields.get("testing_site").alias("Health Facility", "facility");
+        Field ctcEnrollment = fields.get(MarpHts.CTC_ENROLLED);
+        ctcEnrollment.label = resources.getString(R.string.marp_hts_ctc_enrollment_question);
+        ctcEnrollment.addOption("yes", resources.getString(R.string.marp_hts_yes));
+        ctcEnrollment.addOption("no", resources.getString(R.string.marp_hts_no));
         fields.get("previous_hiv_testing_method").alias("Self Testing", "hivst");
         fields.get("ctc_services").alias("Enrolled but not initiated on ARV", "enrolled_but_not_on_arv");
         fields.get("ctc_services").alias("Enrolled and initiated on ARV", "enrolled_and_on_arv");
