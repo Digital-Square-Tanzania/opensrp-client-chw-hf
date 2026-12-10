@@ -218,12 +218,12 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
-    public void marpCombinedListShowsTheLocalHcvDayAndKeepsTheEditCutoff() {
+    public void marpCombinedListHidesTheLocalVisitDateAndKeepsTheEditCutoff() {
         inEastAfricaTime(() -> {
             try (Fixture fixture = new Fixture(true, true)) {
                 Map<String, String> selected = fixture.bind("screening-hep_c", PrepTestResults.HCV, null,
                         LATE_EAT_WALL_TIME, "1", LOCAL_HEPATITIS_REVISION);
-                assertEquals("01-12-2026", fixture.row.testDate.getText().toString());
+                assertCollectionDate(fixture, null);
                 assertSame(selected, fixture.clickPrepRow().getColumnmaps());
 
                 // KVP's edit predicate reads the JVM's Calendar clock. The stored wire time
@@ -233,7 +233,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                 String lateClock = "T21:21:29.626Z";
                 fixture.bind("recent-hep_c", PrepTestResults.HCV, "negative",
                         collected + lateClock, "1", LOCAL_HEPATITIS_REVISION);
-                assertEquals(collected.toString("dd-MM-yyyy"), fixture.row.testDate.getText().toString());
+                assertCollectionDate(fixture, null);
                 assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
                 assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
                 assertEquals(fixture.row.itemView.getContext().getString(R.string.edit),
@@ -320,7 +320,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertCollectionDate(combined, null);
                 combined.bind("prep-local-hcv", PrepTestResults.HCV, "negative", LATE_EAT_WALL_TIME,
                         "1", LOCAL_HEPATITIS_REVISION);
-                assertCollectionDate(combined, "01-12-2026");
+                assertCollectionDate(combined, null);
                 legacy.bind("other-test", "legacy-type", "indeterminate", 0);
                 assertEquals(View.VISIBLE, legacy.row.itemView.findViewById(R.id.rlTestDateWrapper).getVisibility());
             }
@@ -408,7 +408,7 @@ public class KvpHepatitisTestResultsFragmentTest {
 
     @Test
     @Config(shadows = AllClientsMarpRegisterRouteTest.CipherDatabase.class)
-    public void processedHepatitisLabelRequiresTheExactSourceAndProjection() {
+    public void marpHidesAVisitDerivedDateEvenWithAnExactSourceAndProjection() {
         selectLanguage("en");
         inEastAfricaTime(() -> {
             KvpLibrary original = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
@@ -460,7 +460,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
                         Map<String, String> selected = route.bind(specimen, type, null, LATE_EAT_WALL_TIME,
                                 KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, registration);
-                        assertEquals("01-12-2026", route.row.testDate.getText().toString());
+                        assertCollectionDate(route, route == prep ? "01-12-2026" : null);
                         assertEquals(View.VISIBLE, route.row.dueWrapper.getVisibility());
                         assertSame(selected, ((CommonPersonObjectClient) route.row.recordTestResults.getTag())
                                 .getColumnmaps());
@@ -485,7 +485,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                             new Object[]{utcParent.replace(".626Z", ".000Z"), parent});
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
                         route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
-                        assertCollectionDate(route, "02-12-2026");
+                        assertCollectionDate(route, route == prep ? "02-12-2026" : null);
                     }
                 }
             } finally {

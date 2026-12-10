@@ -126,8 +126,14 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         }
         boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
         boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
-        LocalDate collectionDay = hepatitis ? HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult)
-                : testDate == null ? null : testDate.toLocalDate();
+        LocalDate collectionDay;
+        if (!hepatitis) {
+            collectionDay = testDate == null ? null : testDate.toLocalDate();
+        } else if (includeMarp) {
+            collectionDay = HepatitisCollectionDate.documentedDay(baseEntityId, row);
+        } else {
+            collectionDay = HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult);
+        }
         boolean unverifiedHepatitis = hepatitis && collectionDay == null;
         boolean hideDate = includeMarp && unverifiedHepatitis;
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)

@@ -120,7 +120,7 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
     private void bindCollectionDay(CommonPersonObjectClient client, TestResultsViewProvider.RegisterViewHolder holder,
                                    boolean hepatitis) {
         LocalDate collectionDay = hepatitis
-                ? HepatitisCollectionDate.verifiedDay(baseEntityId, client.getColumnmaps(), false) : null;
+                ? HepatitisCollectionDate.documentedDay(baseEntityId, client.getColumnmaps()) : null;
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
                 .setVisibility(hepatitis && collectionDay == null ? View.GONE : View.VISIBLE);
         if (hepatitis) {
