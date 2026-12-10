@@ -69,7 +69,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       }
     ]

@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.text.SpannedString;
 import android.text.method.DigitsKeyListener;
+import android.text.method.KeyListener;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -24,8 +25,8 @@ import android.widget.ImageView;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
-import com.vijay.jsonwizard.R;
 import com.rengwuxian.materialedittext.MaterialEditText;
+import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
@@ -45,10 +46,13 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.core.utils.CoreConstants;
 import org.smartregister.chw.hf.HealthFacilityApplication;
+import org.smartregister.chw.hf.actionhelper.kvp.KvpHealthEducationHelper;
+import org.smartregister.chw.hf.activity.KvpBehavioralServiceActivity;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
 import org.smartregister.chw.hf.interactor.KvpBioMedicalServiceInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.domain.VisitDetail;
@@ -154,6 +158,9 @@ public class MarpBiomedicalDisplayLocaleTest {
             MarpHtsFormActivity form = controller.get();
             assertFalse(toaster(form, PREP_NOTE).isShown());
             assertFalse(toaster(form, JIPIME_NOTE).isShown());
+            String choiceRequired = copy("Please select one", "Tafadhali chagua jibu");
+            assertSaveError(form, "tested_hiv", choiceRequired);
+            assertSaveError(form, "kits_distributed", choiceRequired);
             choose(form, "kits_distributed", "yes");
             assertFalse(toaster(form, PREP_NOTE).isShown());
             assertTrue(toaster(form, JIPIME_NOTE).isShown());
@@ -161,12 +168,21 @@ public class MarpBiomedicalDisplayLocaleTest {
             assertFalse(toaster(form, JIPIME_NOTE).isShown());
 
             choose(form, "tested_hiv", "yes");
+            assertSaveError(form, "previous_hiv_testing_method", choiceRequired);
+            choose(form, "previous_hiv_testing_method", "other_method");
+            EditText other = (EditText) widget(form, "other_previous_hiv_testing_method");
+            assertTrue(other.isShown());
+            assertEquals(copy("Other(Specify)", "Nyingine (taja)") + " *", other.getHint().toString());
+            assertSaveError(form, "other_previous_hiv_testing_method", copy("Please specify", "Tafadhali taja"));
             choose(form, "previous_hiv_testing_method", "hiv_cv_test");
+            assertFalse(other.isShown());
+            assertSaveError(form, "testing_site", choiceRequired);
+            assertSaveError(form, "hiv_status", choiceRequired);
             choose(form, "testing_site", "facility");
             choose(form, "hiv_status", "inconclusive");
             assertFalse(toaster(form, PREP_NOTE).isShown());
-            assertEquals("Repeat Test after 14 Days", note(form, INCONCLUSIVE_NOTE,
-                    R.drawable.toaster_notes_warning, R.drawable.ic_icon_warning));
+            assertEquals(copy("Repeat Test after 14 Days", "Rudia kipimo baada ya siku 14"),
+                    note(form, INCONCLUSIVE_NOTE, R.drawable.toaster_notes_warning, R.drawable.ic_icon_warning));
             choose(form, "hiv_status", "negative");
             choose(form, "kits_distributed", "yes");
             assertFalse(toaster(form, INCONCLUSIVE_NOTE).isShown());
@@ -208,7 +224,9 @@ public class MarpBiomedicalDisplayLocaleTest {
             assertFalse(widget(form, types).isShown());
             assertFalse(widget(form, maleCount).isShown());
             assertFalse(widget(form, femaleCount).isShown());
+            assertSaveError(form, "condoms_given", answerRequired());
             choose(form, "condoms_given", "yes");
+            assertSaveError(form, types, answerRequired());
 
             CheckBox male = checkbox(form, types, "male_condoms");
             CheckBox female = checkbox(form, types, "female_condoms");
@@ -232,6 +250,8 @@ public class MarpBiomedicalDisplayLocaleTest {
 
             assertQuantityErrors(form, maleQuantity, femaleQuantity,
                     copy("Please enter the number", "Tafadhali ingiza idadi"));
+            KeyListener maleInput = maleQuantity.getKeyListener();
+            KeyListener femaleInput = femaleQuantity.getKeyListener();
             for (MaterialEditText quantity : List.of(maleQuantity, femaleQuantity)) {
                 assertTrue(quantity.getKeyListener() instanceof DigitsKeyListener);
                 DigitsKeyListener digits = (DigitsKeyListener) quantity.getKeyListener();
@@ -253,6 +273,8 @@ public class MarpBiomedicalDisplayLocaleTest {
             }
             assertQuantityErrors(form, maleQuantity, femaleQuantity,
                     copy("Please enter a valid number", "Tafadhali ingiza idadi halali"));
+            maleQuantity.setKeyListener(maleInput);
+            femaleQuantity.setKeyListener(femaleInput);
             maleQuantity.setText("1000");
             femaleQuantity.setText("1000");
             assertQuantityErrors(form, maleQuantity, femaleQuantity,
@@ -338,6 +360,91 @@ public class MarpBiomedicalDisplayLocaleTest {
         }
     }
 
+    private static void assertSaveError(FamilyWizardFormActivity form, String key, String message) {
+        JsonFormFragment fragment = pressSave(form);
+        assertNull(shadowOf(form).getResultIntent());
+        assertValidationError(fragment, key, message);
+    }
+
+    private static void assertValidationError(JsonFormFragment fragment, String key, String message) {
+        var status = fragment.getPresenter().getInvalidFields().entrySet().stream()
+                .filter(field -> field.getKey().endsWith(":" + key))
+                .findFirst().orElseThrow(() -> new AssertionError(key)).getValue();
+        assertEquals(key, message, status.getErrorMessage());
+    }
+
+    private String answerRequired() {
+        return copy("Please select an answer", "Tafadhali chagua jibu");
+    }
+
+    @Test
+    public void cardBundlesResolveIndependentlyOfAndroidLanguage() throws Exception {
+        Map<String, String> english = Map.of(
+                "kvp_gbv_analysis", "GBV Screening",
+                "kvp_health_education", "Health Education",
+                "kvp_other_services_and_referrals", "Other Services and Referrals",
+                "kvp_sti_screening", "STI Screening");
+        Map<String, String> kiswahili = Map.of(
+                "kvp_gbv_analysis", "Uchunguzi wa Ukatili wa kijinsia",
+                "kvp_health_education", "Elimu ya afya",
+                "kvp_other_services_and_referrals", "Huduma nyingine na Rufaa",
+                "kvp_sti_screening", "Uchunguzi wa magonjwa ya ngono");
+        for (String name : english.keySet()) {
+            BaseKvpVisitAction action = new BaseKvpVisitAction.Builder(biomedical, name).withFormName(name).build();
+            assertEquals(name, copy(english.get(name), kiswahili.get(name)),
+                    new JSONObject(action.getJsonPayload()).getJSONObject("step1").getString("title"));
+        }
+    }
+
+    @Test
+    public void everyHealthEducationDeliveryFieldUsesTheAppLanguageOnSave() throws Exception {
+        List<String> topics = List.of("sti", "hbv_hcv", "tb", "gbv", "prep", "pep",
+                "vmmc", "cacx", "drug_disorder", "hiv_aids", "other");
+        String topicField = "health_education_provided";
+        String topicOther = "others_health_education_provided";
+        String modes = "health_education_delivery_modes_";
+        String channel = "health_education_delivery_other_";
+        String requiredChoice = copy("Please select at least one answer", "Tafadhali chagua angalau jibu moja");
+        String requiredText = copy("Please specify", "Tafadhali taja");
+        KvpBehavioralServiceActivity behavioral = Robolectric.buildActivity(KvpBehavioralServiceActivity.class).get();
+        BaseKvpVisitAction action = new BaseKvpVisitAction.Builder(behavioral, "Health Education")
+                .withHelper(new KvpHealthEducationHelper())
+                .withFormName("kvp_health_education")
+                .build();
+        try (ActivityController<FamilyWizardFormActivity> controller =
+                     open(behavioral, action, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertSaveError(form, topicField, requiredChoice);
+            for (String topic : topics) {
+                checkbox(form, topicField, topic).performClick();
+            }
+            settle(form);
+            JsonFormFragment missingModes = pressSave(form);
+            assertNull(shadowOf(form).getResultIntent());
+            assertValidationError(missingModes, topicOther, requiredText);
+            for (String topic : topics) {
+                assertValidationError(missingModes, modes + topic, requiredChoice);
+                checkbox(form, modes + topic, "other").performClick();
+            }
+            settle(form);
+            JsonFormFragment missingChannels = pressSave(form);
+            assertNull(shadowOf(form).getResultIntent());
+            for (String topic : topics) {
+                assertValidationError(missingChannels, channel + topic, requiredText);
+                ((EditText) widget(form, channel + topic)).setText("Synthetic channel " + topic);
+            }
+            ((EditText) widget(form, topicOther)).setText("Synthetic topic");
+            settle(form);
+            save(form, action);
+            assertTrue(missingChannels.getPresenter().getInvalidFields().isEmpty());
+        }
+        JSONObject saved = new JSONObject(action.getJsonPayload());
+        for (String topic : topics) {
+            assertEquals("Synthetic channel " + topic,
+                    com.vijay.jsonwizard.utils.FormUtils.getFieldFromForm(saved, channel + topic).getString("value"));
+        }
+    }
+
     @Test
     public void familyPlanningCaptionsFollowAppLanguageAndKeepTheCondomGate() throws Exception {
         String service = "family_planning_service";
@@ -352,6 +459,7 @@ public class MarpBiomedicalDisplayLocaleTest {
             assertEquals("kvp_" + gender + "_family_planning_services", action.getFormName());
             try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
                 FamilyWizardFormActivity form = controller.get();
+                assertSaveError(form, service, answerRequired());
                 choose(form, service, excluded);
                 assertFalse(widget(form, followUp).isShown());
                 choose(form, service, "refused");
@@ -362,7 +470,7 @@ public class MarpBiomedicalDisplayLocaleTest {
                     assertEquals(copy("Pills", "Vidonge"), radio(form, service, method).getText().toString());
                 }
                 actual.add(familyPlanningCaptions(form, followUp));
-                assertInvalid(form, followUp);
+                assertSaveError(form, followUp, answerRequired());
                 choose(form, followUp, answer);
                 save(form, action);
             }
@@ -423,6 +531,7 @@ public class MarpBiomedicalDisplayLocaleTest {
         try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
             FamilyWizardFormActivity form = controller.get();
             assertFalse(toaster(form, referral).isShown());
+            assertSaveError(form, screening, answerRequired());
             if ("sw".equals(appLanguage)) {
                 assertEquals("Ana dalili", radio(form, screening, "presumptive").getText().toString());
                 assertEquals("Hana dalili", radio(form, screening, "not_presumptive").getText().toString());
@@ -452,6 +561,64 @@ public class MarpBiomedicalDisplayLocaleTest {
         assertEquals(copy("Refer for TB investigation", "Mpe mteja rufaa kwa uchunguzi zaidi wa kifua kikuu."), warning);
     }
 
+    @Test
+    public void stiValidationAndReferralFollowAppLanguage() throws Exception {
+        int title = org.smartregister.chw.hf.R.string.kvp_sti_screening;
+        String screening = "sti_screening";
+        String treatment = "treatment_provided";
+        String referral = "prompt_for_further_management";
+        BaseKvpVisitAction action = action("evaluateStiScreening", title, Map.of());
+        assertEquals("kvp_sti_screening", action.getFormName());
+        String warning = copy("Refer for Further Management", "Mpe mteja rufaa kwa matibabu zaidi");
+        try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertEquals(copy("STI Screening", "Uchunguzi wa magonjwa ya ngono"), form.getToolbar().getTitle());
+            assertSaveError(form, screening, answerRequired());
+            assertFalse(widget(form, treatment).isShown());
+            choose(form, screening, "positive");
+            assertSaveError(form, treatment, answerRequired());
+            choose(form, treatment, "not_treated");
+            assertEquals(warning, note(form, referral, R.drawable.toaster_notes_danger, R.drawable.ic_icon_danger));
+            choose(form, treatment, "treated");
+            assertFalse(toaster(form, referral).isShown());
+            choose(form, treatment, "not_treated");
+            save(form, action);
+        }
+        Event event = event(action);
+        assertAnswer(event, screening, "positive");
+        assertAnswer(event, treatment, "not_treated");
+        assertNull(observation(event, referral));
+        try (ActivityController<FamilyWizardFormActivity> controller =
+                     open(action("evaluateStiScreening", title, details(event)), FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertTrue(radio(form, treatment, "not_treated").isChecked());
+            assertTrue(toaster(form, referral).isShown());
+        }
+    }
+
+    @Test
+    public void cervicalScreeningAndVmmcRequiredAnswersFollowAppLanguage() throws Exception {
+        action("evaluateClientStatus", org.smartregister.chw.hf.R.string.kvp_client_status, Map.of());
+        ReflectionHelpers.callInstanceMethod(interactor, "updateCervicalScreening");
+        BaseKvpVisitAction cervical = selectedAction(org.smartregister.chw.hf.R.string.kvp_cervical_screening);
+        assertRequiredRadioSave(cervical, "cervical_cancer_screening", "screened");
+
+        ReflectionHelpers.setField(interactor, "memberObject", member("male"));
+        BaseKvpVisitAction vmmc = action("evaluateVmmc", org.smartregister.chw.hf.R.string.kvp_vmmc, Map.of());
+        assertRequiredRadioSave(vmmc, "vmcc_provided", "not_provided");
+    }
+
+    private void assertRequiredRadioSave(BaseKvpVisitAction action, String field, String code) throws Exception {
+        try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertSaveError(form, field, answerRequired());
+            choose(form, field, code);
+            save(form, action);
+            assertFalse(((View) widget(form, field).getParent()).findViewById(R.id.error_textView).isShown());
+        }
+        assertAnswer(event(action), field, code);
+    }
+
     private static List<String> htsCaptions(MarpHtsFormActivity form) {
         return List.of(note(form, PREP_NOTE, R.drawable.toaster_notes_info, R.drawable.ic_icon_info),
                 note(form, JIPIME_NOTE, R.drawable.toaster_notes_info, R.drawable.ic_icon_info));
@@ -471,8 +638,13 @@ public class MarpBiomedicalDisplayLocaleTest {
 
     private <T extends FamilyWizardFormActivity> ActivityController<T> open(BaseKvpVisitAction action, Class<T> type)
             throws Exception {
-        biomedical.startFormActivity(new JSONObject(action.getJsonPayload()));
-        Intent intent = shadowOf(biomedical).getNextStartedActivityForResult().intent;
+        return open(biomedical, action, type);
+    }
+
+    private static <T extends FamilyWizardFormActivity> ActivityController<T> open(
+            BaseKvpVisitActivity activity, BaseKvpVisitAction action, Class<T> type) throws Exception {
+        activity.startFormActivity(new JSONObject(action.getJsonPayload()));
+        Intent intent = shadowOf(activity).getNextStartedActivityForResult().intent;
         assertEquals(type.getName(), intent.getComponent().getClassName());
         ActivityController<T> controller = Robolectric.buildActivity(type, intent);
         controller.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);

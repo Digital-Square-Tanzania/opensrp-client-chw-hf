@@ -124,12 +124,74 @@ public class MarpWhrAndHepatitisLocaleTest {
             assertOptions(mainIncome, List.of("yes", "no"), List.of(copy("Yes", "Ndiyo"), copy("No", "Hapana")));
 
             assertFalse(radio(wizard, "step5", mainIncome, 0).isShown());
+            assertRequired(wizard, "sex_for_money");
             choose(wizard, "step5", sexForMoney, 1);
             assertFalse(radio(wizard, "step5", mainIncome, 0).isShown());
             choose(wizard, "step5", sexForMoney, 0);
+            assertRequired(wizard, "main_income_source_is_sex");
             choose(wizard, "step5", mainIncome, 0);
             choose(wizard, "step5", mainIncome, 1);
+            assertNoErrors(wizard);
         }
+    }
+
+    @Test
+    public void drugUseAndMalePartnerChoicesUseTheSelectedAppLanguage() throws Exception {
+        for (String sex : List.of("female", "male")) {
+            KvpRegisterActivity register = Robolectric.buildActivity(KvpRegisterActivity.class).get();
+            JSONObject form = FormUtils.getInstance(register).getFormJson("kvp_screening_" + sex);
+            form.getJSONObject("global").put("age", 26).put("gender", sex);
+            field(form, "step3", "sexual_intercourse").put("value", "yes");
+            register.startFormActivity(form);
+            Intent launch = shadowOf(register).getNextStartedActivityForResult().intent;
+
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(KvpJsonWizardFormActivity.class, launch)) {
+                KvpJsonWizardFormActivity wizard = controller.get();
+                mountStep(wizard, "step1");
+                JSONObject displayed = wizard.getmJSONObject();
+                assertRequired(wizard, "drug_use");
+                choose(wizard, "step1", field(displayed, "step1", "drug_use"), 0);
+                assertNoErrors(wizard);
+
+                mountStep(wizard, "step2");
+                assertRequired(wizard, "drug_injection");
+                choose(wizard, "step2", field(displayed, "step2", "drug_injection"), 1);
+                assertNoErrors(wizard);
+
+                if ("male".equals(sex)) {
+                    mountStep(wizard, "step5");
+                    JSONObject partner = field(displayed, "step5", "sexual_intercourse_with");
+                    assertOptions(partner, List.of("man", "woman", "both"),
+                            List.of(copy("Man", "Mwanaume"), copy("Woman", "Mwanamke"), copy("Both", "Wote")));
+                    assertRequired(wizard, "sexual_intercourse_with");
+                    choose(wizard, "step5", partner, 2);
+                    assertNoErrors(wizard);
+                }
+            }
+        }
+    }
+
+    private static void mountStep(KvpJsonWizardFormActivity wizard, String step) {
+        wizard.getSupportFragmentManager().beginTransaction()
+                .replace(R.id.container, KvpScreeningJsonFormFragment.getFormFragment(step)).commitNow();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void assertRequired(FamilyWizardFormActivity wizard, String key) {
+        var presenter = ((JsonFormFragment) wizard.getSupportFragmentManager().findFragmentById(R.id.container))
+                .getPresenter();
+        presenter.validateAndWriteValues();
+        var status = presenter.getInvalidFields().entrySet().stream()
+                .filter(field -> field.getKey().endsWith(":" + key))
+                .findFirst().orElseThrow(() -> new AssertionError(key)).getValue();
+        assertEquals(key, copy("Please select an answer", "Tafadhali chagua jibu"), status.getErrorMessage());
+    }
+
+    private static void assertNoErrors(FamilyWizardFormActivity wizard) {
+        var presenter = ((JsonFormFragment) wizard.getSupportFragmentManager().findFragmentById(R.id.container))
+                .getPresenter();
+        presenter.validateAndWriteValues();
+        assertTrue(presenter.getInvalidFields().keySet().toString(), presenter.getInvalidFields().isEmpty());
     }
 
     @Test
@@ -162,16 +224,20 @@ public class MarpWhrAndHepatitisLocaleTest {
                 assertOptions(result, List.of("negative", "positive"),
                         List.of(copy("Negative", "Hasi"), copy("Positive", "Chanya")));
 
+                assertRequired(wizard, prefix + "_testing");
                 assertFalse(radio(wizard, "step1", returned, 0).isShown());
                 choose(wizard, "step1", tested, 1);
                 assertFalse(radio(wizard, "step1", returned, 0).isShown());
                 choose(wizard, "step1", tested, 0);
+                assertRequired(wizard, prefix + "_result_given");
                 assertFalse(radio(wizard, "step1", result, 0).isShown());
                 choose(wizard, "step1", returned, 1);
                 assertFalse(radio(wizard, "step1", result, 0).isShown());
                 choose(wizard, "step1", returned, 0);
+                assertRequired(wizard, prefix + "_result");
                 choose(wizard, "step1", result, "B".equals(virus) ? 1 : 0);
             }
+            assertNoErrors(wizard);
             save(wizard, action);
             JSONObject saved = new JSONObject(action.getJsonPayload());
             assertCodedAnswer(field(saved, "step1", "hep_b_testing"), "yes");

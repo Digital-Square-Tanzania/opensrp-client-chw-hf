@@ -72,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -122,7 +122,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -138,10 +138,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_previous_hiv_testing_method",
         "type": "edit_text",
-        "hint": "Other(Specify)",
+        "hint": "{{marp_hts_other_method_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{marp_hts_other_method_required}}"
         },
         "relevance": {
           "step1:previous_hiv_testing_method": {
@@ -176,7 +176,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -233,7 +233,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -261,7 +261,7 @@
       {
         "key": "prompt_for_hiv_status_inconclusive",
         "type": "toaster_notes",
-        "text": "Repeat Test after 14 Days",
+        "text": "{{marp_hts_repeat_test_note}}",
         "openmrs_entity_id": "prompt_for_hiv_status_inconclusive",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
@@ -299,7 +299,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -362,7 +362,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         }
       },
       {

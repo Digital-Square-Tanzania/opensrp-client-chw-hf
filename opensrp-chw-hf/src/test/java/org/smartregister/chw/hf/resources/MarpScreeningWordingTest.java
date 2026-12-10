@@ -318,11 +318,15 @@ public class MarpScreeningWordingTest {
             JsonObject whrQuestion = field(female, "step5", "sex_for_money");
             assertEquals(mhr, mhrQuestion.get("label").getAsString());
             assertEquals(whr, whrQuestion.get("label").getAsString());
-            assertAnswer(mhrQuestion.getAsJsonArray("options").get(0).getAsJsonObject(), "man", "Man");
-            assertAnswer(mhrQuestion.getAsJsonArray("options").get(1).getAsJsonObject(), "woman", "Woman");
-            assertAnswer(mhrQuestion.getAsJsonArray("options").get(2).getAsJsonObject(), "both", "Both");
-            String yes = "sw".equals(locale.getLanguage()) ? "Ndiyo" : "Yes";
-            String no = "sw".equals(locale.getLanguage()) ? "Hapana" : "No";
+            boolean kiswahili = "sw".equals(locale.getLanguage());
+            assertAnswer(mhrQuestion.getAsJsonArray("options").get(0).getAsJsonObject(),
+                    "man", kiswahili ? "Mwanaume" : "Man");
+            assertAnswer(mhrQuestion.getAsJsonArray("options").get(1).getAsJsonObject(),
+                    "woman", kiswahili ? "Mwanamke" : "Woman");
+            assertAnswer(mhrQuestion.getAsJsonArray("options").get(2).getAsJsonObject(),
+                    "both", kiswahili ? "Wote" : "Both");
+            String yes = kiswahili ? "Ndiyo" : "Yes";
+            String no = kiswahili ? "Hapana" : "No";
             assertAnswer(whrQuestion.getAsJsonArray("options").get(0).getAsJsonObject(), "yes", yes);
             assertAnswer(whrQuestion.getAsJsonArray("options").get(1).getAsJsonObject(), "no", no);
             JsonObject incomeQuestion = field(female, "step5", "main_income_source_is_sex");
