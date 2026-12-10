@@ -446,14 +446,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{whr_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{whr_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -482,14 +482,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{whr_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{whr_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"

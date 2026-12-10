@@ -52,7 +52,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_b_testing",
         "type": "native_radio",
-        "label": "Has a client been tested for Hepatitis B virus (HBV)",
+        "label": "{{hbv_tested_label}}",
         "options": [
           {
             "key": "yes",
@@ -79,7 +79,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_b_testing_given",
         "type": "native_radio",
-        "label": "HBV result returned?",
+        "label": "{{hbv_result_returned_label}}",
         "options": [
           {
             "key": "yes",
@@ -146,7 +146,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_c_testing",
         "type": "native_radio",
-        "label": "Has a client been tested for Hepatitis C virus (HCV)",
+        "label": "{{hcv_tested_label}}",
         "options": [
           {
             "key": "yes",
@@ -172,7 +172,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_c_testing_given",
         "type": "native_radio",
-        "label": "HCV result returned?",
+        "label": "{{hcv_result_returned_label}}",
         "options": [
           {
             "key": "yes",
