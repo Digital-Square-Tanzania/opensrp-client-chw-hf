@@ -60,6 +60,7 @@ import org.smartregister.repository.AllSharedPreferences;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
+import java.text.DateFormat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -255,24 +256,28 @@ public class PrEPPreferenceHistoryTest {
         assertEquals(language, history.getResources().getConfiguration().getLocales().get(0).getLanguage());
         TextView selectedTitle = row(rendered, "selected").findViewById(R.id.title);
         TextView adjacentTitle = row(rendered, "adjacent").findViewById(R.id.title);
-        assertEquals(PrEP_FOLLOWUP_VISIT + " " + selected.getDate(), selectedTitle.getText().toString());
-        assertEquals(PrEP_FOLLOWUP_VISIT + " " + adjacent.getDate(), adjacentTitle.getText().toString());
+        Locale appLocale = Locale.forLanguageTag(language);
+        DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, appLocale);
+        assertTrue(selectedTitle.getText().toString().endsWith(dateFormat.format(selected.getDate())));
+        assertTrue(adjacentTitle.getText().toString().endsWith(dateFormat.format(adjacent.getDate())));
+        ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", appLocale);
+        String statusCaption = captions.getString(STATUS + "_prompt");
+        String stoppingCaption = history.getString(R.string.prep_reasons_stopping_prep);
         assertEquals(List.of(quit + "\n", poorAdherence + "\n" + clientDecision + "\n", notAtRisk + "\n"),
-                List.of(historyAnswer(rendered, "selected", R.string.prep_prep_status),
-                        historyAnswer(rendered, "selected", R.string.prep_reasons_stopping_prep),
-                        historyAnswer(rendered, "adjacent", R.string.prep_reasons_stopping_prep)));
+                List.of(historyAnswer(rendered, "selected", statusCaption),
+                        historyAnswer(rendered, "selected", stoppingCaption),
+                        historyAnswer(rendered, "adjacent", stoppingCaption)));
         assertHistoryField(rendered, "selected", R.string.prep_reasons_stopping_prep, poorAdherence, clientDecision);
-        assertHistoryField(rendered, "legacy", R.string.prep_prep_status, quit);
+        assertHistoryField(rendered, "legacy", statusCaption, quit);
         assertHistoryField(rendered, "legacy", R.string.prep_reasons_stopping_prep, poorAdherence, clientDecision);
         assertHistoryField(rendered, "other", R.string.prep_other_reason_stopping_prep, literal);
         assertHistoryField(rendered, "legacy-other", R.string.prep_other_reason_stopping_prep, literal);
-        assertHistoryField(rendered, "historical", R.string.prep_prep_status, "legacy_status");
+        assertHistoryField(rendered, "historical", statusCaption, "legacy_status");
         assertHistoryField(rendered, "historical", R.string.prep_reasons_stopping_prep, "legacy_reason", poorAdherence);
         assertHistoryField(rendered, "unknown", R.string.prep_reasons_stopping_prep, "prompt");
 
-        ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", Locale.forLanguageTag(language));
         for (String status : statuses) {
-            assertHistoryField(rendered, status, R.string.prep_prep_status, captions.getString(STATUS + "_" + status));
+            assertHistoryField(rendered, status, statusCaption, captions.getString(STATUS + "_" + status));
         }
         assertHistoryField(rendered, "other", R.string.prep_reasons_stopping_prep,
                 captions.getString(STOPPING_REASONS + "_others"));
@@ -289,10 +294,10 @@ public class PrEPPreferenceHistoryTest {
         assertEquals(adjacentEvent, adjacent.getJson());
     }
 
-    private String historyAnswer(View summary, String id, int title) {
+    private String historyAnswer(View summary, String id, String title) {
         TextView field = historyField(summary, id, title);
-        assertNotNull(id + " " + history.getString(title), field);
-        return field.getText().toString().substring(history.getString(title).length() + 1);
+        assertNotNull(id + " " + title, field);
+        return field.getText().toString().substring(title.length() + 1);
     }
 
     @Test
@@ -336,7 +341,7 @@ public class PrEPPreferenceHistoryTest {
                 .map(detail -> gson.fromJson(gson.toJson(detail), VisitDetail.class)).collect(Collectors.toList()));
 
         View rendered = openHistory("sw");
-        assertHistoryField(rendered, id, R.string.prep_prep_status, "Ameacha PrEP — Ameambukizwa VVU");
+        assertHistoryField(rendered, id, "Hali ya PrEP katika hudhurio", "Ameacha PrEP — Ameambukizwa VVU");
         assertNull(historyField(rendered, id, R.string.prep_reasons_stopping_prep));
         assertEquals(View.GONE, row(rendered, id).findViewById(R.id.textview_edit).getVisibility());
     }
@@ -441,17 +446,25 @@ public class PrEPPreferenceHistoryTest {
     }
 
     private void assertHistoryField(View summary, String id, int title, String... values) {
+        assertHistoryField(summary, id, history.getString(title), values);
+    }
+
+    private void assertHistoryField(View summary, String id, String title, String... values) {
         TextView field = historyField(summary, id, title);
-        assertNotNull(id + " " + history.getString(title), field);
+        assertNotNull(id + " " + title, field);
         Spanned text = (Spanned) field.getText();
-        assertEquals(id, history.getString(title) + "\n" + String.join("\n", values) + "\n", text.toString());
+        assertEquals(id, title + "\n" + String.join("\n", values) + "\n", text.toString());
         assertEquals(id, values.length > 1 ? values.length : 0,
                 text.getSpans(0, text.length(), BulletSpan.class).length);
     }
 
     private TextView historyField(View summary, String id, int title) {
+        return historyField(summary, id, history.getString(title));
+    }
+
+    private TextView historyField(View summary, String id, String title) {
         LinearLayout fields = row(summary, id).findViewById(R.id.visit_details_layout);
-        String heading = history.getString(title) + "\n";
+        String heading = title + "\n";
         for (int index = 0; index < fields.getChildCount(); index++) {
             TextView field = (TextView) fields.getChildAt(index);
             if (field.getVisibility() == View.VISIBLE && field.getText().toString().startsWith(heading)) {
