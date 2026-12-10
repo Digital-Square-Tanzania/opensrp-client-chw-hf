@@ -129,7 +129,11 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         LocalDate collectionDay = hepatitis ? HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult)
                 : testDate == null ? null : testDate.toLocalDate();
         boolean unverifiedHepatitis = hepatitis && collectionDay == null;
-        if (unverifiedHepatitis) {
+        boolean hideDate = includeMarp && unverifiedHepatitis;
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
+                .setVisibility(hideDate ? View.GONE : View.VISIBLE);
+        boolean showUnverifiedLabel = unverifiedHepatitis && !hideDate;
+        if (showUnverifiedLabel) {
             holder.testDate.setText(resultLabelContext(holder).getString(R.string.hepatitis_collection_date_unverified));
         } else {
             holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
@@ -176,7 +180,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         }
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title)
                 .setVisibility(showSpecimen ? View.GONE : View.VISIBLE);
-        boolean wrapDate = showSpecimen || unverifiedHepatitis;
+        boolean wrapDate = showSpecimen || showUnverifiedLabel;
         holder.testDate.setSingleLine(!wrapDate);
         holder.testDate.setMaxLines(wrapDate ? Integer.MAX_VALUE : 1);
         holder.testResult.setSingleLine(!showSpecimen);
