@@ -65,6 +65,7 @@ import org.smartregister.repository.Repository;
 import org.smartregister.sync.CloudantDataHandler;
 import org.smartregister.util.FormUtils;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -284,6 +285,79 @@ public class MarpBiomedicalDisplayLocaleTest {
             assertTrue(key, fragment.getPresenter().getInvalidFields().keySet().stream()
                     .anyMatch(address -> address.endsWith(":" + key)));
         }
+    }
+
+    @Test
+    public void familyPlanningCaptionsFollowAppLanguageAndKeepTheCondomGate() throws Exception {
+        String service = "family_planning_service";
+        String followUp = "condom_provided";
+        List<List<String>> actual = new ArrayList<>();
+        for (String gender : List.of("female", "male")) {
+            boolean female = "female".equals(gender);
+            String method = female ? "pill" : "traditional";
+            String excluded = female ? "tube_ligation" : "vasectomy";
+            String answer = female ? "yes" : "no";
+            BaseKvpVisitAction action = familyPlanning(gender, "yes", Map.of());
+            assertEquals("kvp_" + gender + "_family_planning_services", action.getFormName());
+            try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
+                FamilyWizardFormActivity form = controller.get();
+                choose(form, service, excluded);
+                assertFalse(widget(form, followUp).isShown());
+                choose(form, service, "refused");
+                assertFalse(widget(form, followUp).isShown());
+                choose(form, service, method);
+                assertTrue(widget(form, followUp).isShown());
+                if (female) {
+                    assertEquals(copy("Pills", "Vidonge"), radio(form, service, method).getText().toString());
+                }
+                actual.add(familyPlanningCaptions(form, followUp));
+                assertInvalid(form, followUp);
+                choose(form, followUp, answer);
+                save(form, action);
+            }
+            Event event = event(action);
+            assertAnswer(event, service, method);
+            assertAnswer(event, followUp, answer);
+            BaseKvpVisitAction reopened = familyPlanning(gender, "yes", details(event));
+            try (ActivityController<FamilyWizardFormActivity> controller = open(reopened, FamilyWizardFormActivity.class)) {
+                FamilyWizardFormActivity form = controller.get();
+                assertTrue(radio(form, service, method).isChecked());
+                assertTrue(radio(form, followUp, answer).isChecked());
+                assertEquals(actual.get(actual.size() - 1), familyPlanningCaptions(form, followUp));
+            }
+        }
+
+        try (ActivityController<FamilyWizardFormActivity> controller =
+                     open(familyPlanning("female", "no", Map.of()), FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            choose(form, service, "pill");
+            assertFalse(widget(form, followUp).isShown());
+        }
+        List<String> expected = List.of(copy("Family Planning", "Uzazi wa mpango"),
+                copy("Was the client also provided with condom as a family planning method?",
+                        "Je, mteja pia amepewa kondomu kama njia ya uzazi wa mpango?"),
+                copy("Yes", "Ndiyo"), copy("No", "Hapana"));
+        assertEquals(List.of(expected, expected), actual);
+    }
+
+    private BaseKvpVisitAction familyPlanning(String gender, String provided, Map<String, List<VisitDetail>> details) {
+        MemberObject member = member(gender);
+        ReflectionHelpers.setField(interactor, "memberObject", member);
+        action("evaluateClientStatus", org.smartregister.chw.hf.R.string.kvp_client_status, Map.of());
+        ReflectionHelpers.setField(interactor, "wasCondomGiven", provided);
+        ReflectionHelpers.setField(interactor, "details", details);
+        ReflectionHelpers.setField(interactor, "familyPlanningAction", null);
+        ReflectionHelpers.callInstanceMethod(interactor, "updateFamilyPlanning");
+        return selectedAction(org.smartregister.chw.hf.R.string.kvp_family_planning);
+    }
+
+    private static List<String> familyPlanningCaptions(FamilyWizardFormActivity form, String key) {
+        View row = (View) widget(form, key).getParent();
+        TextView label = row.findViewById(R.id.label_text);
+        assertNotNull(label);
+        assertTrue(label.isShown());
+        return List.of(form.getToolbar().getTitle().toString(), label.getText().toString().replaceFirst("\\s*\\*$", ""),
+                radio(form, key, "yes").getText().toString(), radio(form, key, "no").getText().toString());
     }
 
     private static List<String> htsCaptions(MarpHtsFormActivity form) {
