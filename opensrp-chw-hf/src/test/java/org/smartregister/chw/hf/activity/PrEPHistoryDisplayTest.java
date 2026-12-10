@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.joda.time.DateTime;
+import org.json.JSONException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -164,7 +165,7 @@ public class PrEPHistoryDisplayTest {
         assertTrue(header, header.contains(":15:43") && header.endsWith("EAT"));
     }
 
-    private Visit seed(String id, DateTime time, Obs... observations) {
+    private Visit seed(String id, DateTime time, Obs... observations) throws JSONException {
         Event event = new Event().withBaseEntityId(CLIENT).withFormSubmissionId("submission-" + id)
                 .withEventType(PrEP_FOLLOWUP_VISIT).withEventDate(time);
         for (Obs observation : observations) {
