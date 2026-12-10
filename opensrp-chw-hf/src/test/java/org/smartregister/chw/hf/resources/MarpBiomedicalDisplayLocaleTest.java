@@ -1,0 +1,329 @@
+package org.smartregister.chw.hf.resources;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Intent;
+import android.os.Looper;
+import android.preference.PreferenceManager;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.RadioButton;
+import android.widget.TextView;
+
+import com.vijay.jsonwizard.R;
+import com.vijay.jsonwizard.fragments.JsonFormFragment;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
+
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.ParameterizedRobolectricTestRunner;
+import org.robolectric.Robolectric;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.fakes.RoboMenuItem;
+import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
+import org.smartregister.CoreLibrary;
+import org.smartregister.chw.core.utils.CoreConstants;
+import org.smartregister.chw.hf.HealthFacilityApplication;
+import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
+import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
+import org.smartregister.chw.hf.interactor.KvpBioMedicalServiceInteractor;
+import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
+import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.domain.VisitDetail;
+import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
+import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
+import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
+import org.smartregister.chw.kvp.util.NCUtil;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.dao.AbstractDao;
+import org.smartregister.family.FamilyLibrary;
+import org.smartregister.family.activity.FamilyWizardFormActivity;
+import org.smartregister.repository.AllSharedPreferences;
+import org.smartregister.repository.Repository;
+import org.smartregister.sync.CloudantDataHandler;
+import org.smartregister.util.FormUtils;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+@RunWith(ParameterizedRobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 28)
+public class MarpBiomedicalDisplayLocaleTest {
+    private static final String CLIENT = "synthetic-marp-locale-client";
+    private static final String PREP_NOTE = "prompt_for_hiv_negative";
+    private static final String JIPIME_NOTE = "prompt_for_hivst";
+    private static final String INCONCLUSIVE_NOTE = "prompt_for_hiv_status_inconclusive";
+
+    private final String appLanguage;
+    private final String androidLanguage;
+    private final Locale originalLocale = Locale.getDefault();
+    private KvpBioMedicalServiceActivity biomedical;
+    private KvpBioMedicalServiceInteractor interactor;
+
+    public MarpBiomedicalDisplayLocaleTest(String appLanguage, String androidLanguage) {
+        this.appLanguage = appLanguage;
+        this.androidLanguage = androidLanguage;
+    }
+
+    @ParameterizedRobolectricTestRunner.Parameters(name = "app={0}, Android={1}")
+    public static Object[][] languages() {
+        return new Object[][]{{"en", "en"}, {"en", "sw"}, {"sw", "en"}, {"sw", "sw"}};
+    }
+
+    @Before
+    public void setUpVisit() {
+        RuntimeEnvironment.setQualifiers(androidLanguage);
+        Locale.setDefault(Locale.forLanguageTag(androidLanguage));
+        Application app = RuntimeEnvironment.getApplication();
+        PreferenceManager.getDefaultSharedPreferences(app).edit().putString("locale", appLanguage).apply();
+        assertEquals(androidLanguage, app.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        assertEquals(appLanguage, NativeFormLangUtils.getLanguage(app));
+        CoreLibrary.init(org.smartregister.Context.getInstance().updateApplicationContext(app));
+        CoreConstants.JSON_FORM.setLocaleAndAssetManager(Locale.forLanguageTag(appLanguage), app.getAssets());
+        FamilyLibrary.init(CoreLibrary.getInstance().context(), new HealthFacilityApplication().getMetadata(), 67, 32);
+        // Use real form assets with an empty synthetic visit store.
+        ReflectionHelpers.setStaticField(CloudantDataHandler.class, "instance", mock(CloudantDataHandler.class));
+        ReflectionHelpers.setStaticField(AbstractDao.class, "repository", mock(Repository.class));
+        KvpLibrary library = mock(KvpLibrary.class);
+        VisitRepository visits = mock(VisitRepository.class);
+        VisitDetailsRepository visitDetails = mock(VisitDetailsRepository.class);
+        when(library.visitRepository()).thenReturn(visits);
+        when(library.visitDetailsRepository()).thenReturn(visitDetails);
+        when(library.getSourceDateFormat()).thenReturn("dd-MM-yyyy");
+        when(library.getSaveDateFormat()).thenReturn("yyyy-MM-dd");
+        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", library);
+
+        biomedical = Robolectric.buildActivity(KvpBioMedicalServiceActivity.class).get();
+        interactor = new KvpBioMedicalServiceInteractor(false, null, null, null, null);
+        ReflectionHelpers.setField(biomedical, "biomedicalInteractor", interactor);
+        ReflectionHelpers.setField(interactor, "context", biomedical);
+        ReflectionHelpers.setField(interactor, "memberObject", member("female"));
+        ReflectionHelpers.setField(interactor, "callBack", mock(BaseKvpVisitContract.InteractorCallBack.class));
+    }
+
+    @After
+    public void restoreGlobals() {
+        Locale.setDefault(originalLocale);
+        ReflectionHelpers.setStaticField(AbstractDao.class, "repository", null);
+        ReflectionHelpers.setStaticField(FormUtils.class, "instance", null);
+        ReflectionHelpers.setStaticField(CloudantDataHandler.class, "instance", null);
+        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", null);
+        ReflectionHelpers.setStaticField(CoreLibrary.class, "instance", null);
+        ReflectionHelpers.setStaticField(FamilyLibrary.class, "instance", null);
+    }
+
+    @Test
+    public void htsNotesFollowAppLanguageAndReopenWithOriginalCodes() throws Exception {
+        int title = org.smartregister.chw.hf.R.string.kvp_hts;
+        BaseKvpVisitAction action = action("evaluateHts", title, Map.of());
+        assertEquals("kvp_hts", action.getFormName());
+
+        List<String> captions;
+        try (ActivityController<MarpHtsFormActivity> controller = open(action, MarpHtsFormActivity.class)) {
+            MarpHtsFormActivity form = controller.get();
+            assertFalse(toaster(form, PREP_NOTE).isShown());
+            assertFalse(toaster(form, JIPIME_NOTE).isShown());
+            choose(form, "kits_distributed", "yes");
+            assertFalse(toaster(form, PREP_NOTE).isShown());
+            assertTrue(toaster(form, JIPIME_NOTE).isShown());
+            choose(form, "kits_distributed", "no");
+            assertFalse(toaster(form, JIPIME_NOTE).isShown());
+
+            choose(form, "tested_hiv", "yes");
+            choose(form, "previous_hiv_testing_method", "hiv_cv_test");
+            choose(form, "testing_site", "facility");
+            choose(form, "hiv_status", "inconclusive");
+            assertFalse(toaster(form, PREP_NOTE).isShown());
+            assertEquals("Repeat Test after 14 Days", note(form, INCONCLUSIVE_NOTE,
+                    R.drawable.toaster_notes_warning, R.drawable.ic_icon_warning));
+            choose(form, "hiv_status", "negative");
+            choose(form, "kits_distributed", "yes");
+            assertFalse(toaster(form, INCONCLUSIVE_NOTE).isShown());
+            captions = htsCaptions(form);
+            save(form, action);
+        }
+        Event event = event(action);
+        assertAnswer(event, "hiv_status", "negative");
+        assertAnswer(event, "kits_distributed", "yes");
+        assertNull(observation(event, PREP_NOTE));
+        assertNull(observation(event, JIPIME_NOTE));
+
+        BaseKvpVisitAction reopened = action("evaluateHts", title, details(event));
+        try (ActivityController<MarpHtsFormActivity> controller = open(reopened, MarpHtsFormActivity.class)) {
+            MarpHtsFormActivity form = controller.get();
+            assertTrue(radio(form, "hiv_status", "negative").isChecked());
+            assertTrue(radio(form, "kits_distributed", "yes").isChecked());
+            assertEquals(captions, htsCaptions(form));
+        }
+        assertEquals(List.of(
+                copy("Client should be enrolled into PrEP Services",
+                        "Mteja anapaswa kusajiliwa kupata huduma za PrEP"),
+                copy("Please use HIVST Module to record the Information",
+                        "Tafadhali tumia moduli ya Jipime kurekodi taarifa")), captions);
+    }
+
+    private static List<String> htsCaptions(MarpHtsFormActivity form) {
+        return List.of(note(form, PREP_NOTE, R.drawable.toaster_notes_info, R.drawable.ic_icon_info),
+                note(form, JIPIME_NOTE, R.drawable.toaster_notes_info, R.drawable.ic_icon_info));
+    }
+
+    private BaseKvpVisitAction action(String method, int title, Map<String, List<VisitDetail>> details) {
+        ReflectionHelpers.callInstanceMethod(interactor, method, ClassParameter.from(Map.class, details));
+        return selectedAction(title);
+    }
+
+    private BaseKvpVisitAction selectedAction(int title) {
+        Map<String, BaseKvpVisitAction> actions = ReflectionHelpers.getField(interactor, "actionList");
+        BaseKvpVisitAction action = actions.get(biomedical.getString(title));
+        assertNotNull(biomedical.getString(title), action);
+        return action;
+    }
+
+    private <T extends FamilyWizardFormActivity> ActivityController<T> open(BaseKvpVisitAction action, Class<T> type)
+            throws Exception {
+        biomedical.startFormActivity(new JSONObject(action.getJsonPayload()));
+        Intent intent = shadowOf(biomedical).getNextStartedActivityForResult().intent;
+        assertEquals(type.getName(), intent.getComponent().getClassName());
+        ActivityController<T> controller = Robolectric.buildActivity(type, intent);
+        controller.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
+        controller.setup();
+        settle(controller.get());
+        return controller;
+    }
+
+    private static MemberObject member(String gender) {
+        MemberObject member = mock(MemberObject.class);
+        when(member.getBaseEntityId()).thenReturn(CLIENT);
+        when(member.getGender()).thenReturn(gender);
+        return member;
+    }
+
+    private String copy(String english, String kiswahili) {
+        return "sw".equals(appLanguage) ? kiswahili : english;
+    }
+
+    private static View widget(FamilyWizardFormActivity form, String key) {
+        View widget = form.getFormDataView("step1:" + key);
+        assertNotNull(key, widget);
+        return widget;
+    }
+
+    private static RadioButton radio(FamilyWizardFormActivity form, String key, String code) {
+        ViewGroup group = (ViewGroup) widget(form, key);
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View item = group.getChildAt(i);
+            if (code.equals(item.getTag(R.id.childKey))) {
+                return item.findViewById((int) item.getTag(R.id.native_radio_button_view_id));
+            }
+        }
+        throw new AssertionError(key + "/" + code);
+    }
+
+    private static void choose(FamilyWizardFormActivity form, String key, String code) throws Exception {
+        RadioButton option = radio(form, key, code);
+        assertTrue(key, option.isShown() && option.isEnabled());
+        option.performClick();
+        settle(form);
+    }
+
+    private static String note(FamilyWizardFormActivity form, String key, int background, int icon) {
+        View row = toaster(form, key);
+        assertTrue(key, row.isShown());
+        assertEquals(background, shadowOf(row.findViewById(R.id.toaster_notes_layout)
+                .getBackground()).getCreatedFromResId());
+        ImageView image = row.findViewById(R.id.toaster_notes_image);
+        assertEquals(icon, shadowOf(image.getDrawable()).getCreatedFromResId());
+        TextView text = row.findViewById(R.id.toaster_notes_text);
+        return text.getText().toString();
+    }
+
+    private static View toaster(FamilyWizardFormActivity form, String key) {
+        View row = findViewByAddress(form.findViewById(R.id.container), "step1:" + key);
+        assertNotNull(key, row);
+        return row;
+    }
+
+    private static View findViewByAddress(View view, String address) {
+        if (address.equals(view.getTag(R.id.address))) {
+            return view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View match = findViewByAddress(group.getChildAt(i), address);
+                if (match != null) {
+                    return match;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void save(FamilyWizardFormActivity form, BaseKvpVisitAction action) {
+        JsonFormFragment fragment = pressSave(form);
+        assertEquals(fragment.getPresenter().getInvalidFields().keySet().toString(),
+                Activity.RESULT_OK, shadowOf(form).getResultCode());
+        action.setJsonPayload(shadowOf(form).getResultIntent().getStringExtra("json"));
+    }
+
+    private static JsonFormFragment pressSave(FamilyWizardFormActivity form) {
+        JsonFormFragment fragment = (JsonFormFragment) form.getSupportFragmentManager().findFragmentById(R.id.container);
+        assertNotNull(fragment);
+        fragment.onOptionsItemSelected(new RoboMenuItem(R.id.action_save));
+        shadowOf(Looper.getMainLooper()).idle();
+        return fragment;
+    }
+
+    private static void settle(FamilyWizardFormActivity form) throws Exception {
+        for (int i = 0; i < 2; i++) {
+            CountDownLatch queued = new CountDownLatch(1);
+            form.getAppExecutors().diskIO().execute(queued::countDown);
+            assertTrue(queued.await(5, TimeUnit.SECONDS));
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    private static Event event(BaseKvpVisitAction action) throws Exception {
+        return KvpJsonFormUtils.processVisitJsonForm(mock(AllSharedPreferences.class), CLIENT,
+                Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT, Map.of(action.getTitle(), action.getJsonPayload()),
+                "ec_kvp_bio_medical_services");
+    }
+
+    private static Map<String, List<VisitDetail>> details(Event event) throws Exception {
+        return NCUtil.eventsObsToDetails(event.getObs(), "synthetic-visit", CLIENT);
+    }
+
+    private static void assertAnswer(Event event, String key, String code) {
+        Obs answer = observation(event, key);
+        assertNotNull(key, answer);
+        assertEquals(key, answer.getFieldCode());
+        assertEquals(List.of(code), answer.getValues());
+    }
+
+    private static Obs observation(Event event, String key) {
+        return event.getObs().stream().filter(obs -> key.equals(obs.getFormSubmissionField())).findFirst().orElse(null);
+    }
+}

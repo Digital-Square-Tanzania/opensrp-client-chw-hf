@@ -1,6 +1,7 @@
 {
   "count": "1",
   "encounter_type": "KVP HTS",
+  "properties_file_name": "marp_hts",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -245,7 +246,7 @@
       {
         "key": "prompt_for_hiv_negative",
         "type": "toaster_notes",
-        "text": "Client should be enrolled into PrEP Services",
+        "text": "{{marp_hts_prep_enrollment_note}}",
         "openmrs_entity_id": "prompt_for_hiv_negative",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
@@ -367,7 +368,7 @@
       {
         "key": "prompt_for_hivst",
         "type": "toaster_notes",
-        "text": "Please use HIVST Module to record the Information",
+        "text": "{{marp_hts_hivst_module_note}}",
         "openmrs_entity_id": "prompt_for_hivst",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
