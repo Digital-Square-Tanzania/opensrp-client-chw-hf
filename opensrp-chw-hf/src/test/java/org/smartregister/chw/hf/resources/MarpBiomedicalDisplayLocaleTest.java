@@ -360,6 +360,47 @@ public class MarpBiomedicalDisplayLocaleTest {
                 radio(form, key, "yes").getText().toString(), radio(form, key, "no").getText().toString());
     }
 
+    @Test
+    public void tbReferralFollowsAppLanguageAndOnlyShowsForPresumptiveScreening() throws Exception {
+        int title = org.smartregister.chw.hf.R.string.kvp_tb_screening;
+        String screening = "tb_screening";
+        String referral = "prompt_for_tb_investigation";
+        BaseKvpVisitAction action = action("evaluateTbScreening", title, Map.of());
+        assertEquals("kvp_tb_investigation", action.getFormName());
+
+        String warning;
+        try (ActivityController<FamilyWizardFormActivity> controller = open(action, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertFalse(toaster(form, referral).isShown());
+            if ("sw".equals(appLanguage)) {
+                assertEquals("Ana dalili", radio(form, screening, "presumptive").getText().toString());
+                assertEquals("Hana dalili", radio(form, screening, "not_presumptive").getText().toString());
+                assertEquals("Hajachunguzwa", radio(form, screening, "not_screened").getText().toString());
+            }
+
+            choose(form, screening, "presumptive");
+            warning = note(form, referral, R.drawable.toaster_notes_danger, R.drawable.ic_icon_danger);
+            choose(form, screening, "not_presumptive");
+            assertFalse(toaster(form, referral).isShown());
+            choose(form, screening, "presumptive");
+            assertTrue(toaster(form, referral).isShown());
+            choose(form, screening, "not_screened");
+            assertFalse(toaster(form, referral).isShown());
+            choose(form, screening, "presumptive");
+            save(form, action);
+        }
+        Event event = event(action);
+        assertAnswer(event, screening, "presumptive");
+        assertNull(observation(event, referral));
+        BaseKvpVisitAction reopened = action("evaluateTbScreening", title, details(event));
+        try (ActivityController<FamilyWizardFormActivity> controller = open(reopened, FamilyWizardFormActivity.class)) {
+            FamilyWizardFormActivity form = controller.get();
+            assertTrue(radio(form, screening, "presumptive").isChecked());
+            assertEquals(warning, note(form, referral, R.drawable.toaster_notes_danger, R.drawable.ic_icon_danger));
+        }
+        assertEquals(copy("Refer for TB investigation", "Mpe mteja rufaa kwa uchunguzi zaidi wa kifua kikuu."), warning);
+    }
+
     private static List<String> htsCaptions(MarpHtsFormActivity form) {
         return List.of(note(form, PREP_NOTE, R.drawable.toaster_notes_info, R.drawable.ic_icon_info),
                 note(form, JIPIME_NOTE, R.drawable.toaster_notes_info, R.drawable.ic_icon_info));
