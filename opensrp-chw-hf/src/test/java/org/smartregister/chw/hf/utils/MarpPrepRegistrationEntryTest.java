@@ -76,8 +76,19 @@ public class MarpPrepRegistrationEntryTest {
     }
 
     @Test
-    public void positiveScreeningHidesRegistrationEvenWithNegativeHts() throws Exception {
-        assertHidden(MarpPrepRegistrationEntry.evaluate(true, ELIGIBLE_AGE, negativeResult(), "positive", null));
+    public void processedBiomedicalNegativeTakesPrecedenceOverPositiveScreening() throws Exception {
+        String result = negativeResult();
+        MarpPrepRegistrationEntry pending = MarpPrepRegistrationEntry.evaluate(true, ELIGIBLE_AGE, result, "positive", null);
+        MarpPrepRegistrationEntry retry = MarpPrepRegistrationEntry.evaluate(true, ELIGIBLE_AGE, result, "positive", false);
+        assertEquals(PENDING, pending);
+        assertTrue(pending.canRegister());
+        assertEquals(CONSENT_DECLINED, retry);
+        assertTrue(retry.canRegister());
+    }
+
+    @Test
+    public void positiveScreeningHidesRegistrationWhenHtsIsMissing() {
+        assertHidden(MarpPrepRegistrationEntry.evaluate(true, ELIGIBLE_AGE, null, "positive", null));
         assertHidden(MarpPrepRegistrationEntry.evaluate(true, ELIGIBLE_AGE, null, "positive", false));
     }
 
