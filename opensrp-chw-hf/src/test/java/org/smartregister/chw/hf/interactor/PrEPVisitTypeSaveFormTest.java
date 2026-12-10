@@ -319,7 +319,7 @@ public class PrEPVisitTypeSaveFormTest {
         return form;
     }
 
-    private static Visit biomedical(Calendar today, String pregnancy) {
+    private static Visit biomedical(Calendar today, String pregnancy) throws org.json.JSONException {
         Event event = new Event().withBaseEntityId(CLIENT).withEventType(KVP_BIO_MEDICAL_SERVICE_VISIT)
                 .withFormSubmissionId("synthetic-biomedical-submission").withEventDate(today.getTime());
         event.addObs(fixtureObservation("testing_site", "facility"));
