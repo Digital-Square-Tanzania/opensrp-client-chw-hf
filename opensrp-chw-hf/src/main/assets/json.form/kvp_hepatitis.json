@@ -56,14 +56,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
 
           {
             "key": "no",
-            "text": "No",
+            "text": "{{hepatitis_no}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
@@ -83,13 +83,13 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{hepatitis_waiting}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
@@ -150,13 +150,13 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{hepatitis_no}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
@@ -176,14 +176,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
 
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{hepatitis_waiting}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
