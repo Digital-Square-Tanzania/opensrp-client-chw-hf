@@ -54,6 +54,7 @@ import org.smartregister.chw.hf.utils.MarpPep;
 import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback;
 import org.smartregister.chw.hf.utils.MarpPregnancyScreening;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
+import org.smartregister.chw.hf.utils.MarpVisitCategories;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
@@ -99,6 +100,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executor;
@@ -137,8 +139,10 @@ public class MarpPepServiceEntryTest {
     private Locale originalLocale;
     private VisitRepository repository;
     private HfClientProcessor processor;
+    private KvpLibrary previousKvpLibrary;
 
     @Before public void bindFixture() throws Exception {
+        previousKvpLibrary = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
         MemberData.gender = Constants.MALE;
         MemberData.group = "";
         originalLocale = Locale.getDefault();
@@ -184,6 +188,7 @@ public class MarpPepServiceEntryTest {
                 FamilyWizardFormActivity.class, null, "", false), 67, 32);
         set(HfScheduleTaskExecutor.class, null, "scheduleTaskExecutor", mock(HfScheduleTaskExecutor.class));
 
+        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", null);
         KvpLibrary.init(core, null, 67, 32);
         KvpLibrary.getInstance().setSubmitOnSave(false);
         set(KvpLibrary.class, KvpLibrary.getInstance(), "visitRepository", repository);
@@ -251,9 +256,13 @@ public class MarpPepServiceEntryTest {
     }
 
     @After public void closeFixture() throws Exception {
-        shadowOf(Looper.getMainLooper()).idle();
-        if (hostDb != null) hostDb.close();
-        selectLanguage(originalLocale.getLanguage());
+        try {
+            shadowOf(Looper.getMainLooper()).idle();
+            if (hostDb != null) hostDb.close();
+            selectLanguage(originalLocale.getLanguage());
+        } finally {
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", previousKvpLibrary);
+        }
     }
 
     @Test public void laterBiomedicalHtsSavesKitYesInEnglishAndKeepsOriginalPositive() throws Exception {
@@ -835,9 +844,13 @@ public class MarpPepServiceEntryTest {
         set(KvpLibrary.class, KvpLibrary.getInstance(), "cervicalScreeningExemption",
                 (KvpLibrary.CervicalScreeningExemption) HfKvpDao::isPregnantForBiomedicalVisit);
         if (!Boolean.getBoolean("ucsw407.baseline")) {
-            set(KvpLibrary.class, KvpLibrary.getInstance(), "biomedicalCompletion",
-                    (KvpLibrary.BiomedicalCompletion) MarpBiomedicalCompletion::isComplete);
+            useFacilityBiomedicalCompletion();
         }
+    }
+
+    private void useFacilityBiomedicalCompletion() throws Exception {
+        set(KvpLibrary.class, KvpLibrary.getInstance(), "biomedicalCompletion",
+                (KvpLibrary.BiomedicalCompletion) MarpBiomedicalCompletion::isComplete);
     }
 
     private Visit biomedical407(String id, String maternity, Map<String, String> overrides) throws Exception {
@@ -1102,11 +1115,18 @@ public class MarpPepServiceEntryTest {
     }
 
     private void prerequisites(Card card) throws Exception {
-        answer(card, R.string.kvp_client_status, "client_status", "new_client");
+        useFacilityBiomedicalCompletion();
+        JSONObject status = new JSONObject(card.action(R.string.kvp_client_status).getJsonPayload());
+        field(status, "client_status").put("value", "new_client");
+        MarpVisitCategories.setSelection(field(status, "other_kvp_category"), Set.of(MarpVisitCategories.NONE));
+        card.result(R.string.kvp_client_status, Activity.RESULT_OK, new Intent().putExtra("json", status.toString()));
+
         JSONObject hts = new JSONObject(card.action(R.string.kvp_hts).getJsonPayload());
         field(hts, "tested_hiv").put("value", "no");
         field(hts, "kits_distributed").put("value", "no");
         card.result(R.string.kvp_hts, Activity.RESULT_OK, new Intent().putExtra("json", hts.toString()));
+        answer(card, R.string.kvp_family_planning, "family_planning_service", "none");
+        answer(card, R.string.kvp_vmmc, "vmcc_provided", "not_provided");
     }
 
     private enum FormExit { SAVE, CANCEL, INVALID }
@@ -1315,12 +1335,24 @@ public class MarpPepServiceEntryTest {
 
     private void process(Visit visit, String projectionTable) throws Exception {
         KvpVisitsUtil.manualProcessVisit(visit);
-        assertEquals(1, count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ?", visit.getFormSubmissionId()));
-        assertEquals(1, count("SELECT COUNT(*) FROM " + projectionTable + " WHERE base_entity_id = ? AND entity_id = ?",
-                visit.getFormSubmissionId(), CLIENT));
+        assertProcessed(visit, projectionTable, "Process");
+        String submitted = audit(visit.getFormSubmissionId());
         KvpVisitsUtil.manualProcessVisit(visit);
-        assertEquals(1, count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ?", visit.getFormSubmissionId()));
+        assertProcessed(visit, projectionTable, "Process retry");
+        assertEquals("Retry must preserve the submitted event", submitted, audit(visit.getFormSubmissionId()));
     }
+
+    private void assertProcessed(Visit visit, String projectionTable, String operation) {
+        String phase = operation + " for " + visit.getVisitType();
+        assertEquals(phase + " must retain one exact submitted event", 1,
+                count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ? AND baseEntityId = ? AND eventType = ?",
+                        visit.getFormSubmissionId(), CLIENT, visit.getVisitType()));
+        assertEquals(phase + " must retain one exact service projection", 1,
+                count("SELECT COUNT(*) FROM " + projectionTable + " WHERE base_entity_id = ? AND entity_id = ?",
+                        visit.getFormSubmissionId(), CLIENT));
+        assertEquals(phase, MarpVisitProcessing.Outcome.LOCAL_SUCCESS, MarpVisitProcessing.getLocalOutcome(visit));
+    }
+
     private void insertAudit(Event event, Gson writer) {
         db.execSQL("INSERT INTO event (formSubmissionId, baseEntityId, eventType, syncStatus, json) VALUES (?, ?, ?, ?, ?)",
                 new Object[]{event.getFormSubmissionId(), event.getBaseEntityId(), event.getEventType(),
