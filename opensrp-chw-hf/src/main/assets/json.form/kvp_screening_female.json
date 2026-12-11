@@ -142,7 +142,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{intake_answer_required}}"
         }
       },
       {
@@ -191,7 +191,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{intake_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -446,14 +446,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{whr_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{whr_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -461,7 +461,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{intake_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -482,14 +482,14 @@
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{whr_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{whr_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -497,7 +497,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{intake_answer_required}}"
         },
         "relevance": {
           "step5:sex_for_money": {

@@ -8,6 +8,8 @@ import android.content.Intent;
 
 import androidx.fragment.app.Fragment;
 
+import com.vijay.jsonwizard.constants.JsonFormConstants;
+
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -91,7 +93,9 @@ public class HivstRegisterActivity extends CoreHivstRegisterActivity {
 
         }
 
-        startActivityForResult(FormUtils.getStartFormActivity(jsonForm, this.getString(org.smartregister.chw.core.R.string.hivst), this), JsonFormUtils.REQUEST_CODE_GET_JSON);
+        Intent intent = FormUtils.getStartFormActivity(jsonForm, getString(org.smartregister.chw.core.R.string.hivst), this);
+        intent.putExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, true);
+        startActivityForResult(intent, JsonFormUtils.REQUEST_CODE_GET_JSON);
     }
 
 }

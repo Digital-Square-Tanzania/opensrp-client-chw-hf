@@ -202,40 +202,83 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
         return false;
     }
 
-    public static JSONObject withNewCardOptions(JSONObject prepared, String registrationSex,
-                                                List<Obs> observations, Set<String> detailFields)
-            throws JSONException {
-        if (Constants.FEMALE.equalsIgnoreCase(StringUtils.trimToEmpty(registrationSex))) {
-            return prepared;
-        }
-
-        Set<String> savedFields = savedFieldKeys(observations, detailFields);
-        JSONArray fields = prepared.getJSONObject("step1").getJSONArray("fields");
-        for (int i = 0; i < fields.length(); i++) {
-            JSONObject field = fields.getJSONObject(i);
-            String key = field.getString("key");
-            // A stored field identifies an existing card even if its answer was explicitly blank.
-            if (savedFields.contains(key) || hasPreparedValue(field)
-                    || ("check_box".equals(field.optString("type")) && !checkedOptions(field).isEmpty())) {
-                return prepared;
-            }
-        }
-
+    public static JSONObject withMaternalOptions(JSONObject prepared, String registrationSex,
+                                                List<Obs> observations, Map<String, List<VisitDetail>> details,
+                                                boolean stagedHistoryEdit) throws JSONException {
+        boolean female = Constants.FEMALE.equalsIgnoreCase(StringUtils.trimToEmpty(registrationSex));
+        Set<String> observedFields = savedFieldKeys(observations, Collections.emptySet());
         JSONObject copy = new JSONObject(prepared.toString());
-        JSONArray copyFields = copy.getJSONObject("step1").getJSONArray("fields");
+        JSONArray fields = copy.getJSONObject("step1").getJSONArray("fields");
         for (String key : Arrays.asList(SERVICES, REFERRALS)) {
-            JSONObject field = uniqueByKey(copyFields, key);
+            JSONObject field = uniqueByKey(fields, key);
             if (!isEditableField(field, "check_box", key)) {
-                return prepared;
+                continue;
             }
             JSONArray options = field.getJSONArray("options");
-            for (int i = options.length() - 1; i >= 0; i--) {
-                if (RCH.equals(options.getJSONObject(i).getString("key"))) {
-                    options.remove(i);
+            JSONObject maternal = uniqueByKey(options, RCH);
+            if (maternal == null) {
+                continue;
+            }
+
+            Set<String> stored = storedChecklistCodes(observations, key);
+            // On older visits the detail can be the only saved value. An explicit observation,
+            // including a blank one, takes precedence over that projection.
+            List<VisitDetail> savedDetails = details.get(key);
+            if (!observedFields.contains(key) && savedDetails != null) {
+                JSONArray restored = KvpJsonFormUtils.getValue(new JSONObject(field.toString()), savedDetails);
+                for (int i = 0; i < restored.length(); i++) {
+                    stored.add(restored.getString(i));
                 }
+            }
+
+            boolean recordedMaternal = stored.contains(RCH);
+            boolean checkedMaternal = maternal.optBoolean("value");
+            if (!female && (!recordedMaternal || stagedHistoryEdit && !checkedMaternal)) {
+                for (int i = options.length() - 1; i >= 0; i--) {
+                    if (RCH.equals(options.getJSONObject(i).getString("key"))) {
+                        options.remove(i);
+                    }
+                }
+                JSONArray values = field.optJSONArray("value");
+                for (int i = values == null ? -1 : values.length() - 1; i >= 0; i--) {
+                    if (RCH.equals(values.optString(i))) {
+                        values.remove(i);
+                    }
+                }
+            } else if (recordedMaternal && !stagedHistoryEdit) {
+                // A detail projection can omit selections from a multi-answer observation.
+                stored.remove("none");
+                JSONArray values = new JSONArray();
+                for (int i = 0; i < options.length(); i++) {
+                    JSONObject option = options.getJSONObject(i);
+                    String code = option.getString("key");
+                    boolean checked = stored.contains(code);
+                    option.put("value", checked);
+                    if (checked) {
+                        values.put(code);
+                    }
+                }
+                field.put("value", values);
             }
         }
         return copy;
+    }
+
+    private static Set<String> storedChecklistCodes(List<Obs> observations, String key) {
+        Set<String> codes = new HashSet<>();
+        // Native Form can save one observation per checked option. Older visits can store a list in one observation.
+        for (Obs obs : observations == null ? Collections.<Obs>emptyList() : observations) {
+            if (obs == null || !key.equals(obs.getFormSubmissionField()) || !key.equals(obs.getFieldCode())
+                    || obs.getValues() == null) {
+                continue;
+            }
+            for (Object value : obs.getValues()) {
+                if (value instanceof String && StringUtils.isNotBlank((String) value)) {
+                    codes.add((String) value);
+                }
+            }
+        }
+        return codes;
     }
 
     private static Set<String> savedFieldKeys(List<Obs> observations, Set<String> detailFields) {

@@ -72,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{pregnancy_status_required}}"
         }
       },
       {
@@ -115,7 +115,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{pregnancy_status_required}}"
         }
       },
       {

@@ -36,10 +36,12 @@ import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
+import java.text.DateFormat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
@@ -163,7 +165,8 @@ public class PrEPHistoryOrderingTest {
 
     private static void assertRow(View row, Visit visit, String appointment, int editVisibility) {
         TextView title = row.findViewById(R.id.title);
-        assertEquals(PrEP_FOLLOWUP_VISIT + " " + visit.getDate(), title.getText().toString());
+        DateFormat englishDate = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, Locale.ENGLISH);
+        assertEquals("PrEP Follow-up Visit " + englishDate.format(visit.getDate()), title.getText().toString());
         assertEquals(editVisibility, row.findViewById(R.id.textview_edit).getVisibility());
         LinearLayout fields = row.findViewById(R.id.visit_details_layout);
         List<String> visible = new ArrayList<>();

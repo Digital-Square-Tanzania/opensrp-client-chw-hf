@@ -1018,4 +1018,5 @@
     <string name="sbc_income_generating_activity">Elimu ya uwezeshaji kiuchumi</string>
     <string name="prep_original_appointment_window">Muda wa awali wa hudhurio</string>
     <string name="prep_original_appointment_window_dates">%1$s hadi %2$s</string>
+    <string name="hivst_result_non_reactive">Hana viashiria</string>
 </resources>

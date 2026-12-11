@@ -97,7 +97,7 @@
       {
         "key": "prompt_for_further_management",
         "type": "toaster_notes",
-        "text": "Refer for liver function monitoring and management of Hepatitis B Infection",
+        "text": "{{prep_hbv_refer_for_management}}",
         "openmrs_entity_id": "prompt_for_further_management",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",

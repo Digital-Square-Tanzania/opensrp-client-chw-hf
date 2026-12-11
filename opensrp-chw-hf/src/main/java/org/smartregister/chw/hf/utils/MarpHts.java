@@ -3,20 +3,39 @@ package org.smartregister.chw.hf.utils;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MarpHts {
     public static final String ENCOUNTER_TYPE = "KVP HTS";
     public static final String CTC_SERVICES = "ctc_services";
     public static final String CTC_NUMBER = "ctc_number";
+    public static final String CTC_ENROLLED = "ctc_enrolled";
+    public static final String KITS_DISTRIBUTED = "kits_distributed";
 
+    private static final Set<String> TESTING_FIELDS = Set.of("tested_hiv", "previous_hiv_testing_method",
+            "other_previous_hiv_testing_method", "testing_site", "testing_approach", "hiv_status");
     private static final Pattern UNFORMATTED_CTC_ID = Pattern.compile("[0-9]{14}");
 
     private MarpHts() {
     }
 
+    public enum FollowUp {
+        STANDARD, CTC_ENROLLMENT, CTC_NUMBER, KIT_ONLY
+    }
+
     public static boolean isPositiveResult(String result) {
         return "positive".equalsIgnoreCase(result) || "known_positive".equalsIgnoreCase(result);
+    }
+
+    public static boolean hasTestingAnswers(Collection<String> fields) {
+        return !Collections.disjoint(fields, TESTING_FIELDS);
+    }
+
+    public static boolean isKitProvisionAnswer(String answer) {
+        return "yes".equals(answer) || "no".equals(answer);
     }
 
     public static boolean isCtcEnrolled(String answer) {

@@ -87,9 +87,10 @@ public class KvpTestResultsViewActivity extends BaseTestResultsViewActivity impl
     public void startFormActivity(JSONObject jsonObject) {
         Intent intent = new Intent(this, Utils.metadata().familyMemberFormActivity);
         intent.putExtra(Constants.JSON_FORM_EXTRA.JSON, jsonObject.toString());
+        intent.putExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, true);
 
         Form form = new Form();
-        form.setName(getString(R.string.test_results));
+        form.setName(getString(R.string.prep_test_results));
         form.setActionBarBackground(org.smartregister.chw.core.R.color.family_actionbar);
         form.setNavigationBackground(org.smartregister.chw.core.R.color.family_navigation);
         form.setHomeAsUpIndicator(org.smartregister.chw.core.R.mipmap.ic_cross_white);

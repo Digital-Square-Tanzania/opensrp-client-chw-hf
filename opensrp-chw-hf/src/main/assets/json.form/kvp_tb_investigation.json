@@ -75,13 +75,13 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       },
       {
         "key": "prompt_for_tb_investigation",
         "type": "toaster_notes",
-        "text": "Refer for TB investigation",
+        "text": "{{tb_screening_investigation_note}}",
         "openmrs_entity_id": "prompt_for_Tachycardia",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",

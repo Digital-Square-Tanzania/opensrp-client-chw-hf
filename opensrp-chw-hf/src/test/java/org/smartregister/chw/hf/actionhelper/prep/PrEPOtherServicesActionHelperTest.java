@@ -240,6 +240,69 @@ public class PrEPOtherServicesActionHelperTest {
         assertTrue(PrEPOtherServicesActionHelper.hiddenReferralAnswers(launch, saved, List.of()).isEmpty());
     }
 
+    @Test
+    public void savedNonmaternalAnswersDoNotExposeMaternalOptions() throws Exception {
+        for (String sex : List.of("Male", "")) {
+            JSONObject prepared = otherServicesForm();
+            field(prepared, "services").put("value", new JSONArray(List.of("mental_health")));
+            field(prepared, REFERRALS).put("value", new JSONArray(List.of("legal_service")));
+
+            JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(prepared, sex,
+                    List.of(observation("services", "mental_health"), observation(REFERRALS, "legal_service")),
+                    Map.of(), false);
+
+            assertFalse(hasMaternalOption(launch, "services"));
+            assertFalse(hasMaternalOption(launch, REFERRALS));
+            assertEquals("mental_health", field(launch, "services").getJSONArray("value").getString(0));
+            assertEquals("legal_service", field(launch, REFERRALS).getJSONArray("value").getString(0));
+        }
+    }
+
+    @Test
+    public void freshControlsUseRegistrationSexAndKeepNoneAvailable() throws Exception {
+        for (String sex : List.of("Male", "", " Female ")) {
+            JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(
+                    otherServicesForm(), sex, List.of(), Map.of(), false);
+            assertEquals("Female".equals(sex.trim()), hasMaternalOption(launch, "services"));
+            assertEquals("Female".equals(sex.trim()), hasMaternalOption(launch, REFERRALS));
+            assertTrue(org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                    field(launch, REFERRALS).getJSONArray("options"), "none") != null);
+        }
+    }
+
+    @Test
+    public void preparedValuesAndExplicitBlankDoNotCountAsRecordedMaternalAnswers() throws Exception {
+        JSONObject prepared = otherServicesForm();
+        JSONObject services = field(prepared, "services");
+        services.put("value", new JSONArray(List.of("rch", "mental_health")));
+        org.smartregister.util.JsonFormUtils.getFieldJSONObject(services.getJSONArray("options"), "rch")
+                .put("value", true);
+        field(prepared, REFERRALS).put("value", new JSONArray(List.of("none")));
+
+        JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(prepared, "",
+                List.of(observation("services", "")), Map.of("services", answer("rch")), false);
+
+        assertFalse(hasMaternalOption(launch, "services"));
+        assertFalse(hasMaternalOption(launch, REFERRALS));
+        assertEquals(new JSONArray(List.of("mental_health")).toString(), field(launch, "services").getJSONArray("value").toString());
+        assertEquals(new JSONArray(List.of("none")).toString(), field(launch, REFERRALS).getJSONArray("value").toString());
+        assertTrue(hasMaternalOption(prepared, "services"));
+    }
+
+    @Test
+    public void restoresDetailOnlyMaternalSelectionWithoutOpeningOtherList() throws Exception {
+        JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(otherServicesForm(),
+                "Male", List.of(), Map.of(REFERRALS, answer("rch, legal_service")), false);
+        assertFalse(hasMaternalOption(launch, "services"));
+        assertTrue(hasMaternalOption(launch, REFERRALS));
+        assertEquals("[\"rch\",\"legal_service\"]", field(launch, REFERRALS).getJSONArray("value").toString());
+    }
+
+    private static boolean hasMaternalOption(JSONObject form, String key) throws Exception {
+        return org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                field(form, key).getJSONArray("options"), "rch") != null;
+    }
+
     private static Obs observation(String key, String value) {
         return new Obs("concept", "text", key, null, List.of(value), List.of(), null, key);
     }

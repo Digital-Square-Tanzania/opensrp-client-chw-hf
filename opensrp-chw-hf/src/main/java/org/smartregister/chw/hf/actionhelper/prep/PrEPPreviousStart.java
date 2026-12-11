@@ -38,7 +38,7 @@ final class PrEPPreviousStart {
     static final String DISCONTINUED_QUIT = "discontinued_quit";
     private static final Gson GSON = new Gson();
 
-    enum ReturningHistory { UNKNOWN, STOPPED_AFTER_START, SOLE_NEW_NOT_INITIATED }
+    enum ReturningHistory { UNKNOWN, STARTED, STOPPED_AFTER_START, SOLE_NEW_NOT_INITIATED }
 
     private PrEPPreviousStart() {
     }
@@ -105,8 +105,10 @@ final class PrEPPreviousStart {
         }
         // Reuse the established follow-up picker when the register still projects Quit.
         // A Screening-only Submit carries neither a new PrEP status nor a stop.
-        return hasScreeningOnlyFollowUp || DISCONTINUED_QUIT.equals(latestStatus)
-                ? ReturningHistory.STOPPED_AFTER_START : ReturningHistory.UNKNOWN;
+        if (hasScreeningOnlyFollowUp || DISCONTINUED_QUIT.equals(latestStatus)) {
+            return ReturningHistory.STOPPED_AFTER_START;
+        }
+        return latestStatus == null ? ReturningHistory.UNKNOWN : ReturningHistory.STARTED;
     }
 
     private static boolean isNonClosingScreeningOnly(Event event) {

@@ -44,7 +44,7 @@
   },
   "global": {},
   "step1": {
-    "title": "Family Planning",
+    "title": "{{marp_family_planning_form_title}}",
     "fields": [
       {
         "key": "family_planning_service",
@@ -81,7 +81,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       },
       {
@@ -89,20 +89,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "condom_provided",
-        "label": "Was the client also provided with condom as a family planning method?",
+        "label": "{{family_planning_condom_provided_label}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{family_planning_condom_provided_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{family_planning_condom_provided_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -110,7 +110,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "rules-engine": {

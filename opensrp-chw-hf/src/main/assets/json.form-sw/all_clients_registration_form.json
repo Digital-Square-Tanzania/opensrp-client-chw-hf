@@ -318,12 +318,12 @@
         "hint": "Umri",
         "v_numeric_integer": {
           "value": "true",
-          "err": "Must be a rounded number"
+          "err": "Lazima iwe namba kamili"
         },
         "v_max_length": {
           "value": "3",
           "is_fixed_size": "true",
-          "err": "Please enter a valid age"
+          "err": "Tafadhali weka umri sahihi"
         },
         "v_numeric": {
           "value": "true",
@@ -419,7 +419,7 @@
         "v_max_length": {
           "value": "10",
           "is_fixed_size": "true",
-          "err": "Please enter a valid input"
+          "err": "Tafadhali weka namba sahihi"
         },
         "v_numeric": {
           "value": "true",
@@ -877,7 +877,7 @@
         "v_max_length": {
           "value": "10",
           "is_fixed_size": "true",
-          "err": "Please enter a valid input"
+          "err": "Tafadhali weka namba sahihi"
         },
         "v_numeric": {
           "value": "true",

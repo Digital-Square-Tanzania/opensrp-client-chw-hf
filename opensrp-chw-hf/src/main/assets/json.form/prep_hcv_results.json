@@ -97,7 +97,7 @@
       {
         "key": "prompt_for_further_management",
         "type": "toaster_notes",
-        "text": "Refer for further management of HCV",
+        "text": "{{prep_hcv_refer_for_management}}",
         "openmrs_entity_id": "prompt_for_further_management",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",

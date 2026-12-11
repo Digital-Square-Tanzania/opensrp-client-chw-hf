@@ -1,7 +1,9 @@
 package org.smartregister.chw.hf.actionhelper.kvp;
 
+import static org.smartregister.chw.hf.utils.MarpHts.CTC_ENROLLED;
 import static org.smartregister.chw.hf.utils.MarpHts.CTC_NUMBER;
 import static org.smartregister.chw.hf.utils.MarpHts.CTC_SERVICES;
+import static org.smartregister.chw.hf.utils.MarpHts.KITS_DISTRIBUTED;
 import static org.smartregister.util.JsonFormUtils.VALUE;
 
 import android.content.Context;
@@ -13,6 +15,7 @@ import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.utils.MarpHts;
+import org.smartregister.chw.hf.utils.MarpHts.FollowUp;
 import org.smartregister.chw.hf.utils.MarpHtsSuggestion;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
@@ -25,17 +28,25 @@ import timber.log.Timber;
 
 public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelper {
 
+    private static final String JIPIME_MODULE_NOTE = "prompt_for_hivst";
     private final String lastHivStatus;
+    private final FollowUp followUp;
     protected String hiv_status;
     private String testedHiv;
     private String testingMethod;
+    private boolean followUpComplete;
     private String jsonPayload;
     private Context context;
     private boolean editingSavedHts;
     private boolean savingSuggestion;
 
     public KvpHtsActionHelper(String lastHivStatus) {
+        this(lastHivStatus, FollowUp.STANDARD);
+    }
+
+    protected KvpHtsActionHelper(String lastHivStatus, FollowUp followUp) {
         this.lastHivStatus = lastHivStatus;
+        this.followUp = followUp;
     }
 
     @Override
@@ -49,14 +60,20 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
     public String getPreProcessed() {
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            JSONObject step = jsonObject.getJSONObject("step1");
+            JSONArray fields = step.getJSONArray("fields");
+            localizeYesNo(fields, KITS_DISTRIBUTED, R.string.marp_hts_kits_distributed);
+            JsonFormUtils.getFieldJSONObject(fields, KITS_DISTRIBUTED).remove("relevance");
+            if (followUp != FollowUp.STANDARD) {
+                prepareFollowUp(step, fields);
+                return jsonObject.toString();
+            }
             JSONObject global = jsonObject.getJSONObject("global");
 
             global.put("hiv_status", lastHivStatus);
             global.put("editing_saved_hts", editingSavedHts ? "yes" : "no");
 
-            JSONArray fields = jsonObject.getJSONObject("step1").getJSONArray("fields");
             localizeYesNo(fields, "tested_hiv", R.string.marp_hts_tested_hiv);
-            localizeYesNo(fields, "kits_distributed", R.string.marp_hts_kits_distributed);
 
             JSONArray methods = localizeRadio(fields, "previous_hiv_testing_method", R.string.marp_hts_testing_method);
             localizeChoice(methods, "hiv_cv_test", R.string.marp_hts_conventional_test);
@@ -74,24 +91,56 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             localizeChoice(results, "refused_results", R.string.refused_results);
             localizeChoice(results, "known_positive", R.string.marp_hts_known_positive);
 
-            JSONObject ctcServices = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
-            ctcServices.put("label", context.getString(R.string.marp_hts_ctc_services));
-            ctcServices.getJSONObject("v_required").put("err", context.getString(R.string.marp_hts_ctc_services_required));
-            JSONArray ctcOptions = ctcServices.getJSONArray("options");
-            localizeChoice(ctcOptions, "enrolled_but_not_on_arv", R.string.marp_hts_ctc_enrolled_without_art);
-            localizeChoice(ctcOptions, "enrolled_and_on_arv", R.string.marp_hts_ctc_enrolled_on_art);
-
-            JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
-            ctcNumber.put("hint", context.getString(R.string.marp_hts_ctc_id));
-            ctcNumber.getJSONObject("v_required").put("err", context.getString(R.string.marp_hts_ctc_id_format_error));
-            ctcNumber.getJSONObject("v_regex").put("err", context.getString(R.string.marp_hts_ctc_id_format_error));
-
+            localizeCtcFields(fields);
             return jsonObject.toString();
         } catch (JSONException e) {
             e.printStackTrace();
         }
-
         return null;
+    }
+
+    private void localizeCtcFields(JSONArray fields) throws JSONException {
+        JSONObject ctcServices = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
+        ctcServices.put("label", context.getString(R.string.marp_hts_ctc_services));
+        ctcServices.getJSONObject("v_required").put("err", context.getString(R.string.marp_hts_ctc_services_required));
+        JSONArray ctcOptions = ctcServices.getJSONArray("options");
+        localizeChoice(ctcOptions, "enrolled_but_not_on_arv", R.string.marp_hts_ctc_enrolled_without_art);
+        localizeChoice(ctcOptions, "enrolled_and_on_arv", R.string.marp_hts_ctc_enrolled_on_art);
+
+        JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
+        ctcNumber.put("hint", context.getString(R.string.marp_hts_ctc_id));
+        ctcNumber.getJSONObject("v_required").put("err", context.getString(R.string.marp_hts_ctc_id_format_error));
+        ctcNumber.getJSONObject("v_regex").put("err", context.getString(R.string.marp_hts_ctc_id_format_error));
+    }
+
+    private void prepareFollowUp(JSONObject step, JSONArray fields) throws JSONException {
+        JSONArray followUpFields = new JSONArray();
+        if (followUp != FollowUp.KIT_ONLY) {
+            localizeCtcFields(fields);
+            JSONObject number = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
+            if (followUp == FollowUp.CTC_ENROLLMENT) {
+                JSONObject enrollment = new JSONObject(JsonFormUtils.getFieldJSONObject(fields, KITS_DISTRIBUTED).toString());
+                enrollment.put("key", CTC_ENROLLED);
+                enrollment.put("openmrs_entity_id", CTC_ENROLLED);
+                enrollment.put("label", context.getString(R.string.marp_hts_ctc_enrollment_question));
+                enrollment.remove(VALUE);
+                JSONObject relevance = new JSONObject().put("step1:" + CTC_ENROLLED,
+                        new JSONObject().put("type", "string").put("ex", "equalTo(., \"yes\")"));
+                JSONObject services = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
+                services.put("relevance", relevance);
+                number.put("relevance", relevance);
+                followUpFields.put(enrollment).put(services);
+            } else {
+                number.remove("relevance");
+            }
+            followUpFields.put(number);
+        }
+        followUpFields.put(JsonFormUtils.getFieldJSONObject(fields, KITS_DISTRIBUTED));
+        JSONObject jipimeNote = JsonFormUtils.getFieldJSONObject(fields, JIPIME_MODULE_NOTE);
+        if (jipimeNote != null) {
+            followUpFields.put(jipimeNote);
+        }
+        step.put("fields", followUpFields);
     }
 
     private JSONArray localizeRadio(JSONArray fields, String key, int label) throws JSONException {
@@ -114,6 +163,10 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
     public void onPayloadReceived(String jsonPayload) {
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            if (followUp != FollowUp.STANDARD) {
+                followUpComplete = isFollowUpComplete(jsonObject);
+                return;
+            }
             testedHiv = CoreJsonFormUtils.getValue(jsonObject, "tested_hiv");
             testingMethod = CoreJsonFormUtils.getValue(jsonObject, "previous_hiv_testing_method");
             savingSuggestion = MarpHtsSuggestion.isShown(jsonObject);
@@ -121,6 +174,23 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
                     : CoreJsonFormUtils.getValue(jsonObject, "hiv_status");
         } catch (JSONException e) {
             e.printStackTrace();
+        }
+    }
+
+    private boolean isFollowUpComplete(JSONObject form) throws JSONException {
+        if (!MarpHts.isKitProvisionAnswer(CoreJsonFormUtils.getValue(form, KITS_DISTRIBUTED))) {
+            return false;
+        }
+        switch (followUp) {
+            case CTC_ENROLLMENT:
+                String enrolled = CoreJsonFormUtils.getValue(form, CTC_ENROLLED);
+                return "no".equals(enrolled) || ("yes".equals(enrolled)
+                        && MarpHts.isCtcEnrolled(CoreJsonFormUtils.getValue(form, CTC_SERVICES))
+                        && StringUtils.isNotBlank(CoreJsonFormUtils.getValue(form, CTC_NUMBER)));
+            case CTC_NUMBER:
+                return StringUtils.isNotBlank(CoreJsonFormUtils.getValue(form, CTC_NUMBER));
+            default:
+                return true;
         }
     }
 
@@ -152,6 +222,9 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
 
     @Override
     public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+        if (followUp != FollowUp.STANDARD) {
+            return followUpComplete ? BaseKvpVisitAction.Status.COMPLETED : BaseKvpVisitAction.Status.PENDING;
+        }
         if (StringUtils.isBlank(testedHiv))
             return BaseKvpVisitAction.Status.PENDING;
         else {
@@ -163,10 +236,15 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
     public void onPayloadReceived(BaseKvpVisitAction baseKvpVisitAction) {
         try {
             JSONObject form = new JSONObject(baseKvpVisitAction.getJsonPayload());
+            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+            if (followUp != FollowUp.STANDARD) {
+                prepareFollowUpPayload(fields);
+                baseKvpVisitAction.setProcessedJsonPayload(form.toString());
+                return;
+            }
             if (savingSuggestion) {
                 MarpHtsSuggestion.removeFromPayload(form, hiv_status);
             }
-            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
             // Discard the retired display control if returned by a form opened before the upgrade.
             for (int i = fields.length() - 1; i >= 0; i--) {
                 if ("verify_marp_hts_suggestion".equals(fields.getJSONObject(i).optString("key"))) {
@@ -186,6 +264,26 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             baseKvpVisitAction.setProcessedJsonPayload(form.toString());
         } catch (JSONException e) {
             Timber.e(e, "Unable to prepare the MARP HTS payload");
+        }
+    }
+
+    private void prepareFollowUpPayload(JSONArray fields) throws JSONException {
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            String key = fields.getJSONObject(i).optString("key");
+            boolean ctcField = (followUp != FollowUp.KIT_ONLY && CTC_NUMBER.equals(key))
+                    || (followUp == FollowUp.CTC_ENROLLMENT && (CTC_ENROLLED.equals(key) || CTC_SERVICES.equals(key)));
+            if (!ctcField && !KITS_DISTRIBUTED.equals(key) && !JIPIME_MODULE_NOTE.equals(key)) {
+                fields.remove(i);
+            }
+        }
+        JSONObject number = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
+        if (followUp == FollowUp.CTC_ENROLLMENT
+                && !"yes".equals(JsonFormUtils.getFieldJSONObject(fields, CTC_ENROLLED).optString(VALUE))) {
+            JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES).remove(VALUE);
+            number.remove(VALUE);
+        }
+        if (number != null && number.has(VALUE)) {
+            number.put(VALUE, MarpHts.formatCtcId(number.getString(VALUE)));
         }
     }
 }

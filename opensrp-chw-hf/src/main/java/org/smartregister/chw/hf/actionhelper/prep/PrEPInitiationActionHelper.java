@@ -322,7 +322,12 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
                         KvpLibrary.getInstance().visitRepository(), baseEntityId, visitId, submissionId, openedDay, saved);
                 firstDecision = history == PrEPPreviousStart.ReturningHistory.SOLE_NEW_NOT_INITIATED
                         && (unanswered || savedFirstDecision);
-                if (firstDecision || (history == PrEPPreviousStart.ReturningHistory.STOPPED_AFTER_START
+                // A current draft can project Quit to the register before Submit. The draft still
+                // owns its saved primary selector when an earlier start is independently verified.
+                boolean savedStopAfterStart = DISCONTINUED_QUIT.equals(saved)
+                        && history == PrEPPreviousStart.ReturningHistory.STARTED;
+                if (firstDecision || savedStopAfterStart
+                        || (history == PrEPPreviousStart.ReturningHistory.STOPPED_AFTER_START
                         && (unanswered || savedFollowUp))) {
                     // Only the selector relevance rules read this global. Keep stored status
                     // and the existing status calculation and observation mappings intact.

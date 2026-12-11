@@ -211,10 +211,11 @@ public class PrEPReferralCompatibilityFormTest {
             cardConstructor.setAccessible(true);
             Object card = cardConstructor.newInstance(prepared.toString(), returned.toString(), false, false);
             var build = PrEPVisitInteractor.class.getDeclaredMethod("prepareReplacement",
-                    Visit.class, Map.class, PrEPVisitWrite.class, Date.class, TimeZone.class);
+                    Visit.class, Map.class, Map.class, PrEPVisitWrite.class, Date.class, TimeZone.class,
+                    boolean.class, boolean.class);
             build.setAccessible(true);
-            return (Visit) build.invoke(interactor, selected, Map.of("prep_other_services", card),
-                    historyEdit ? PrEPVisitWrite.SUBMIT : PrEPVisitWrite.SAVE_DRAFT, now, zone);
+            return (Visit) build.invoke(interactor, selected, selected.getVisitDetails(), Map.of("prep_other_services", card),
+                    historyEdit ? PrEPVisitWrite.SUBMIT : PrEPVisitWrite.SAVE_DRAFT, now, zone, false, false);
         } finally {
             slot.set(null, original);
         }

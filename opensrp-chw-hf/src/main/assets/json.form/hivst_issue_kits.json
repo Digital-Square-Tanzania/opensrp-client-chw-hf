@@ -1,5 +1,6 @@
 {
   "count": "1",
+  "properties_file_name": "hivst_facility_forms",
   "encounter_type": "Self Testing Kits Issue",
   "entity_id": "",
   "metadata": {
@@ -43,14 +44,14 @@
   },
   "global": {},
   "step1": {
-    "title": "Providing Self Test Kits",
+    "title": "{{issue_title}}",
     "fields": [
       {
         "key": "service_delivery_point",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "service_delivery_point",
-        "label": "Select the service delivery point?",
+        "label": "{{service_point}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -91,28 +92,28 @@
           },
           {
             "key": "tb_clinic",
-            "text": "TB Clinic",
+            "text": "{{tb_clinic}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "tb_clinic"
           },
           {
             "key": "sti_clinic",
-            "text": "STI Clinic",
+            "text": "{{sti_clinic}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "sti_clinic"
           },
           {
             "key": "blood_donation",
-            "text": "Blood Donation",
+            "text": "{{blood_donation}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "blood_donation"
           },
           {
             "key": "family_planning",
-            "text": "Family Planning",
+            "text": "{{family_planning}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "family_planning"
@@ -126,35 +127,35 @@
           },
           {
             "key": "lab",
-            "text": "Laboratory",
+            "text": "{{laboratory}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "lab"
           },
           {
             "key": "cecap",
-            "text": "Cervical Cancer screening",
+            "text": "{{cervical_screening}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "cecap"
           },
           {
             "key": "outreach",
-            "text": "Outreach",
+            "text": "{{outreach}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "outreach"
           },
           {
             "key": "cbhts",
-            "text": "Community HIV testing services",
+            "text": "{{community_hiv_testing}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "cbhts"
           },
           {
             "key": "other",
-            "text": "Other",
+            "text": "{{other}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other"
@@ -162,7 +163,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         }
       },
       {
@@ -184,20 +185,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "pre_test_counselling_and_instructions",
-        "label": "Has the client been offered pre-test counselling and instructions?",
+        "label": "{{pretest_counselling}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -205,7 +206,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -220,20 +221,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "self_test_kit_given",
-        "label": "Was the client provided with HIVST kit for him/herself?",
+        "label": "{{client_kit}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -241,7 +242,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -257,7 +258,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "kit_code",
         "type": "edit_text",
-        "hint": "Kit code",
+        "hint": "{{client_kit_code}}",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -272,10 +273,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_kit_batch_number",
         "type": "edit_text",
-        "hint": "Client's Kit Batch Number",
+        "hint": "{{client_batch}}",
         "v_required": {
           "value": true,
-          "err": "Please fill the batch number"
+          "err": "{{batch_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -291,12 +292,12 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_kit_expiry_date",
         "type": "date_picker",
-        "hint": "Client's Kit Expiry Date",
+        "hint": "{{client_expiry}}",
         "expanded": false,
         "min_date": "today",
         "v_required": {
           "value": true,
-          "err": "Please select the Expiry date"
+          "err": "{{expiry_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -311,20 +312,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "service_delivery_point",
-        "label": "Select the Client's Kit Type",
+        "label": "{{client_kit_type}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "sto",
-            "text": "Oral Based Self-Test (STO)",
+            "text": "{{oral_kit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "sto"
           },
           {
             "key": "stb",
-            "text": "Blood Based Self Test (STB)",
+            "text": "{{blood_kit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "stb"
@@ -332,7 +333,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -347,34 +348,34 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_testing_approach",
-        "label": "Client's testing approach",
+        "label": "{{client_method}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "assisted_testing_on_site",
-            "text": "Assisted testing on site",
+            "text": "{{assisted_on_site}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "assisted_testing_on_site"
           },
           {
             "key": "assisted_testing_off_site",
-            "text": "Assisted testing off site",
+            "text": "{{assisted_off_site}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "assisted_testing_off_site"
           },
           {
             "key": "unassisted_testing_on_site",
-            "text": "Unassisted testing on site",
+            "text": "{{unassisted_on_site}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "unassisted_testing_on_site"
           },
           {
             "key": "unassisted_testing_off_site",
-            "text": "Unassisted testing off site",
+            "text": "{{unassisted_off_site}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "unassisted_testing_off_site"
@@ -382,7 +383,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -397,20 +398,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "extra_kits_required",
-        "label": "Does the client require kits for peer or sexual partner?'",
+        "label": "{{other_kit_required}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -418,7 +419,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         }
       },
       {
@@ -428,20 +429,20 @@
         "openmrs_entity_id": "extra_kits_issued_for",
         "type": "check_box",
         "combine_checkbox_option_values": "true",
-        "label": "Extra Kits were issued for?",
+        "label": "{{kit_recipient}}",
         "label_text_style": "normal",
         "text_color": "#C0C0C0",
         "options": [
           {
             "key": "peer_friend",
-            "text": "Peer Friend",
+            "text": "{{peer}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "peer_friend"
           },
           {
             "key": "sexual_partner",
-            "text": "Sexual Partner",
+            "text": "{{partner}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "sexual_partner"
@@ -449,7 +450,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "step1:extra_kits_required": {
@@ -464,7 +465,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "peer_friend_kit_code",
         "type": "edit_text",
-        "hint": "Peer Friend Kit code",
+        "hint": "{{peer_kit_code}}",
         "relevance": {
           "step1:extra_kits_issued_for": {
             "ex-checkbox": [
@@ -483,10 +484,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "peer_friend_kit_batch_number",
         "type": "edit_text",
-        "hint": "Peer Friend's Kit Batch Number",
+        "hint": "{{peer_batch}}",
         "v_required": {
           "value": true,
-          "err": "Please fill the batch number"
+          "err": "{{batch_required}}"
         },
         "relevance": {
           "step1:extra_kits_issued_for": {
@@ -506,12 +507,12 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "peer_friend_kit_expiry_date",
         "type": "date_picker",
-        "hint": "Peer Friend's Kit Expiry Date",
+        "hint": "{{peer_expiry}}",
         "expanded": false,
         "min_date": "today",
         "v_required": {
           "value": true,
-          "err": "Please select the Expiry date"
+          "err": "{{expiry_required}}"
         },
         "relevance": {
           "step1:extra_kits_issued_for": {
@@ -530,20 +531,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "peer_friend_kit_type",
-        "label": "Peer Friend's Kit Type",
+        "label": "{{peer_kit_type}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "sto",
-            "text": "Oral Based Self-Test (STO)",
+            "text": "{{oral_kit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "sto"
           },
           {
             "key": "stb",
-            "text": "Blood Based Self Test (STB)",
+            "text": "{{blood_kit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "stb"
@@ -551,7 +552,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "step1:extra_kits_issued_for": {
@@ -571,7 +572,7 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sexual_partner_kit_code",
         "type": "edit_text",
-        "hint": "Sexual Partner Kit code",
+        "hint": "{{partner_kit_code}}",
         "relevance": {
           "step1:extra_kits_issued_for": {
             "ex-checkbox": [
@@ -590,10 +591,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sexual_partner_kit_batch_number",
         "type": "edit_text",
-        "hint": "Sexual Partner's Kit Batch Number",
+        "hint": "{{partner_batch}}",
         "v_required": {
           "value": true,
-          "err": "Please fill the batch number"
+          "err": "{{batch_required}}"
         },
         "relevance": {
           "step1:extra_kits_issued_for": {
@@ -613,12 +614,12 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sexual_partner_kit_expiry_date",
         "type": "date_picker",
-        "hint": "Sexual Partner's Kit Expiry Date",
+        "hint": "{{partner_expiry}}",
         "expanded": false,
         "min_date": "today",
         "v_required": {
           "value": true,
-          "err": "Please select the Expiry date"
+          "err": "{{expiry_required}}"
         },
         "relevance": {
           "step1:extra_kits_issued_for": {
@@ -637,20 +638,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sexual_partner_kit_type",
-        "label": "Sexual Partner's Kit Type",
+        "label": "{{partner_kit_type}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "sto",
-            "text": "Oral Based Self-Test (STO)",
+            "text": "{{oral_kit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "sto"
           },
           {
             "key": "stb",
-            "text": "Blood Based Self Test (STB)",
+            "text": "{{blood_kit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "stb"
@@ -658,7 +659,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "step1:extra_kits_issued_for": {
@@ -677,20 +678,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "condoms_given",
-        "label": "Was the client given condoms?",
+        "label": "{{condoms_given}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -698,7 +699,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         }
       },
       {
@@ -708,20 +709,20 @@
         "openmrs_entity_id": "type_of_issued_condoms",
         "type": "check_box",
         "combine_checkbox_option_values": "true",
-        "label": "Select the type of condoms issued",
+        "label": "{{condoms_type}}",
         "label_text_style": "normal",
         "text_color": "#C0C0C0",
         "options": [
           {
             "key": "male_condoms",
-            "text": "Male Condoms",
+            "text": "{{male_condoms}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "male_condoms"
           },
           {
             "key": "female_condoms",
-            "text": "Female Condoms",
+            "text": "{{female_condoms}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "female_condoms"
@@ -729,7 +730,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "step1:condoms_given": {
@@ -744,18 +745,18 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_male_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Male condoms issued (Pieces)",
+        "hint": "{{male_count}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{number_invalid}}"
         },
         "v_min": {
           "value": "1",
-          "err": "The number must be equal or greater than 0"
+          "err": "{{count_minimum}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{count_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -775,18 +776,18 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_female_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Female condoms issued (Pieces)",
+        "hint": "{{female_count}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{number_invalid}}"
         },
         "v_min": {
           "value": "1",
-          "err": "The number must be equal or greater than 0"
+          "err": "{{count_minimum}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{count_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -805,20 +806,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sms_notification_service",
-        "label": "Has the client opted for sms notification service?",
+        "label": "{{sms}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -826,7 +827,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         }
       },
       {

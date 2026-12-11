@@ -1,6 +1,7 @@
 {
   "count": "1",
   "encounter_type": "KVP HTS",
+  "properties_file_name": "marp_hts",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -71,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -121,7 +122,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -137,10 +138,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_previous_hiv_testing_method",
         "type": "edit_text",
-        "hint": "Other(Specify)",
+        "hint": "{{marp_hts_other_method_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{marp_hts_other_method_required}}"
         },
         "relevance": {
           "step1:previous_hiv_testing_method": {
@@ -175,7 +176,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -232,7 +233,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -245,7 +246,7 @@
       {
         "key": "prompt_for_hiv_negative",
         "type": "toaster_notes",
-        "text": "Client should be enrolled into PrEP Services",
+        "text": "{{marp_hts_prep_enrollment_note}}",
         "openmrs_entity_id": "prompt_for_hiv_negative",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
@@ -260,7 +261,7 @@
       {
         "key": "prompt_for_hiv_status_inconclusive",
         "type": "toaster_notes",
-        "text": "Repeat Test after 14 Days",
+        "text": "{{marp_hts_repeat_test_note}}",
         "openmrs_entity_id": "prompt_for_hiv_status_inconclusive",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
@@ -298,7 +299,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -361,13 +362,13 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select one"
+          "err": "{{marp_hts_answer_required}}"
         }
       },
       {
         "key": "prompt_for_hivst",
         "type": "toaster_notes",
-        "text": "Please use HIVST Module to record the Information",
+        "text": "{{marp_hts_hivst_module_note}}",
         "openmrs_entity_id": "prompt_for_hivst",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",

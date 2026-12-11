@@ -84,17 +84,24 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
                 holder.testDate.setMaxLines(1);
                 super.getView(cursor, client, holder);
                 CommonPersonObjectClient result = (CommonPersonObjectClient) client;
-                Context localized = resultLabelContext(holder);
-                if (holder.recordTestResults.getTag() == client) {
-                    bindLocalizedLabels(result, holder, localized);
-                } else {
+                boolean hepatitis = HepatitisCollectionDate.isHepatitis(
+                        result.getColumnmaps().get(DBConstants.KEY.HEPATITIS_TEST_TYPE));
+                boolean bound = holder.recordTestResults.getTag() == client;
+                if (!bound) {
+                    // The library can stop binding on a missing or unsupported date. Keep the
+                    // hepatitis type and result readable without restoring a row action.
+                    String savedResult = hepatitis
+                            ? Utils.getValue(result.getColumnmaps(), DBConstants.KEY.HEP_TEST_RESULTS, false) : "";
                     holder.testType.setText(null);
                     holder.testDate.setText(null);
-                    holder.testResult.setText(null);
-                    holder.testResultsWrapper.setVisibility(View.GONE);
+                    holder.testResult.setText(savedResult);
+                    holder.testResultsWrapper.setVisibility(StringUtils.isBlank(savedResult) ? View.GONE : View.VISIBLE);
                     holder.dueWrapper.setVisibility(View.GONE);
                 }
-                bindCollectionDay(result, holder, localized);
+                if (hepatitis || bound) {
+                    bindLocalizedLabels(result, holder, resultLabelContext(holder));
+                }
+                bindCollectionDay(result, holder, hepatitis);
             }
         };
         clientAdapter = new RecyclerViewPaginatedAdapter(null, provider, context().commonrepository(tablename));
@@ -111,17 +118,13 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
     }
 
     private void bindCollectionDay(CommonPersonObjectClient client, TestResultsViewProvider.RegisterViewHolder holder,
-                                   Context localized) {
-        if (!HepatitisCollectionDate.isHepatitis(client.getColumnmaps().get(DBConstants.KEY.HEPATITIS_TEST_TYPE))) {
-            return;
-        }
-        LocalDate collectionDay = HepatitisCollectionDate.verifiedDay(baseEntityId, client.getColumnmaps(), false);
-        if (collectionDay == null) {
-            holder.testDate.setSingleLine(false);
-            holder.testDate.setMaxLines(Integer.MAX_VALUE);
-            holder.testDate.setText(localized.getString(R.string.hepatitis_collection_date_unverified));
-        } else {
-            holder.testDate.setText(collectionDay.toString("dd-MM-yyyy"));
+                                   boolean hepatitis) {
+        LocalDate collectionDay = hepatitis
+                ? HepatitisCollectionDate.documentedDay(baseEntityId, client.getColumnmaps()) : null;
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
+                .setVisibility(hepatitis && collectionDay == null ? View.GONE : View.VISIBLE);
+        if (hepatitis) {
+            holder.testDate.setText(collectionDay == null ? null : collectionDay.toString("dd-MM-yyyy"));
         }
     }
 
@@ -141,7 +144,7 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
             holder.testResult.setText(localized.getString(R.string.prep_hepatitis_positive));
         } else if (StringUtils.isBlank(result)) {
             holder.testResult.setText(null);
-            holder.recordTestResults.setText(org.smartregister.chw.kvp.R.string.record_results);
+            holder.recordTestResults.setText(localized.getString(R.string.prep_record_test_results));
         }
     }
 
@@ -203,11 +206,14 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
         String formSubmissionId = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.ENTITY_ID, false);
         try {
             JSONObject jsonObject = null;
+            String resultFieldKey = null;
             String testType = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEPATITIS_TEST_TYPE, false);
             if (testType.contains("hep_b")) {
                 jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.HEPATITIS_B_RESULTS);
+                resultFieldKey = "hep_b_result";
             } else if (testType.contains("hep_c")) {
                 jsonObject = (new FormUtils()).getFormJsonFromRepositoryOrAssets(requireContext(), Constants.FORMS.HEPATITIS_C_RESULTS);
+                resultFieldKey = "hep_c_result";
             }
 
             assert jsonObject != null;
@@ -223,6 +229,16 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
             jsonObject.put(FORM_SUBMISSION_ID, Utils.getValue(client.getColumnmaps(), FORM_SUBMISSION_ID, false));
 
             CoreJsonFormUtils.populateJsonForm(jsonObject, client.getColumnmaps());
+
+            // The projection stores the result under test_results; the wizard renders a virus-specific field.
+            String savedResult = Utils.getValue(client.getColumnmaps(), DBConstants.KEY.HEP_TEST_RESULTS, false);
+            if ("negative".equals(savedResult) || "positive".equals(savedResult)) {
+                JSONObject resultField = org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                        jsonObject.getJSONObject(STEP1).getJSONArray(FIELDS), resultFieldKey);
+                if (resultField != null) {
+                    resultField.put("value", savedResult);
+                }
+            }
 
             KvpTestResultsViewActivity.startResultsForm(getContext(), jsonObject.toString(), baseEntityId, formSubmissionId);
         } catch (JSONException e) {

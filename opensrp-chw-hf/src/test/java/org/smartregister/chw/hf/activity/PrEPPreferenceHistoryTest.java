@@ -29,6 +29,7 @@ import android.widget.TextView;
 import com.google.gson.Gson;
 
 import org.joda.time.DateTime;
+import org.joda.time.LocalDate;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -45,7 +46,9 @@ import org.smartregister.chw.anc.repository.VisitDetailsRepository;
 import org.smartregister.chw.anc.repository.VisitRepository;
 import org.smartregister.chw.anc.util.NCUtils;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
@@ -57,6 +60,7 @@ import org.smartregister.repository.AllSharedPreferences;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
+import java.text.DateFormat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -73,6 +77,9 @@ public class PrEPPreferenceHistoryTest {
     private static final String VISIT_TYPE = "visit_type";
     private static final String SIDE_EFFECTS = "prep_side_effects";
     private static final String OTHER_SIDE_EFFECT = "other_prep_side_effects";
+    private static final String STATUS = "prep_status";
+    private static final String STOPPING_REASONS = "reasons_stopping_prep";
+    private static final String OTHER_STOPPING_REASON = "other_reason_stopping_prep";
     private static final String PREFERENCE = "prep_preferred_type";
     private static final String SPECIFICATION = "prep_preferred_type_other_specification";
     private static final String SPECIFIED = "MiXeD  name,  [Plan B]; Other (A/B).";
@@ -192,6 +199,153 @@ public class PrEPPreferenceHistoryTest {
         closeReadOnlyHistory(null);
     }
 
+    @Test
+    @Config(qualifiers = "sw")
+    public void rendersStoppingAnswersInEnglishOnKiswahiliAndroid() throws Exception {
+        verifyStoppingAnswers("sw", "en", "Discontinued/Quit", "Poor adherence", "Client's decision", "Not at risk");
+    }
+
+    @Test
+    public void rendersStoppingAnswersInKiswahiliOnEnglishAndroid() throws Exception {
+        verifyStoppingAnswers("en", "sw", "Ameacha", "Matumizi hafifu", "Mteja ameamua kuacha",
+                "Mteja ameacha, hayupo katika hali hatarishi");
+    }
+
+    private void verifyStoppingAnswers(String device, String language, String quit, String poorAdherence,
+                                       String clientDecision, String notAtRisk) throws Exception {
+        Context application = RuntimeEnvironment.getApplication();
+        assertEquals(device, application.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(application))
+                .saveLanguagePreference(language);
+
+        Visit adjacent = seedProjected("adjacent", DateTime.parse("2026-11-29T08:00:00Z"),
+                obs(STATUS, "discontinued_quit"), obs(STOPPING_REASONS, "not_at_risk"));
+        Visit selected = seedProjected("selected", DateTime.parse("2026-12-09T08:00:00Z"),
+                obs(STATUS, "discontinued_quit"), obs(STOPPING_REASONS, "poor_adherence", "client_decision"));
+        assertTrue(selected.getProcessed());
+        String selectedEvent = selected.getJson();
+        String adjacentEvent = adjacent.getJson();
+
+        String literal = "  MiXeD, nausea\n  [A/B]  ";
+        seed("other", obs(STATUS, "discontinued_quit"), obs(STOPPING_REASONS, "others"),
+                obs(OTHER_STOPPING_REASON, literal));
+        List<VisitDetail> legacy = seed("legacy", obs(STATUS, "discontinued_quit"),
+                obs(STOPPING_REASONS, "poor_adherence", "client_decision"));
+        saved.get(saved.size() - 1).setJson(null);
+        for (VisitDetail detail : legacy) {
+            detail.setJsonDetails(null);
+        }
+        List<VisitDetail> legacyOther = seed("legacy-other", obs(STOPPING_REASONS, "others"),
+                obs(OTHER_STOPPING_REASON, literal));
+        saved.get(saved.size() - 1).setJson(null);
+        for (VisitDetail detail : legacyOther) {
+            detail.setJsonDetails(null);
+        }
+        seed("historical", obs(STATUS, "legacy_status"), obs(STOPPING_REASONS, "legacy_reason", "poor_adherence"));
+        seed("unknown", obs(STOPPING_REASONS, "prompt"));
+
+        List<String> statuses = List.of("initiated", "continuing", "re_start", "not_initiated");
+        for (String status : statuses) {
+            seed(status, obs(STATUS, status));
+        }
+        // A historical visit can contain selections that the current form no longer permits together.
+        List<String> reasons = List.of("hiv_positive", "side_effect_or_allergy", "severe_adverse_event", "kidney_problem");
+        seed("historical-reasons", obs(STOPPING_REASONS, reasons.toArray(new String[0])));
+
+        View rendered = openHistory();
+        assertEquals(language, history.getResources().getConfiguration().getLocales().get(0).getLanguage());
+        TextView selectedTitle = row(rendered, "selected").findViewById(R.id.title);
+        TextView adjacentTitle = row(rendered, "adjacent").findViewById(R.id.title);
+        Locale appLocale = Locale.forLanguageTag(language);
+        DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, appLocale);
+        assertTrue(selectedTitle.getText().toString().endsWith(dateFormat.format(selected.getDate())));
+        assertTrue(adjacentTitle.getText().toString().endsWith(dateFormat.format(adjacent.getDate())));
+        ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", appLocale);
+        String statusCaption = captions.getString(STATUS + "_prompt");
+        String stoppingCaption = history.getString(R.string.prep_reasons_stopping_prep);
+        assertEquals(List.of(quit + "\n", poorAdherence + "\n" + clientDecision + "\n", notAtRisk + "\n"),
+                List.of(historyAnswer(rendered, "selected", statusCaption),
+                        historyAnswer(rendered, "selected", stoppingCaption),
+                        historyAnswer(rendered, "adjacent", stoppingCaption)));
+        assertHistoryField(rendered, "selected", R.string.prep_reasons_stopping_prep, poorAdherence, clientDecision);
+        assertHistoryField(rendered, "legacy", statusCaption, quit);
+        assertHistoryField(rendered, "legacy", R.string.prep_reasons_stopping_prep, poorAdherence, clientDecision);
+        assertHistoryField(rendered, "other", R.string.prep_other_reason_stopping_prep, literal);
+        assertHistoryField(rendered, "legacy-other", R.string.prep_other_reason_stopping_prep, literal);
+        assertHistoryField(rendered, "historical", statusCaption, "legacy_status");
+        assertHistoryField(rendered, "historical", R.string.prep_reasons_stopping_prep, "legacy_reason", poorAdherence);
+        assertHistoryField(rendered, "unknown", R.string.prep_reasons_stopping_prep, "prompt");
+
+        for (String status : statuses) {
+            assertHistoryField(rendered, status, statusCaption, captions.getString(STATUS + "_" + status));
+        }
+        assertHistoryField(rendered, "other", R.string.prep_reasons_stopping_prep,
+                captions.getString(STOPPING_REASONS + "_others"));
+        assertHistoryField(rendered, "historical-reasons", R.string.prep_reasons_stopping_prep,
+                reasons.stream().map(code -> captions.getString(STOPPING_REASONS + "_" + code)).toArray(String[]::new));
+
+        Visit selectedHistory = history.loaded.stream()
+                .filter(visit -> selected.getVisitId().equals(visit.getVisitId())).findFirst().orElseThrow();
+        assertEquals(selected.getFormSubmissionId(), selectedHistory.getFormSubmissionId());
+        assertEquals(selected.getDate(), selectedHistory.getDate());
+        assertSavedDetail(selectedHistory, STOPPING_REASONS, "poor_adherence, client_decision");
+        closeReadOnlyHistory(null);
+        assertEquals(selectedEvent, selected.getJson());
+        assertEquals(adjacentEvent, adjacent.getJson());
+    }
+
+    private String historyAnswer(View summary, String id, String title) {
+        TextView field = historyField(summary, id, title);
+        assertNotNull(id + " " + title, field);
+        return field.getText().toString().substring(title.length() + 1);
+    }
+
+    @Test
+    public void keepsTheSpecialHistoryDisplayForAProcessedDirectHivStop() throws Exception {
+        String id = "direct-stop";
+        Date date = new Date(FIXTURE_START);
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(date.getTime());
+        String testDate = clinicDay.toString("dd-MM-yyyy");
+        Event event = new Event();
+        event.setBaseEntityId(CLIENT);
+        event.setFormSubmissionId("submission-" + id);
+        event.setEventType(PrEP_FOLLOWUP_VISIT);
+        event.setEventDate(date);
+        event.addObs(obs(VISIT_TYPE, "returning_client"));
+        event.addObs(obs("should_initiate", "no"));
+        event.addObs(obs("prep_hiv_testing", "tested_received_results"));
+        event.addObs(obs("prep_hiv_result", "positive"));
+        event.addObs(obs("prep_hiv_test_date", testDate));
+        Gson gson = new Gson();
+        PrEPDirectHivStop.record(event, gson.toJson(List.of(VISIT_TYPE, "should_initiate", "prep_hiv_testing",
+                "prep_hiv_result", "prep_hiv_test_date", testDate)));
+
+        org.smartregister.chw.kvp.domain.Visit exact = NCUtil.eventToVisit(event, id);
+        exact.setProcessed(true);
+        List<org.smartregister.chw.kvp.domain.VisitDetail> exactDetails = exact.getVisitDetails().values().stream()
+                .flatMap(List::stream).collect(Collectors.toList());
+        for (org.smartregister.chw.kvp.domain.VisitDetail detail : exactDetails) {
+            detail.setVisitDetailsId(detail.getVisitKey());
+            detail.setCreatedAt(date);
+            detail.setUpdatedAt(date);
+        }
+        exact.getVisitDetails().get("prep_hiv_test_date").get(0).setDetails(clinicDay.toString());
+        org.smartregister.chw.kvp.repository.VisitDetailsRepository exactRepository =
+                mock(org.smartregister.chw.kvp.repository.VisitDetailsRepository.class);
+        when(KvpLibrary.getInstance().visitDetailsRepository()).thenReturn(exactRepository);
+        when(exactRepository.getPrEPVisitDetails(id)).thenReturn(exactDetails);
+        when(drafts.getPrEPVisit(CLIENT, id, exact.getFormSubmissionId())).thenReturn(exact);
+        Visit displayed = gson.fromJson(gson.toJson(exact), Visit.class);
+        saved.add(displayed);
+        when(details.getVisits(id)).thenReturn(exactDetails.stream()
+                .map(detail -> gson.fromJson(gson.toJson(detail), VisitDetail.class)).collect(Collectors.toList()));
+
+        View rendered = openHistory("sw");
+        assertHistoryField(rendered, id, "Hali ya PrEP katika hudhurio", "Ameacha PrEP — Ameambukizwa VVU");
+        assertNull(historyField(rendered, id, R.string.prep_reasons_stopping_prep));
+        assertEquals(View.GONE, row(rendered, id).findViewById(R.id.textview_edit).getVisibility());
+    }
+
     private void verifyVisitTypeAndSideEffects(String language, String sideEffectsHeading, List<String> types,
                                                List<String> effects) throws Exception {
         List<String> visitCodes = List.of("new_client", "returning_client", "transfer_in", "visited_another_facility");
@@ -292,17 +446,25 @@ public class PrEPPreferenceHistoryTest {
     }
 
     private void assertHistoryField(View summary, String id, int title, String... values) {
+        assertHistoryField(summary, id, history.getString(title), values);
+    }
+
+    private void assertHistoryField(View summary, String id, String title, String... values) {
         TextView field = historyField(summary, id, title);
-        assertNotNull(id + " " + history.getString(title), field);
+        assertNotNull(id + " " + title, field);
         Spanned text = (Spanned) field.getText();
-        assertEquals(id, history.getString(title) + "\n" + String.join("\n", values) + "\n", text.toString());
+        assertEquals(id, title + "\n" + String.join("\n", values) + "\n", text.toString());
         assertEquals(id, values.length > 1 ? values.length : 0,
                 text.getSpans(0, text.length(), BulletSpan.class).length);
     }
 
     private TextView historyField(View summary, String id, int title) {
+        return historyField(summary, id, history.getString(title));
+    }
+
+    private TextView historyField(View summary, String id, String title) {
         LinearLayout fields = row(summary, id).findViewById(R.id.visit_details_layout);
-        String heading = history.getString(title) + "\n";
+        String heading = title + "\n";
         for (int index = 0; index < fields.getChildCount(); index++) {
             TextView field = (TextView) fields.getChildAt(index);
             if (field.getVisibility() == View.VISIBLE && field.getText().toString().startsWith(heading)) {

@@ -49,15 +49,26 @@ public final class HepatitisCollectionDate {
         return PrepTestResults.HBV.equals(type) || PrepTestResults.HCV.equals(type);
     }
 
+    /** Returns the documented specimen day for the MARP list. */
+    public static LocalDate documentedDay(String profileClient, Map<String, String> row) {
+        return verifiedDay(profileClient, row, false, false);
+    }
+
     /** Returns the proven day for a hepatitis row, or null when the evidence is insufficient. */
     public static LocalDate verifiedDay(String profileClient, Map<String, String> row, boolean prep) {
+        return verifiedDay(profileClient, row, prep, true);
+    }
+
+    private static LocalDate verifiedDay(String profileClient, Map<String, String> row, boolean prep,
+                                         boolean allowVisitDerivedDate) {
         // The register query aliases the client and specimen columns in this order.
         String specimen = row.get(DBConstants.KEY.ENTITY_ID);
         String type = row.get(DBConstants.KEY.HEPATITIS_TEST_TYPE);
         String revision = row.get("form_submission_id");
         String raw = row.get(DBConstants.KEY.TEST_DATE);
         if (StringUtils.isAnyBlank(profileClient, raw)
-                || !profileClient.equals(row.get(DBConstants.KEY.BASE_ENTITY_ID)) || !isHepatitis(type)) {
+                || !profileClient.equals(row.get(DBConstants.KEY.BASE_ENTITY_ID)) || !isHepatitis(type)
+                || (!allowVisitDerivedDate && PrEPHepatitisSpecimens.isLocalSubmission(revision))) {
             return null;
         }
 
@@ -67,6 +78,10 @@ public final class HepatitisCollectionDate {
             }
             if (EXPLICIT_OFFSET.matcher(raw).matches()) {
                 return DateTime.parse(raw).withZone(DateTimeZone.getDefault()).toLocalDate();
+            }
+            // A literal-Z timestamp can come from the visit, leaving the specimen day unverified.
+            if (!allowVisitDerivedDate) {
+                return null;
             }
             if (prep && PrEPHepatitisSpecimens.isLocalSubmission(revision) && raw.endsWith("Z")) {
                 // Screening Card Save serializes the local clock fields with a literal Z.

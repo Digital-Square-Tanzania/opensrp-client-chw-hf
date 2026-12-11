@@ -126,10 +126,20 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         }
         boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
         boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
-        LocalDate collectionDay = hepatitis ? HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult)
-                : testDate == null ? null : testDate.toLocalDate();
+        LocalDate collectionDay;
+        if (!hepatitis) {
+            collectionDay = testDate == null ? null : testDate.toLocalDate();
+        } else if (includeMarp) {
+            collectionDay = HepatitisCollectionDate.documentedDay(baseEntityId, row);
+        } else {
+            collectionDay = HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult);
+        }
         boolean unverifiedHepatitis = hepatitis && collectionDay == null;
-        if (unverifiedHepatitis) {
+        boolean hideDate = includeMarp && unverifiedHepatitis;
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
+                .setVisibility(hideDate ? View.GONE : View.VISIBLE);
+        boolean showUnverifiedLabel = unverifiedHepatitis && !hideDate;
+        if (showUnverifiedLabel) {
             holder.testDate.setText(resultLabelContext(holder).getString(R.string.hepatitis_collection_date_unverified));
         } else {
             holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
@@ -176,7 +186,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         }
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title)
                 .setVisibility(showSpecimen ? View.GONE : View.VISIBLE);
-        boolean wrapDate = showSpecimen || unverifiedHepatitis;
+        boolean wrapDate = showSpecimen || showUnverifiedLabel;
         holder.testDate.setSingleLine(!wrapDate);
         holder.testDate.setMaxLines(wrapDate ? Integer.MAX_VALUE : 1);
         holder.testResult.setSingleLine(!showSpecimen);
@@ -266,9 +276,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                 raw = new JSONObject(raw.toString());
                 PrepCreatinineResults.prepareForm(raw, specimen, PrEPScreeningHivHistory.clinicDay());
             }
-            JSONObject form = new JSONObject(row.isCreatinine()
-                    ? NativeFormLangUtils.getTranslatedString(raw.toString(), requireContext())
-                    : NativeFormLangUtils.getTranslatedString(raw.toString()));
+            JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(raw.toString(), requireContext()));
             if (row.marpLink != null) {
                 String formName = PrepTestResults.HBV.equals(type)
                         ? Constants.FORMS.HEPATITIS_B_RESULTS : Constants.FORMS.HEPATITIS_C_RESULTS;

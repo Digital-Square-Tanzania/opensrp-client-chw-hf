@@ -13,6 +13,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.smartregister.chw.anc.domain.Visit;
 import org.smartregister.chw.anc.domain.VisitDetail;
 
 import java.io.IOException;
@@ -26,6 +27,18 @@ import java.util.Map;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28)
 public class MarpVisitHistoryTest {
+    @Test
+    public void rendersFollowUpCtcEnrollmentInBothLanguages() throws Exception {
+        Map<String, List<VisitDetail>> visit = Map.of("ctc_enrolled", recorded("no"),
+                MarpHts.KITS_DISTRIBUTED, recorded("yes"));
+        Map<String, List<String>> english = rows(visit, Locale.ENGLISH);
+        Map<String, List<String>> swahili = rows(visit, new Locale("sw"));
+        assertEquals(List.of("No"), english.get("Has the client been enrolled in CTC services?"));
+        assertEquals(List.of("Hapana"), swahili.get("Je, mteja ameandikishwa katika huduma za CTC?"));
+        assertEquals(List.of("Yes"), english.get("Received HIV Self-Testing (HIVST) Kit"));
+        assertEquals(List.of("Ndiyo"), swahili.get("Amepewa kitepe cha JIPIME"));
+    }
+
     @Test
     public void projectsNativeCodesInBothLanguagesWithoutUsingTheSavedDisplayLanguage() throws Exception {
         Map<String, List<VisitDetail>> visit = Map.ofEntries(
@@ -113,6 +126,33 @@ public class MarpVisitHistoryTest {
         assertEquals(List.of("No"), english.get("Has the client tested for HIV"));
         assertEquals(List.of("Sexual violence"), english.get("GBV Case Reported"));
         assertEquals(List.of("Not provided"), english.get("VMMC service"));
+    }
+
+    @Test
+    public void reopeningTheSameBiomedicalVisitUsesFormCaptionsForVisitTypeKeysAndConceptIds() throws Exception {
+        JSONArray options = form("kvp_client_status").getJSONObject("step1").getJSONArray("fields")
+                .getJSONObject(0).getJSONArray("options");
+        Map<String, List<String>> expected = Map.of(
+                "new_client", List.of("New", "Mpya"),
+                "transfer_in", List.of("Transfer in", "Amehamia"),
+                "return", List.of("Return", "Marudio"));
+        for (int index = 0; index < options.length(); index++) {
+            JSONObject option = options.getJSONObject(index);
+            String key = option.getString("key");
+            for (String savedValue : List.of(key, option.getString("openmrs_entity_id"))) {
+                Visit saved = new Visit();
+                saved.setVisitDetails(Map.of("client_status", recorded(savedValue)));
+                String original = saved.getVisitDetails().get("client_status").get(0).getJsonDetails();
+                List<String> captions = expected.get(key);
+                for (String android : List.of("en", "sw")) {
+                    RuntimeEnvironment.setQualifiers(android);
+                    assertEquals(List.of(captions.get(0)), rows(saved.getVisitDetails(), Locale.ROOT).get("Visit Type"));
+                    assertEquals(List.of(captions.get(1)),
+                            rows(saved.getVisitDetails(), new Locale("sw")).get("Aina ya hudhurio"));
+                }
+                assertEquals(original, saved.getVisitDetails().get("client_status").get(0).getJsonDetails());
+            }
+        }
     }
 
     private static Map<String, List<String>> rows(Map<String, List<VisitDetail>> details, Locale locale) {

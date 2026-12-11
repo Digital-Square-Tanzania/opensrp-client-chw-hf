@@ -75,7 +75,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       },
       {
@@ -101,7 +101,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "step1:sti_screening": {
@@ -113,7 +113,7 @@
       {
         "key": "prompt_for_further_management",
         "type": "toaster_notes",
-        "text": "Refer for Further Management",
+        "text": "{{sti_further_management_note}}",
         "openmrs_entity_id": "prompt_for_further_management",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",

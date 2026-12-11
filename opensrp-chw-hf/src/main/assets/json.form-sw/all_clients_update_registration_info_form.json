@@ -49,7 +49,7 @@
     }
   },
   "step1": {
-    "title": "Client details",
+    "title": "Taarifa za mteja",
     "fields": [
       {
         "key": "unique_id",
@@ -191,11 +191,11 @@
         "v_max_length": {
           "value": "3",
           "is_fixed_size": "true",
-          "err": "Please enter a valid age"
+          "err": "Tafadhali weka umri sahihi"
         },
         "v_numeric_integer": {
           "value": "true",
-          "err": "Must be a rounded number"
+          "err": "Lazima iwe namba kamili"
         },
         "v_numeric": {
           "value": "true",
@@ -203,7 +203,7 @@
         },
         "v_max": {
           "value": "120",
-          "err": "Umri lazima uwe sawa au zaidi ya 120"
+          "err": "Umri lazima uwe sawa au chini ya 120"
         },
         "relevance": {
           "rules-engine": {
@@ -369,7 +369,7 @@
         "v_max_length": {
           "value": "23",
           "is_fixed_size": "true",
-          "err": "Please enter a valid national id"
+          "err": "Tafadhali weka namba sahihi ya kitambulisho cha taifa"
         },
         "v_required": {
           "value": true,
@@ -405,7 +405,7 @@
         "v_max_length": {
           "value": "17",
           "is_fixed_size": "true",
-          "err": "Please enter a valid voters registration"
+          "err": "Tafadhali weka namba sahihi ya kitambulisho cha mpiga kura"
         },
         "v_regex": {
           "value": "^T-\\d{4}-\\d{4}-\\d{3}-\\d{1}$",
@@ -441,7 +441,7 @@
         "v_max_length": {
           "value": "10",
           "is_fixed_size": "true",
-          "err": "Please enter a valid drivers license number"
+          "err": "Tafadhali weka namba sahihi ya leseni ya udereva"
         },
         "v_regex": {
           "value": "^([0-9]{10})",
@@ -748,7 +748,7 @@
         },
         "v_numeric": {
           "value": "true",
-          "err": "Number must be a total of 10 digits in length"
+          "err": "Namba lazima iwe na tarakimu 10"
         },
         "v_regex": {
           "value": "^(?:0[0-9]{9})?$",

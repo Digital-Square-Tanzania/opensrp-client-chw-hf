@@ -89,12 +89,26 @@ public final class MarpBiomedicalCompletion {
     }
 
     private static boolean htsComplete(Map<String, JSONArray> answers) {
-        // An untouched HTS card has no testing answers. Keep the existing test-answer gate
-        // for a recorded assessment and leave native answer and PrEP evidence rules in place.
         String tested = answer(answers, "tested_hiv");
-        return "yes".equals(tested) || "no".equals(tested) || !hasAny(answers, "tested_hiv",
-                "previous_hiv_testing_method", "other_previous_hiv_testing_method", "testing_site",
-                "hiv_status", "ctc_services", "ctc_number", "kits_distributed");
+        if ("yes".equals(tested) || "no".equals(tested)) {
+            return true;
+        }
+        if (MarpHts.hasTestingAnswers(answers.keySet())) {
+            return false;
+        }
+        boolean hasCtcStatus = answers.containsKey(MarpHts.CTC_SERVICES);
+        boolean hasCtcNumber = answers.containsKey(MarpHts.CTC_NUMBER);
+        boolean kitAnswered = MarpHts.isKitProvisionAnswer(answer(answers, MarpHts.KITS_DISTRIBUTED));
+        String enrollment = answer(answers, MarpHts.CTC_ENROLLED);
+        if (answers.containsKey(MarpHts.CTC_ENROLLED)) {
+            return kitAnswered && ("no".equals(enrollment) && !hasCtcStatus && !hasCtcNumber
+                    || "yes".equals(enrollment) && MarpHts.isCtcEnrolled(answer(answers, MarpHts.CTC_SERVICES))
+                    && StringUtils.isNotBlank(answer(answers, MarpHts.CTC_NUMBER)));
+        }
+        if (hasCtcStatus || hasCtcNumber) {
+            return kitAnswered && !hasCtcStatus && StringUtils.isNotBlank(answer(answers, MarpHts.CTC_NUMBER));
+        }
+        return !answers.containsKey(MarpHts.KITS_DISTRIBUTED) || kitAnswered;
     }
 
     private static boolean hasAny(Map<String, JSONArray> answers, String... keys) {

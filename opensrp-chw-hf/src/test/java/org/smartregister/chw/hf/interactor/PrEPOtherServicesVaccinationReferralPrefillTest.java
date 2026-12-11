@@ -166,7 +166,7 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
             assertProjection(project(app, phone, form, mixed),
                     Set.of("other", VACCINATION, "psychosocial", "legal_service", "iga1", "sti", "rch"),
                     vaccination, other);
-            JSONObject male = PrEPOtherServicesActionHelper.withNewCardOptions(form, "Male", List.of(), Set.of());
+            JSONObject male = PrEPOtherServicesActionHelper.withMaternalOptions(form, "Male", List.of(), Map.of(), false);
             assertProjection(project(app, phone, male, mixed),
                     Set.of("other", VACCINATION, "psychosocial", "legal_service", "iga1", "sti"),
                     vaccination, other);
