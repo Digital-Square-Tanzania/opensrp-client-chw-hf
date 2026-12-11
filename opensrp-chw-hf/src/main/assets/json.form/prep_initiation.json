@@ -1,6 +1,7 @@
 {
   "count": "2",
   "encounter_type": "PrEP Initiation",
+  "properties_file_name": "prep_initiation",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -41,9 +42,17 @@
     },
     "encounter_location": ""
   },
-  "global": {},
+  "global": {
+    "prep_visit_type": "",
+    "prep_supplied_appointment_day": "",
+    "prep_exact_legacy_len": "no",
+    "prep_crcl_earlier_results_available": false,
+    "prep_len_stock_out_available": false,
+    "prep_allergy_reminder": "{{prep_allergy_reminder}}",
+    "prep_allergy_other": "{{prep_allergy_other}}"
+  },
   "step1": {
-    "title": "PrEP Status",
+    "title": "{{prep_initiation_status_heading}}",
     "next": "step2",
     "fields": [
       {
@@ -51,41 +60,41 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_status_not_discontinued",
-        "label": "PrEP status in this visit",
+        "label": "{{prep_status_prompt}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "initiated",
-            "text": "Initiated",
+            "text": "{{prep_status_initiated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "initiated"
           },
           {
             "key": "continuing",
-            "text": "Continuing",
+            "text": "{{prep_status_continuing}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "continuing"
           },
           {
             "key": "re_start",
-            "text": "Re-started",
+            "text": "{{prep_status_re_start}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "re_start"
           },
           {
             "key": "not_initiated",
-            "text": "Not initiated",
+            "text": "{{prep_status_not_initiated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_initiated"
           },
           {
             "key": "discontinued_quit",
-            "text": "Discontinued/Quit",
+            "text": "{{prep_status_discontinued_quit}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "discontinued_quit"
@@ -93,7 +102,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -108,13 +117,13 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_status_was_discontinued",
-        "label": "PrEP status in this visit",
+        "label": "{{prep_status_prompt}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "re_start",
-            "text": "Re-started",
+            "text": "{{prep_status_re_start}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "re_start"
@@ -122,7 +131,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -147,18 +156,91 @@
         }
       },
       {
+        "key": "reasons_not_initiating_prep",
+        "type": "check_box",
+        "label": "{{reasons_not_initiating_prep_prompt}}",
+        "combine_checkbox_option_values": "true",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "reasons_not_initiating_prep",
+        "openmrs_entity_parent": "",
+        "options": [
+          {
+            "key": "out_of_stock",
+            "text": "{{reasons_not_initiating_prep_out_of_stock}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "out_of_stock"
+          },
+          {
+            "key": "not_ready_to_start",
+            "text": "{{reasons_not_initiating_prep_not_ready_to_start}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_ready_to_start"
+          },
+          {
+            "key": "continue_with_counselling",
+            "text": "{{reasons_not_initiating_prep_continue_with_counselling}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "continue_with_counselling"
+          },
+          {
+            "key": "other",
+            "text": "{{reasons_not_initiating_prep_other}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "other"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{reasons_not_initiating_prep_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "other_reason_not_initiating_prep",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "other_reason_not_initiating_prep",
+        "type": "edit_text",
+        "hint": "{{other_reason_not_initiating_prep_hint}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{other_reason_not_initiating_prep_required}}"
+        },
+        "v_regex": {
+          "value": "(?s).*[^\\p{javaWhitespace}\\p{Z}\\u0085].*",
+          "err": "{{other_reason_not_initiating_prep_required}}"
+        },
+        "relevance": {
+          "step1:reasons_not_initiating_prep": {
+            "ex-checkbox": [
+              {
+                "or": [
+                  "other"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
         "key": "original_prep_initiation_date_for_continuing_clients",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "original_prep_initiation_date_for_continuing_clients",
         "type": "date_picker",
-        "hint": "PrEP Initiation Date",
+        "hint": "{{prep_original_initiation_date_label}}",
         "expanded": false,
         "min_date": "today-2y",
         "max_date": "today",
         "v_required": {
           "value": "true",
-          "err": "Please enter the next visit date"
+          "err": "{{prep_original_initiation_date_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -173,27 +255,27 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "pregnancy_breast_feeding_status",
-        "label": "Pregnancy and Breastfeeding status",
+        "label": "{{prep_initiation_pregnancy_status}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "pregnant",
-            "text": "Pregnant",
+            "text": "{{prep_initiation_pregnant}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "pregnant"
           },
           {
             "key": "breast_feeding",
-            "text": "Breastfeeding",
+            "text": "{{prep_initiation_breastfeeding}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "breast_feeding"
           },
           {
             "key": "none",
-            "text": "None",
+            "text": "{{prep_initiation_neither}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "none"
@@ -201,7 +283,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -214,14 +296,295 @@
     ]
   },
   "step2": {
-    "title": "PrEP Initiation",
+    "title": "{{prep_initiation_details_heading}}",
     "fields": [
+      {
+        "key": "prep_crcl_use_earlier_result",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_use_earlier_result",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_crcl_use_earlier_result}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_crcl_use_earlier_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes",
+            "openmrs_entity_parent": ""
+          },
+          {
+            "key": "no",
+            "text": "{{prep_crcl_use_earlier_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no",
+            "openmrs_entity_parent": ""
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_select_earlier_result",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_select_earlier_result",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_crcl_select_earlier_result}}",
+        "options": [],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_earlier_result_required}}"
+        }
+      },
+      {
+        "key": "prep_preferred_type",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_preferred_type",
+        "label": "{{prep_preferred_type_prompt}}",
+        "text_color": "#000000",
+        "type": "native_radio",
+        "options": [
+          {
+            "key": "oral_prep",
+            "text": "{{prep_preferred_type_oral}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "oral_prep"
+          },
+          {
+            "key": "len_injection",
+            "text": "{{prep_preferred_type_len}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "len_injection"
+          },
+          {
+            "key": "other",
+            "text": "{{prep_preferred_type_other}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "other"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_preferred_type_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_preferred_type_other_specification",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_preferred_type_other_specification",
+        "type": "edit_text",
+        "hint": "{{prep_preferred_type_other_hint}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_preferred_type_other_required}}"
+        },
+        "v_regex": {
+          "value": "(?s).*[^\\p{javaWhitespace}\\p{Z}\\u0085].*",
+          "err": "{{prep_preferred_type_other_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_medicine_allergy",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_medicine_allergy",
+        "type": "native_radio",
+        "label": "{{prep_medicine_allergy_prompt}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_allergy_yes}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_allergy_no}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_allergy_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_allergy_medicines",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_allergy_medicines",
+        "type": "check_box",
+        "label": "{{prep_allergy_medicines_prompt}}",
+        "combine_checkbox_option_values": "true",
+        "options": [
+          {
+            "key": "tdf_ftc",
+            "text": "TDF/FTC",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "tdf_ftc"
+          },
+          {
+            "key": "len",
+            "text": "LEN",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "len"
+          },
+          {
+            "key": "other",
+            "text": "{{prep_allergy_other}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "other"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_allergy_medicines_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_allergy_other_medicine",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_allergy_other_medicine",
+        "type": "edit_text",
+        "hint": "{{prep_allergy_other_medicine_hint}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_allergy_other_medicine_required}}"
+        },
+        "v_regex": {
+          "value": "(?s).*[^\\p{javaWhitespace}\\p{Z}\\u0085].*",
+          "err": "{{prep_allergy_other_medicine_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_len_stock_out",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_len_stock_out",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_len_stock_out}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_len_stock_out_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_len_stock_out_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_len_no_medicine_supplied",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_len_no_medicine_supplied",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_len_no_medicine_supplied}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_len_stock_out_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_len_stock_out_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_len_stock_out_confirm_supply}}"
+        }
+      },
       {
         "key": "prep_drug_offered",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_drug_offered",
-        "label": "Type of PrEP drug offered",
+        "label": "{{prep_drug_offered_prompt}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -233,15 +596,15 @@
             "openmrs_entity_id": "tdf_ftc"
           },
           {
-            "key": "injectable",
-            "text": "Injectable",
+            "key": "len",
+            "text": "{{prep_drug_offered_len}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
-            "openmrs_entity_id": "injectable"
+            "openmrs_entity_id": "len"
           },
           {
             "key": "other_drugs",
-            "text": "Other Drugs",
+            "text": "{{prep_drug_offered_other_drugs}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other_drugs"
@@ -249,7 +612,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -260,15 +623,42 @@
         }
       },
       {
+        "key": "prep_allergy_dispensing_reminder",
+        "type": "toaster_notes",
+        "text": "{{prep_allergy_reminder}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "calculation": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-dynamic": [
+                {
+                  "name": "step2_prep_allergy_dispensing_reminder",
+                  "priority": 1,
+                  "condition": "!step2_prep_allergy_medicines.isEmpty()",
+                  "actions": "medicines = new java.util.ArrayList();\nif (step2_prep_allergy_medicines.contains('tdf_ftc')) { medicines.add('TDF/FTC'); }\nif (step2_prep_allergy_medicines.contains('len')) { medicines.add('LEN'); }\nif (step2_prep_allergy_medicines.contains('other')) {\n  medicines.add(step2_prep_allergy_other_medicine.trim().isEmpty()\n    ? global_prep_allergy_other : step2_prep_allergy_other_medicine);\n}\ncalculation = global_prep_allergy_reminder.replace('{medicines}', android.text.TextUtils.join(', ', medicines));"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
         "key": "other_prep_drug_offered",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_prep_drug_offered",
         "type": "edit_text",
-        "hint": "Other PrEP Drug Offered",
+        "hint": "{{other_prep_drug_offered_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the other PrEP drug Offered"
+          "err": "{{prep_other_drug_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -284,14 +674,14 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_pills_number",
         "type": "edit_text",
-        "hint": "Number of PrEP pills dispensed",
+        "hint": "{{prep_pills_count_label}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the number"
+          "err": "{{prep_pills_count_required}}"
         },
         "v_numeric": {
           "value": "true",
-          "err": "Please enter the number"
+          "err": "{{prep_pills_count_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -302,7 +692,55 @@
         },
         "v_max": {
           "value": "90",
-          "err": "Number of pills must be equal to or less than  90"
+          "err": "{{prep_pills_max_90}}"
+        }
+      },
+      {
+        "key": "prep_dispensing_date",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_dispensing_date",
+        "type": "date_picker",
+        "hint": "{{prep_dispensing_date_hint}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_dispensing_date_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_days_supplied",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_days_supplied",
+        "type": "edit_text",
+        "hint": "{{prep_days_supplied_hint}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_days_supplied_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_days_supplied_range}}"
+        },
+        "v_regex": {
+          "value": "0*(?:[1-9][0-9]?|[12][0-9]{2}|3[0-5][0-9]|36[0-5])",
+          "err": "{{prep_days_supplied_range}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
         }
       },
       {
@@ -310,20 +748,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_adherence",
-        "label": "PrEP adherence",
+        "label": "{{prep_adherence_prompt}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "good",
-            "text": "Good",
+            "text": "{{prep_adherence_good}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "good"
           },
           {
             "key": "poor",
-            "text": "Poor",
+            "text": "{{prep_adherence_poor}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "poor"
@@ -331,7 +769,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_preferred_type_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -344,7 +782,7 @@
       {
         "key": "poor_prep_adherence_reason",
         "type": "check_box",
-        "label": "Reasons for poor PrEP adherence",
+        "label": "{{poor_prep_adherence_reason_prompt}}",
         "combine_checkbox_option_values": "true",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "poor_prep_adherence_reason",
@@ -355,56 +793,56 @@
         "options": [
           {
             "key": "forgotten",
-            "text": "Forgotten",
+            "text": "{{poor_prep_adherence_reason_forgotten}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "forgotten"
           },
           {
             "key": "lost_out_of_drugs",
-            "text": "Lost/run out of drugs",
+            "text": "{{poor_prep_adherence_reason_lost_out_of_drugs}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "lost_out_of_drugs"
           },
           {
             "key": "pill_burden",
-            "text": "Pill burden",
+            "text": "{{poor_prep_adherence_reason_pill_burden}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "pill_burden"
           },
           {
             "key": "side_effects",
-            "text": "Side effects",
+            "text": "{{poor_prep_adherence_reason_side_effects}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "side_effects"
           },
           {
             "key": "stigma",
-            "text": "Stigma",
+            "text": "{{poor_prep_adherence_reason_stigma}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "stigma"
           },
           {
             "key": "not_at_risk",
-            "text": "Not at risk",
+            "text": "{{poor_prep_adherence_reason_not_at_risk}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_at_risk"
           },
           {
             "key": "kvp_mobility",
-            "text": "Mobility",
+            "text": "{{prep_adherence_mobility}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "kvp_mobility"
           },
           {
             "key": "others",
-            "text": "Other",
+            "text": "{{poor_prep_adherence_reason_others}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "others"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select at least one"
+          "err": "{{poor_prep_adherence_reason_required}}"
         },
         "relevance": {
           "step2:prep_adherence": {
@@ -419,10 +857,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_poor_prep_adherence_reason",
         "type": "edit_text",
-        "hint": "Other(Specify)",
+        "hint": "{{other_poor_prep_adherence_reason_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{other_poor_prep_adherence_reason_required}}"
         },
         "relevance": {
           "step2:poor_prep_adherence_reason": {
@@ -439,7 +877,7 @@
       {
         "key": "prep_side_effects",
         "type": "check_box",
-        "label": "PrEP side effects",
+        "label": "{{prep_side_effects_prompt}}",
         "combine_checkbox_option_values": "true",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "prep_side_effects",
@@ -451,56 +889,77 @@
         "options": [
           {
             "key": "nausea",
-            "text": "Nausea",
+            "text": "{{prep_side_effects_nausea}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "nausea"
           },
           {
             "key": "abdominal_pain",
-            "text": "Abdominal pain",
+            "text": "{{prep_side_effects_abdominal_pain}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "abdominal_pain"
           },
           {
             "key": "headache",
-            "text": "Headache",
+            "text": "{{prep_side_effects_headache}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "headache"
           },
           {
             "key": "diarrhea",
-            "text": "Diarrhea",
+            "text": "{{prep_side_effects_diarrhea}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "diarrhea"
           },
           {
             "key": "loss_of_appetite",
-            "text": "Loss of appetite",
+            "text": "{{prep_side_effects_loss_of_appetite}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "loss_of_appetite"
           },
           {
             "key": "dizziness",
-            "text": "Dizziness",
+            "text": "{{prep_side_effects_dizziness}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "dizziness"
           },
           {
+            "key": "mild_swelling_at_injection_site",
+            "text": "{{prep_side_effects_mild_swelling_at_injection_site}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "mild_swelling_at_injection_site",
+            "requires_prep_len": true
+          },
+          {
+            "key": "pain_at_injection_site",
+            "text": "{{prep_side_effects_pain_at_injection_site}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "pain_at_injection_site",
+            "requires_prep_len": true
+          },
+          {
+            "key": "itching_at_injection_site",
+            "text": "{{prep_side_effects_itching_at_injection_site}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "itching_at_injection_site",
+            "requires_prep_len": true
+          },
+          {
             "key": "others",
-            "text": "Others",
+            "text": "{{prep_side_effects_others}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "others"
           },
           {
             "key": "no_side_effects",
-            "text": "No side effects",
+            "text": "{{prep_side_effects_no_side_effects}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no_side_effects"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select at least one"
+          "err": "{{prep_side_effects_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -516,10 +975,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_prep_side_effects",
         "type": "edit_text",
-        "hint": "Other(Specify)",
+        "hint": "{{other_prep_side_effects_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{other_prep_side_effects_required}}"
         },
         "relevance": {
           "step2:prep_side_effects": {
@@ -536,7 +995,7 @@
       {
         "key": "reasons_stopping_prep",
         "type": "check_box",
-        "label": "Reason(s) for stopping PrEP medication",
+        "label": "{{reasons_stopping_prep_prompt}}",
         "combine_checkbox_option_values": "true",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "reasons_stopping_prep",
@@ -548,38 +1007,56 @@
         "options": [
           {
             "key": "hiv_positive",
-            "text": "HIV positive",
+            "text": "{{reasons_stopping_prep_hiv_positive}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "hiv_positive"
           },
           {
             "key": "side_effect_or_allergy",
-            "text": "Drugs side effect or allergy",
+            "text": "{{reasons_stopping_prep_side_effect_or_allergy}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "side_effect_or_allergy"
           },
           {
+            "key": "severe_adverse_event",
+            "text": "{{reasons_stopping_prep_severe_adverse_event}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "severe_adverse_event"
+          },
+          {
+            "key": "kidney_problem",
+            "text": "{{reasons_stopping_prep_kidney_problem}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "kidney_problem"
+          },
+          {
             "key": "poor_adherence",
-            "text": "Poor adherence",
+            "text": "{{reasons_stopping_prep_poor_adherence}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "poor_adherence"
           },
           {
-            "key": "not_at_risk",
-            "text": "Client has stopped, not at risk",
+            "key": "client_decision",
+            "text": "{{reasons_stopping_prep_client_decision}}",
             "openmrs_entity": "concept",
-            "openmrs_entity_id": "not_at_risk"
+            "openmrs_entity_id": "client_decision"
           },
           {
             "key": "others",
-            "text": "Others (Specify)",
+            "text": "{{reasons_stopping_prep_others}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "others"
+          },
+          {
+            "key": "not_at_risk",
+            "text": "{{reasons_stopping_prep_not_at_risk}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_at_risk"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select at least one"
+          "err": "{{prep_stopping_reason_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -595,10 +1072,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_reason_stopping_prep",
         "type": "edit_text",
-        "hint": "Other reason",
+        "hint": "{{other_reason_stopping_prep_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the reason"
+          "err": "{{prep_other_stopping_reason_required}}"
         },
         "relevance": {
           "step2:reasons_stopping_prep": {
@@ -661,13 +1138,13 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "next_visit_date",
         "type": "date_picker",
-        "hint": "Next visit date",
+        "hint": "{{prep_initiation_next_visit_date}}",
         "expanded": false,
         "min_date": "today",
         "max_date": "today+1y",
         "v_required": {
           "value": "true",
-          "err": "Please enter the next visit date"
+          "err": "{{prep_initiation_next_visit_date_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -680,12 +1157,12 @@
           {
             "type": "date",
             "ex": "greaterThanEqualTo(., step2:minimum_date_for_next_visit)",
-            "err": "Date should be within 3 days of the medication provided"
+            "err": "{{prep_initiation_next_visit_date_range}}"
           },
           {
             "type": "date",
             "ex": "lessThanEqualTo(., step2:maximum_date_for_next_visit)",
-            "err": "Date should be within 3 days of the medication provided"
+            "err": "{{prep_initiation_next_visit_date_range}}"
           }
         ]
       }

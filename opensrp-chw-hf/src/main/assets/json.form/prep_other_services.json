@@ -1,6 +1,12 @@
 {
   "count": "1",
   "encounter_type": "PrEP Other Services",
+  "properties_file_name": "prep_other_services",
+  "prep_condom_prefill_notice": {
+    "key": "prep_condom_prefill_notice",
+    "type": "label",
+    "text": "{{condom_prefill_notice}}"
+  },
   "entity_id": "",
   "metadata": {
     "start": {
@@ -41,29 +47,41 @@
     },
     "encounter_location": ""
   },
-  "global": {},
+  "global": {
+    "prep_supplied_appointment_guidance": "{{prep_supplied_appointment_guidance}}",
+    "prep_supplied_appointment_range_error": "{{prep_supplied_appointment_range_error}}",
+    "next_visit_date_future": "{{next_visit_date_future}}",
+    "prep_appointment_correct_supply": "{{prep_appointment_correct_supply}}",
+    "prep_appointment_correct_stock_out": "{{prep_appointment_correct_stock_out}}",
+    "prep_legacy_pep_referral": "{{referrals_legacy_pep}}",
+    "prep_stock_out_referral_active": false,
+    "prep_stock_out_referral_required": "{{prep_stock_out_referral_required}}",
+    "prep_stock_out_appointment_guidance": "{{prep_stock_out_appointment_guidance}}",
+    "prep_elapsed_appointment_guidance": "{{prep_elapsed_appointment_guidance}}",
+    "prep_appointment_elapsed_window": "{{prep_appointment_elapsed_window}}"
+  },
   "step1": {
-    "title": "PrEP Other Services",
+    "title": "{{prep_other_services_title}}",
     "fields": [
       {
         "key": "health_edu_sti_provided",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "health_edu_sti_provided",
-        "label": "Health education on sexually transmitted infection provided?",
+        "label": "{{prep_other_services_sti_education}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{prep_other_services_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{prep_other_services_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -71,7 +89,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         }
       },
       {
@@ -79,27 +97,27 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sti_rti_screening",
-        "label": "Screened for STI/RTI",
+        "label": "{{prep_other_services_sti_screening}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "positive",
-            "text": "Positive",
+            "text": "{{prep_other_services_sti_positive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "positive"
           },
           {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{prep_other_services_sti_negative}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
           },
           {
             "key": "not_screened",
-            "text": "Not Screened",
+            "text": "{{prep_other_services_sti_not_screened}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_screened"
@@ -107,7 +125,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         }
       },
       {
@@ -115,20 +133,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sti_rti_treatment",
-        "label": "STI/RTI treatment",
+        "label": "{{prep_other_services_sti_treatment}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "treated",
-            "text": "Treated",
+            "text": "{{prep_other_services_sti_treated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "treated"
           },
           {
             "key": "not_treated",
-            "text": "Not Treated",
+            "text": "{{prep_other_services_sti_not_treated}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_treated"
@@ -136,7 +154,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         },
         "relevance": {
           "step1:sti_rti_screening": {
@@ -150,20 +168,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "condoms_given",
-        "label": "Was the client given condoms?",
+        "label": "{{condoms_given_label}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{condoms_given_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{condoms_given_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -171,7 +189,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         }
       },
       {
@@ -181,20 +199,20 @@
         "openmrs_entity_id": "type_of_issued_condoms",
         "type": "check_box",
         "combine_checkbox_option_values": "true",
-        "label": "Select the type of condoms issued",
+        "label": "{{condoms_issued_type_label}}",
         "label_text_style": "normal",
         "text_color": "#C0C0C0",
         "options": [
           {
             "key": "male_condoms",
-            "text": "Male Condoms",
+            "text": "{{condoms_issued_type_male}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "male_condoms"
           },
           {
             "key": "female_condoms",
-            "text": "Female Condoms",
+            "text": "{{condoms_issued_type_female}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "female_condoms"
@@ -202,7 +220,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_other_services_answer_required}}"
         },
         "relevance": {
           "step1:condoms_given": {
@@ -217,18 +235,18 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_male_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Male condoms issued (Pieces)",
+        "hint": "{{male_condoms_count_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{prep_condom_count_numeric}}"
         },
         "v_min": {
           "value": "0",
-          "err": "The number must be equal or greater than 0"
+          "err": "{{prep_condom_count_min}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{prep_condom_count_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -248,18 +266,18 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_female_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Female condoms issued (Pieces)",
+        "hint": "{{female_condoms_count_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{prep_condom_count_numeric}}"
         },
         "v_min": {
           "value": "0",
-          "err": "The number must be equal or greater than 0"
+          "err": "{{prep_condom_count_min}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{prep_condom_count_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -274,19 +292,67 @@
         }
       },
       {
-        "key": "iec_sbcc_materials",
+        "key": "prep_iec_communication_channels",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
-        "openmrs_entity_id": "iec_sbcc_materials",
+        "openmrs_entity_id": "prep_iec_communication_channels",
+        "type": "check_box",
+        "label": "{{iec_communication_channels_label}}",
+        "combine_checkbox_option_values": "true",
+        "label_text_style": "normal",
+        "text_color": "#C0C0C0",
+        "options": [
+          {
+            "key": "leaflets",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "leaflets",
+            "text": "{{iec_communication_channel_leaflets}}"
+          },
+          {
+            "key": "health_care_provider",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "health_care_provider",
+            "text": "{{iec_communication_channel_health_care_provider}}"
+          },
+          {
+            "key": "television",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "television",
+            "text": "{{iec_communication_channel_television}}"
+          },
+          {
+            "key": "other",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "other",
+            "text": "{{iec_communication_channel_other}}"
+          }
+        ]
+      },
+      {
+        "key": "prep_iec_communication_channel_other",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_iec_communication_channel_other",
         "type": "edit_text",
-        "hint": "Number of IEC/SBCC materials provided to the client",
-        "v_numeric": {
-          "value": "true",
-          "err": "Please enter the number"
-        },
+        "hint": "{{iec_communication_channel_other_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please enter the number"
+          "err": "{{iec_communication_channel_other_required}}"
+        },
+        "relevance": {
+          "step1:prep_iec_communication_channels": {
+            "ex-checkbox": [
+              {
+                "or": [
+                  "other"
+                ]
+              }
+            ]
+          }
         }
       },
        {
@@ -294,44 +360,48 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services",
-        "label": "Other Services provided to a Client",
+        "label": "{{services_label}}",
         "text_color": "#000000",
         "type": "check_box",
+        "v_required": {
+          "value": "true",
+          "err": "{{iec_communication_channels_required}}"
+        },
         "exclusive": [
           "none"
         ],
         "options": [
           {
             "key": "rch",
-            "text": "RCH",
+            "text": "{{services_rch}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "rch"
           },
           {
             "key": "mental_health",
-            "text": "Mental health",
+            "text": "{{services_mental_health}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "mental_health"
           },
           {
             "key": "vaccine",
-            "text": "Vaccination (Specify)",
+            "text": "{{services_vaccine}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "vaccine"
           },
           {
             "key": "other",
-            "text": "Other (Specify)",
+            "text": "{{services_other}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other"
           },
           {
             "key": "none",
-            "text": "None",
+            "text": "{{checklist_none}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "none"
@@ -344,10 +414,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services_and_referrals",
         "type": "edit_text",
-        "hint": "Other",
+        "hint": "{{services_other_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services": {
@@ -367,10 +437,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services_and_referrals_vaccine",
         "type": "edit_text",
-        "hint": "Specify Vaccination",
+        "hint": "{{specify_vaccination_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services": {
@@ -389,72 +459,76 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services_and_referral",
-        "label": "Referrals provided to a client",
+        "label": "{{referrals_label}}",
         "text_color": "#000000",
         "type": "check_box",
+        "v_required": {
+          "value": "true",
+          "err": "{{iec_communication_channels_required}}"
+        },
         "exclusive": [
           "none"
         ],
         "options": [
           {
             "key": "rch",
-            "text": "RCH",
+            "text": "{{referrals_rch}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "rch"
           },
           {
             "key": "psychosocial",
-            "text": "Psychosocial",
+            "text": "{{referrals_psychosocial}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "psychosocial"
           },
           {
             "key": "legal_service",
-            "text": "Legal services",
+            "text": "{{referrals_legal_service}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "legal_service"
           },
           {
             "key": "iga1",
-            "text": "IGA",
+            "text": "{{referrals_iga}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "iga1"
           },
           {
-            "key": "pep",
-            "text": "PEP",
+            "key": "prep",
+            "text": "{{referrals_prep}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
-            "openmrs_entity_id": "pep"
+            "openmrs_entity_id": "prep"
           },
           {
             "key": "sti",
-            "text": "STI",
+            "text": "{{referrals_sti}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "sti"
           },
           {
             "key": "vaccination",
-            "text": "Vaccination (Specify)",
+            "text": "{{services_vaccine}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "vaccination"
           },
           {
             "key": "other",
-            "text": "Other (Specify)",
+            "text": "{{referrals_other}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other"
           },
           {
             "key": "none",
-            "text": "None",
+            "text": "{{checklist_none}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "none"
@@ -467,10 +541,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "services_and_referral_other",
         "type": "edit_text",
-        "hint": "Other",
+        "hint": "{{referrals_other_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services_and_referral": {
@@ -490,10 +564,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "vaccination",
         "type": "edit_text",
-        "hint": "Specify Vaccination",
+        "hint": "{{specify_vaccination_hint}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify"
+          "err": "{{iec_communication_channel_other_required}}"
         },
         "relevance": {
           "step1:services_and_referral": {
@@ -506,6 +580,35 @@
             ]
           }
         }
+      },
+      {
+        "key": "prep_appointment_guidance",
+        "type": "label",
+        "text": "{{prep_appointment_guidance}}",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": ""
+      },
+      {
+        "key": "next_visit_date",
+        "type": "date_picker",
+        "hint": "{{next_visit_date_label}}",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "next_visit_date",
+        "expanded": false,
+        "min_date": "today+1d",
+        "v_required": {
+          "value": "true",
+          "err": "{{next_visit_date_required}}"
+        },
+        "constraints": [
+          {
+            "type": "date",
+            "ex": "",
+            "err": "{{next_visit_date_future}}"
+          }
+        ]
       }
     ]
   }

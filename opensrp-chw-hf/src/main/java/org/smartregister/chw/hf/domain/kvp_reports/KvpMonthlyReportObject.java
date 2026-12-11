@@ -2,10 +2,10 @@ package org.smartregister.chw.hf.domain.kvp_reports;
 
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.hf.dao.ReportDao;
 import org.smartregister.chw.hf.domain.ReportObject;
 
 import java.util.Date;
+import java.util.Map;
 
 public class KvpMonthlyReportObject extends ReportObject {
 
@@ -25,58 +25,31 @@ public class KvpMonthlyReportObject extends ReportObject {
             "ME", "KE"
     };
 
-    private final Date reportDate;
-    private JSONObject jsonObject;
-
     public KvpMonthlyReportObject(Date reportDate) {
         super(reportDate);
-        this.reportDate = reportDate;
     }
 
     @Override
     public JSONObject getIndicatorData() throws JSONException {
-        jsonObject = new JSONObject();
-        for (String questionGroup : kvpQuestionsGroups) {   //rows
-            for (String ageGroup : kvpAgeGroups) {  //columns
-                for (String kvpGroup : kvpGroups) {
-                    for (String genderGroup : kvpGenderGroups) {  //concstenate rows columns and gendergroup
-                        jsonObject.put("kvp" + "-" + questionGroup + "-" + ageGroup + "-" + kvpGroup + "-" + genderGroup,
-                                ReportDao.getReportPerIndicatorCode("kvp" + "-" + questionGroup + "-" + ageGroup + "-" + kvpGroup + "-" + genderGroup, reportDate));
+        Map<String, Integer> tallies = KvpMonthlyReportTallies.read(getReportDate());
+        JSONObject jsonObject = new JSONObject();
+        for (String question : kvpQuestionsGroups) {
+            int questionTotal = 0;
+            for (String group : kvpGroups) {
+                int groupTotal = 0;
+                for (String age : kvpAgeGroups) {
+                    for (String gender : kvpGenderGroups) {
+                        String code = "kvp-" + question + "-" + age + "-" + group + "-" + gender;
+                        int value = tallies.getOrDefault(code, 0);
+                        jsonObject.put(code, value);
+                        groupTotal += value;
                     }
                 }
+                jsonObject.put("kvp-" + question + "-" + group + "-jumla-both-ME-KE", groupTotal);
+                questionTotal += groupTotal;
             }
+            jsonObject.put("kvp-" + question + "-jumla-kuu", questionTotal);
         }
-        // get total of all Male & Female in Qn 2 & 7
-        //and the whole total for both of them
-        funcGetTotal();
-
         return jsonObject;
     }
-
-    private int getTotalPerEachIndicator(String question, String kvpgroup) throws JSONException {
-        int totalOfGenderGiven = 0;
-        int returnedValue = 0;
-        for (String age : kvpAgeGroups) {
-            totalOfGenderGiven += (ReportDao.getReportPerIndicatorCode("kvp" + "-"
-                    + question + "-" + age + "-" + kvpgroup + "-" + "ME", reportDate)
-                    + ReportDao.getReportPerIndicatorCode("kvp" + "-"
-                    + question + "-" + age + "-" + kvpgroup + "-" + "KE", reportDate));
-            jsonObject.put("kvp" + "-" + question + "-" + kvpgroup + "-jumla-both-ME-KE", totalOfGenderGiven);  //display the total for both gender
-            returnedValue = totalOfGenderGiven;
-        }
-        return returnedValue;
-    }
-
-
-    private void funcGetTotal() throws JSONException {
-        int totalofthewholekvpgroup = 0;
-        for (String question : kvpQuestionsGroups) {
-            for (String kvpGroup : kvpGroups) {
-                totalofthewholekvpgroup += getTotalPerEachIndicator(question, kvpGroup);
-                jsonObject.put("kvp" + "-" + question + "-jumla-kuu", totalofthewholekvpgroup); //total for all kvp groups
-            }
-            totalofthewholekvpgroup = 0;
-        }
-    }
-
 }

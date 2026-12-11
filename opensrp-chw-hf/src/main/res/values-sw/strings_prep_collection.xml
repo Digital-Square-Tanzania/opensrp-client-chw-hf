@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_creatinine_occupied_day">Mteja huyu tayari ana sampuli ya kreatinini iliyorekodiwa kwa tarehe hiyo ya ukusanyaji. Fungua Uchunguzi tena uhakiki tarehe iliyoandikwa, au tumia sampuli iliyopo kwenye Majibu ya vipimo.</string>
+    <string name="prep_creatinine_replacement_before_original">Sampuli mbadala lazima ichukuliwe baada ya sampuli ya awali. Fungua Uchunguzi tena uhakiki tarehe iliyoandikwa ya kuchukua sampuli mbadala.</string>
+    <string name="prep_creatinine_projection_held">Sehemu ya hudhurio hili ilichakatwa kabla ya kugundua mgongano wa tarehe ya sampuli. Hakiki hudhurio na sampuli zilizopo kabla ya kujaribu tena.</string>
+</resources>

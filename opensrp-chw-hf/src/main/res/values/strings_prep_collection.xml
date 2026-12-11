@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_creatinine_occupied_day">This client already has a creatinine specimen recorded for that collection date. Reopen Screening and check the documented date, or use the existing specimen in Test Results.</string>
+    <string name="prep_creatinine_replacement_before_original">The replacement specimen must be collected after the original specimen. Reopen Screening and check the documented replacement date.</string>
+    <string name="prep_creatinine_projection_held">Part of this visit was processed before the specimen date conflict was found. Review the existing visit and specimen before retrying.</string>
+</resources>

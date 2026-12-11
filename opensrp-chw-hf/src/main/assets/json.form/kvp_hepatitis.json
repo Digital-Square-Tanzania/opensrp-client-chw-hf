@@ -1,6 +1,7 @@
 {
   "count": "1",
   "encounter_type": "KVP Hepatitis",
+  "properties_file_name": "marp_biomedical",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -43,7 +44,7 @@
   },
   "global": {},
   "step1": {
-    "title": "Hepatitis B&C",
+    "title": "{{marp_hepatitis_form_title}}",
     "fields": [
       {
         "key": "hep_b_testing",
@@ -51,25 +52,25 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_b_testing",
         "type": "native_radio",
-        "label": "Has a client been tested for Hepatitis B virus (HBV)",
+        "label": "{{hbv_tested_label}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
 
           {
             "key": "no",
-            "text": "No",
+            "text": "{{hepatitis_no}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       },
       {
@@ -78,24 +79,24 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_b_testing_given",
         "type": "native_radio",
-        "label": "HBV result returned?",
+        "label": "{{hbv_result_returned_label}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{hepatitis_waiting}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -112,25 +113,24 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_b_result",
         "type": "native_radio",
-        "label": "Client HBV test result",
+        "label": "{{hbv_test_result_label}}",
         "options": [
           {
-            "key": "positive",
-            "text": "Positive",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "positive"
-          },
-
-          {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{hepatitis_negative}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "positive",
+            "text": "{{hepatitis_positive}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -146,24 +146,24 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_c_testing",
         "type": "native_radio",
-        "label": "Has a client been tested for Hepatitis C virus (HCV)",
+        "label": "{{hcv_tested_label}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{hepatitis_no}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       },
       {
@@ -172,25 +172,25 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_c_testing_given",
         "type": "native_radio",
-        "label": "HCV result returned?",
+        "label": "{{hcv_result_returned_label}}",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{hepatitis_yes}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
 
           {
             "key": "no",
-            "text": "No,waiting result",
+            "text": "{{hepatitis_waiting}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -207,25 +207,24 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hep_c_result",
         "type": "native_radio",
-        "label": "Client HCV test result",
+        "label": "{{hcv_test_result_label}}",
         "options": [
           {
-            "key": "positive",
-            "text": "Positive",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "positive"
-          },
-
-          {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{hepatitis_negative}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "positive",
+            "text": "{{hepatitis_positive}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "rules-engine": {

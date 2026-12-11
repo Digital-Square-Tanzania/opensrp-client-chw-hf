@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_history_preference_question">What type of PrEP does the client prefer?</string>
+    <string name="prep_history_preference_oral">Oral PrEP (tablets)</string>
+    <string name="prep_history_preference_len">LEN (injection)</string>
+    <string name="prep_history_preference_other">Other</string>
+    <string name="prep_history_preference_specification">Specify the preferred PrEP type</string>
+</resources>

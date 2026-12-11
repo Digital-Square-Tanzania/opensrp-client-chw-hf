@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="marp_hts_ctc_id_format_error">Namba ya CTC lazima iwe na tarakimu 14 (00-00-0000-000000)</string>
+</resources>

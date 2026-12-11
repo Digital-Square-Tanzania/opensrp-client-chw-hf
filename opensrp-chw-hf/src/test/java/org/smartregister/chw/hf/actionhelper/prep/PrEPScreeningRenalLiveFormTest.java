@@ -1,0 +1,189 @@
+package org.smartregister.chw.hf.actionhelper.prep;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.open;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.widget;
+import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
+
+import android.app.Application;
+import android.os.Looper;
+import android.preference.PreferenceManager;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.TextView;
+
+import com.vijay.jsonwizard.R;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowLooper;
+import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 28)
+public class PrEPScreeningRenalLiveFormTest {
+    private static final String BELOW = "prep_crcl_below_60";
+    private static final String NORMAL = "prep_crcl_at_least_60";
+    private static final String LAB = "prep_crcl_lab_ml_min";
+
+    @Test
+    public void ordinaryVisitNeverDefaultsCollectionDayAndStillClearsStaleLegacyDate() throws Exception {
+        for (String language : Arrays.asList("en", "sw")) {
+            JSONObject current = screening(language);
+            current.getJSONObject("global").put("prep_crcl_ordinary", true);
+            JSONObject savedNotScreened;
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(current)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                openAvailableResult(activity);
+                settle(activity);
+                assertEquals("", testDate(activity));
+                JSONObject collection = getFieldJSONObject(activity.getmJSONObject().getJSONObject("step1")
+                        .getJSONArray("fields"), "prep_crcl_collection_day");
+                assertFalse(collection.has("calculation"));
+                assertEquals("", collection.optString("value"));
+
+                select(activity, "crcl_result_given", "no");
+                settle(activity);
+                assertEquals("", testDate(activity));
+                select(activity, "tested_crcl", "no");
+                settle(activity);
+                assertEquals(language + " explicit Not Screened", "", testDate(activity));
+                savedNotScreened = new JSONObject(activity.getmJSONObject().toString());
+                testDateField(savedNotScreened).put("value", "19-11-2026");
+
+                select(activity, "tested_crcl", "yes");
+                settle(activity);
+                assertEquals("", testDate(activity));
+            }
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(savedNotScreened)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                settle(activity);
+                assertEquals(language + " stale Not Screened reload", "", testDate(activity));
+            }
+
+            JSONObject historical = screening(language);
+            historical.getJSONObject("global").put("prep_crcl_ordinary", false);
+            testDateField(historical).put("value", "19-11-2026");
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(historical)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                select(activity, "diabetes_screening", "not_screened");
+                select(activity, "hypertension_screening", "not_screened");
+                select(activity, "kidney_disease", "no_disease");
+                select(activity, "nephrotoxic_drugs", "no");
+                select(activity, "tested_crcl", "no");
+                settle(activity);
+                assertEquals("19-11-2026", testDate(activity));
+            }
+        }
+    }
+
+    private static String testDate(KvpJsonWizardFormActivity activity) throws Exception {
+        return testDateField(activity.getmJSONObject()).optString("value");
+    }
+
+    private static JSONObject testDateField(JSONObject form) throws Exception {
+        return getFieldJSONObject(form.getJSONObject("step1").getJSONArray("fields"), "crcl_test_date");
+    }
+
+    @Test
+    public void rejectedRenalEditsClearVisibleResultsAndValidEditsRestoreThem() throws Exception {
+        for (String language : Arrays.asList("en", "sw")) {
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                openAvailableResult(activity);
+                settle(activity);
+                assertEquals("", input(activity, LAB).getText().toString());
+                assertEquals("sw".equals(language) ? "Majibu ya Creatinine Clearance (mL/min) *"
+                        : "Creatinine clearance result (mL/min) *", input(activity, LAB).getHint().toString());
+                enter(activity, LAB, "59.999");
+                enter(activity, "client_weight", "");
+                assertTrue(note(activity, BELOW).isShown());
+                enter(activity, LAB, "0");
+                assertNoResult(activity);
+                assertEquals("0", input(activity, LAB).getText().toString());
+                enter(activity, LAB, "60");
+                assertTrue(note(activity, NORMAL).isShown());
+                enter(activity, LAB, "");
+                assertNoResult(activity);
+                enter(activity, LAB, "60.001");
+                assertTrue(note(activity, NORMAL).isShown());
+                select(activity, "crcl_result_given", "no");
+                settle(activity);
+                assertFalse(input(activity, LAB).isShown());
+                assertNoResult(activity);
+                select(activity, "crcl_result_given", "yes");
+                settle(activity);
+                assertEquals("", input(activity, LAB).getText().toString());
+                assertNoResult(activity);
+            }
+        }
+    }
+
+    private static JSONObject screening(String language) throws Exception {
+        RuntimeEnvironment.setQualifiers(language);
+        Application app = RuntimeEnvironment.getApplication();
+        PreferenceManager.getDefaultSharedPreferences(app).edit().putString("locale", language).commit();
+        try (InputStream asset = app.getAssets().open("json.form/prep_screening.json")) {
+            JSONObject form = new JSONObject(NativeFormLangUtils.getTranslatedString(
+                    new String(asset.readAllBytes(), StandardCharsets.UTF_8), app));
+            form.getJSONObject("global").put("should_record_crcl_tests", true);
+            PrEPScreeningCreatinineResult.prepare(form, true);
+            return form;
+        }
+    }
+
+    private static void openAvailableResult(KvpJsonWizardFormActivity activity) {
+        select(activity, "diabetes_screening", "not_screened");
+        select(activity, "hypertension_screening", "not_screened");
+        select(activity, "kidney_disease", "no_disease");
+        select(activity, "nephrotoxic_drugs", "no");
+        select(activity, "tested_crcl", "yes");
+        select(activity, "crcl_result_given", "yes");
+    }
+
+    private static void enter(KvpJsonWizardFormActivity activity, String key, String value) throws Exception {
+        EditText edit = input(activity, key);
+        assertTrue(edit.isShown() && edit.isEnabled());
+        edit.setText(value);
+        settle(activity);
+    }
+
+    private static void settle(KvpJsonWizardFormActivity activity) throws Exception {
+        for (int i = 0; i < 2; i++) {
+            CountDownLatch queued = new CountDownLatch(1);
+            activity.getAppExecutors().diskIO().execute(queued::countDown);
+            assertTrue(queued.await(5, TimeUnit.SECONDS));
+            Shadow.<ShadowLooper>extract(Looper.getMainLooper()).idle();
+        }
+    }
+
+    private static EditText input(KvpJsonWizardFormActivity activity, String key) {
+        return widget(activity, EditText.class, key, null);
+    }
+
+    private static TextView note(KvpJsonWizardFormActivity activity, String key) {
+        View row = widget(activity, View.class, key, null);
+        return row.findViewById(R.id.toaster_notes_text);
+    }
+
+    private static void assertNoResult(KvpJsonWizardFormActivity activity) {
+        assertFalse(note(activity, BELOW).isShown());
+        assertFalse(note(activity, NORMAL).isShown());
+    }
+}

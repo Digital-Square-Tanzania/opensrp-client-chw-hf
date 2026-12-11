@@ -1,5 +1,6 @@
 {
   "count": "1",
+  "properties_file_name": "hivst_results",
   "encounter_type": "Self Testing Results",
   "entity_id": "",
   "metadata": {
@@ -43,27 +44,27 @@
   },
   "global": {},
   "step1": {
-    "title": "Record HIVST results",
+    "title": "{{title}}",
     "fields": [
       {
         "key": "has_the_client_been_found",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "has_the_client_been_found",
-        "label": "Has the client been found?",
+        "label": "{{client_found}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -71,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -86,20 +87,20 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "disclose_result",
-        "label": "Did the client disclose the result?",
+        "label": "{{disclose_result}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -107,7 +108,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -122,34 +123,34 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_test_result",
-        "label": "Select the client's test result",
+        "label": "{{client_test_result}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "reactive",
-            "text": "Reactive",
+            "text": "{{reactive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "reactive"
           },
           {
             "key": "non_reactive",
-            "text": "Non-reactive",
+            "text": "{{non_reactive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "non_reactive"
           },
           {
             "key": "invalid",
-            "text": "Invalid",
+            "text": "{{invalid}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "invalid"
           },
           {
             "key": "wastage",
-            "text": "Wastage",
+            "text": "{{wastage}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "wastage"
@@ -164,13 +165,13 @@
         },
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         }
       },
       {
         "key": "prompt_for_referral",
         "type": "toaster_notes",
-        "text": "The client should be linked for HIV conventional test",
+        "text": "{{client_referral}}",
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
@@ -186,7 +187,7 @@
       {
         "key": "prompt_for_invalid_or_wastage_for_client",
         "type": "toaster_notes",
-        "text": "Provide additional kit",
+        "text": "{{client_additional_kit}}",
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
@@ -204,41 +205,41 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "peer_test_result",
-        "label": "Select the peer's test result",
+        "label": "{{peer_test_result}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "reactive",
-            "text": "Reactive",
+            "text": "{{reactive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "reactive"
           },
           {
             "key": "non_reactive",
-            "text": "Non-reactive",
+            "text": "{{non_reactive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "non_reactive"
           },
           {
             "key": "invalid",
-            "text": "Invalid",
+            "text": "{{invalid}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "invalid"
           },
           {
             "key": "wastage",
-            "text": "Wastage",
+            "text": "{{wastage}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "wastage"
           },
           {
             "key": "not_returned",
-            "text": "Results not returned",
+            "text": "{{not_returned}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_returned"
@@ -246,7 +247,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -261,41 +262,41 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "sexual_partner_test_result",
-        "label": "Select the sexual partner's test result",
+        "label": "{{sexual_partner_test_result}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "reactive",
-            "text": "Reactive",
+            "text": "{{reactive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "reactive"
           },
           {
             "key": "non_reactive",
-            "text": "Non-reactive",
+            "text": "{{non_reactive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "non_reactive"
           },
           {
             "key": "invalid",
-            "text": "Invalid",
+            "text": "{{invalid}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "invalid"
           },
           {
             "key": "wastage",
-            "text": "Wastage",
+            "text": "{{wastage}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "wastage"
           },
           {
             "key": "not_returned",
-            "text": "Results not returned",
+            "text": "{{not_returned}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "not_returned"
@@ -303,7 +304,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -330,9 +331,9 @@
       {
         "key": "prompt_for_referral_for_peer_or_sexual_partner",
         "type": "toaster_notes",
-        "text": "Counsel the client to advise their Sexual Partner/Peer Friend to visit health facility for Confirmatory tests",
-        "toaster_info_text": "Counsel the client to advise their Sexual Partner/Peer Friend to visit health facility for Confirmatory tests",
-        "toaster_info_title": "Counsel the client",
+        "text": "{{peer_or_partner_referral}}",
+        "toaster_info_text": "{{peer_or_partner_referral}}",
+        "toaster_info_title": "{{counsel_client}}",
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",
@@ -348,7 +349,7 @@
       {
         "key": "prompt_for_invalid_or_wastage_for_peer_or_sexual_partner",
         "type": "toaster_notes",
-        "text": "Provide additional kit for Sexual Partner/Peer Friend",
+        "text": "{{peer_or_partner_additional_kit}}",
         "openmrs_entity_id": "",
         "openmrs_entity": "",
         "openmrs_entity_parent": "",

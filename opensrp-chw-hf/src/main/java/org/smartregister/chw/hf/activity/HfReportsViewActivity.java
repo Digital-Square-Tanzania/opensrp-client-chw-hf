@@ -93,14 +93,19 @@ public class HfReportsViewActivity extends AppCompatActivity {
             actionBar.setElevation(0);
         }
         toolbar.setNavigationOnClickListener(v -> finish());
-        if (StringUtils.isNotBlank(getString(reportTitle))) {
-            toolBarTextView.setText(getString(reportTitle));
+        String title = resolveReportTitle(reportTitle);
+        if (StringUtils.isNotBlank(title)) {
+            toolBarTextView.setText(title);
         } else {
             toolBarTextView.setText(R.string.reports_title);
         }
         toolBarTextView.setOnClickListener(v -> finish());
         appBarLayout = findViewById(org.smartregister.chw.core.R.id.app_bar);
         appBarLayout.setOutlineProvider(null);
+    }
+
+    protected String resolveReportTitle(int titleResId) {
+        return getString(titleResId);
     }
 
     @Override
