@@ -314,6 +314,7 @@ public class HfClientProcessor extends CoreClientProcessor {
 
     private final ThreadLocal<Event> biomedicalProjection = new ThreadLocal<>();
     private final ThreadLocal<Event> otherServicesHistoryProjection = new ThreadLocal<>();
+    private final ThreadLocal<Event> untrackedCreatinineProjection = new ThreadLocal<>();
 
     private boolean projectOtherServicesHistory(EventClient eventClient, ClientClassification classification) throws Exception {
         Event event = eventClient.getEvent();
@@ -349,7 +350,8 @@ public class HfClientProcessor extends CoreClientProcessor {
 
     @Override
     public void completeProcessing(Event event) {
-        if (event != biomedicalProjection.get() && event != otherServicesHistoryProjection.get()) {
+        if (event != biomedicalProjection.get() && event != otherServicesHistoryProjection.get()
+                && event != untrackedCreatinineProjection.get()) {
             super.completeProcessing(event);
         }
     }
@@ -363,7 +365,9 @@ public class HfClientProcessor extends CoreClientProcessor {
         if (!screening && !PrEPCreatinineRegistration.isCreatinine(event)) {
             return false;
         }
+        boolean deferred;
         db.beginTransactionNonExclusive();
+        untrackedCreatinineProjection.set(event);
         try {
             if (screening) {
                 boolean resultOnly = PrEPCreatinineRegistration.applyDownloaded(db, event, null);
@@ -378,18 +382,21 @@ public class HfClientProcessor extends CoreClientProcessor {
                         || !PrEPProcessingReceipt.hasProjection(db, event, PREP_HEPATITIS_AND_CRCL_TEST_RESULTS))) {
                 throw new IllegalStateException("The legacy creatinine projection did not commit");
             }
-            if (PrEPCreatinineRegistration.clearDeferredCollection(db, event)) {
+            deferred = PrEPCreatinineRegistration.clearDeferredCollection(db, event);
+            if (deferred) {
                 // A later server version can already have been processed while this collection was held.
                 org.smartregister.CoreLibrary.getInstance().context().getEventClientRepository()
                         .markEventAsProcessed(event.getFormSubmissionId());
-            } else {
-                completeProcessing(event);
             }
             db.setTransactionSuccessful();
-            return true;
         } finally {
+            untrackedCreatinineProjection.remove();
             db.endTransaction();
         }
+        if (!deferred) {
+            completeProcessing(event);
+        }
+        return true;
     }
 
     private void projectTrackedPrEPEvent(SQLiteDatabase db, EventClient eventClient,
