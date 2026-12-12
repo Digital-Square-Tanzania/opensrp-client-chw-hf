@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Require an explicit disposition for a pending creatinine specimen in PrEP Screening. Record the returned result and its date, keep waiting specimens open, or close a lost specimen with an optional replacement (UCSW-490, Facility #342).
+
 - Isolate Kituoni MARP PEP test fixtures and verify exact local processing and retry with complete Biomedical answers (UCSW-471).
 
 - Hide unverified collection-date lines on pending and resulted HBV and HCV rows in MARP Test Results (UCSW-488).

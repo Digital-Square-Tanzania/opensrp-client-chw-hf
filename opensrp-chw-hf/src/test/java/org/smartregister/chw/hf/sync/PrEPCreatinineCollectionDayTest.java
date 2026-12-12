@@ -8,7 +8,6 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
 import org.joda.time.LocalDate;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -100,7 +99,7 @@ public class PrEPCreatinineCollectionDayTest {
         assertOccupied("2026-11-29");
         var lost = PrEPCreatinineSpecimens.markLost(db, register(CLIENT, "second", "2026-11-30", true).selection);
         PrEPCreatinineSpecimens.collectReplacement(db, lost.selection, "next", "next-submission",
-                "next-crcl", "2026-12-01", true);
+                "next-crcl", "2026-12-01", true, false);
         assertOccupied("2026-11-30");
         assertOccupied("2026-12-01");
         assertEquals(5, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
@@ -151,6 +150,34 @@ public class PrEPCreatinineCollectionDayTest {
     }
 
     @Test
+    public void explicitSameDayReplacementAllowsOnlyTheOriginalToShareItsDay() throws Exception {
+        var original = register(CLIENT, "same-day", TODAY.toString(), true);
+        storeEvent(event("same-day-submission", NOW), "Synced");
+        var occupied = register(CLIENT, "other-collection", TODAY.toString(), false);
+        PrEPCreatinineSpecimens.recordResult(db, occupied.selection, null, "lab", "65");
+        String revision = original.selection.revision;
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.OCCUPIED,
+                () -> PrEPCreatinineLoss.apply(db, CLIENT, "replacement", "replacement-submission", TODAY,
+                        revision, revision, "03-12-2026", true, true));
+        assertEquals(PrEPCreatinineSpecimens.Status.PENDING, PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).status);
+
+        String alternate = "separate-client";
+        var otherSource = register(alternate, "same-day-only", TODAY.toString(), true);
+        Event primary = event("same-day-only-submission", NOW);
+        primary.setBaseEntityId(alternate);
+        storeEvent(primary, "Synced");
+        String exact = otherSource.selection.revision;
+        assertFalse(PrEPCreatinineLoss.apply(db, alternate, "new-collection", "replacement-submission", TODAY,
+                exact, exact, "03-12-2026", true, true));
+        assertFalse(PrEPCreatinineLoss.apply(db, alternate, "new-collection", "replacement-submission", TODAY,
+                exact, exact, "03-12-2026", true, true));
+        var pending = PrEPCreatinineSpecimens.pending(db, alternate);
+        assertEquals(1, pending.size());
+        assertEquals(TODAY.toString(), pending.get(0).collectionDay);
+        assertEquals(otherSource.selection.specimenId, pending.get(0).replacesSpecimen);
+    }
+
+    @Test
     public void lossOnlyAndBothReplacementRoutesKeepExactCollectionAndChronology() throws Exception {
         var original = register(CLIENT, "original", "2026-12-02", true);
         storeEvent(event("original-submission", EARLIER), "Synced");
@@ -160,14 +187,6 @@ public class PrEPCreatinineCollectionDayTest {
         add(combined, PrEPCreatinineLoss.LOST, revision);
         add(combined, PrEPCreatinineLoss.REPLACE, revision);
         add(combined, PrEPCreatinineLoss.DAY, "01-12-2026");
-        JSONArray fields = new JSONArray();
-        for (String key : List.of(PrEPCreatinineLoss.LOST, PrEPCreatinineLoss.REPLACE)) {
-            fields.put(new JSONObject().put("key", key)
-                    .put("options", new JSONArray().put(new JSONObject().put("key", revision))));
-        }
-        JSONObject form = new JSONObject().put("step1", new JSONObject().put("fields", fields));
-        assertRefusal(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL,
-                () -> PrEPCreatinineLoss.prepareSave(combined, form, new HashSet<>(), db, TODAY));
         assertRefusal(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL,
                 () -> PrEPCreatinineLoss.validateSubmitted(db, combined, TODAY));
         assertRefusal(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL,
@@ -534,7 +553,7 @@ public class PrEPCreatinineCollectionDayTest {
 
     private void storeEvent(Event event, String status) throws Exception {
         sqlite.execSQL("INSERT INTO event VALUES (?, ?, ?, ?, ?)",
-                new Object[]{event.getFormSubmissionId(), CLIENT, event.getEventType(), status,
+                new Object[]{event.getFormSubmissionId(), event.getBaseEntityId(), event.getEventType(), status,
                         new JSONObject(GSON.toJson(event)).put("eventDate", event.getEventDate().toInstant().toString()).toString()});
     }
 

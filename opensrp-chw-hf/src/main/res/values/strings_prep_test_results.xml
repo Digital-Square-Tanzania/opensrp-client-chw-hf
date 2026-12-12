@@ -12,6 +12,7 @@
     <string name="prep_creatinine_collection_unknown">Unknown</string>
     <string name="prep_creatinine_identifier_unavailable">Unavailable</string>
     <string name="prep_creatinine_specimen_label">Collection date · %1$s\nSpecimen ID · %2$s</string>
+    <string name="prep_creatinine_result_date">Result date · %1$s</string>
     <string name="prep_creatinine_clearance_label">%1$s mL/min</string>
     <string name="prep_creatinine_lab_confirmed_lost">Laboratory confirmed the specimen was lost</string>
     <string name="hepatitis_collection_date_unverified">Collection date unverified</string>

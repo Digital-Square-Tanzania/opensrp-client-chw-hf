@@ -850,8 +850,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 return launch;
             }
             PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved, context);
-            PrEPCreatinineLoss.prepare(launch, repository.getReadableDatabase(), clientId,
-                    PrEPScreeningHivHistory.clinicDay(now.getTime()), context);
             JSONObject global = launch.getJSONObject("global");
             global.put("prep_part18_ordinary_screening",
                     selected != null && PrEPVisitsUtil.usesCondomCompletion(selected)
@@ -1293,6 +1291,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 savedCard.getObs().removeIf(obs ->
                         PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(obs.getFormSubmissionField()));
                 if (historyEdit) {
+                    PrEPCreatinineCapture.preserveHistory(savedCard, cardFields, event);
                     cardFields.remove(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                 } else {
                     cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
@@ -1312,9 +1311,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPScreeningHypertension.discardInactiveTreatment(savedCard, prepared, cardFields);
                 PrEPCreatinineFollowUp.verifySave(savedCard, prepared, visitRepository(),
                         visitId, now.getTime());
-                PrEPCreatinineLoss.prepareSave(savedCard, new JSONObject(card.preparedForm), cardFields,
-                        visitRepository().getReadableDatabase(), clinicDay);
-                PrEPCreatinineCapture.prepareSave(savedCard, new JSONObject(card.preparedForm),
+                PrEPCreatinineCapture.prepareSave(savedCard, prepared,
                         cardFields, clinicDay, visitRepository().getReadableDatabase());
                 PrEPScreeningKidneyTreatment.prepareSave(savedCard, new JSONObject(card.preparedForm), new JSONObject(card.savedForm),
                         cardFields, visitRepository(), memberObject.getBaseEntityId(), previous, now.getTime());
@@ -1496,6 +1493,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (!recoveringCollection) {
                 PrEPCreatinineCapture.validateSubmitted(db, event, clinicDay);
             }
+            PrEPCreatinineCapture.requireReviewedLegacyDisposition(event);
             PrEPCreatinineLoss.validateSubmitted(db, event, clinicDay);
             if (PrEPLenStockOut.claimsNoSupply(event) && savedSupply != null && !savedSupply.hasSavedDate()) {
                 throw new SuppliedAppointmentRequired(savedSupply);

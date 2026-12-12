@@ -648,7 +648,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             try {
                 JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
                         .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}")
-                        .put("serum", "{{prep_crcl_serum_value}}");
+                        .put("serum", "{{prep_crcl_serum_value}}").put("resultDate", "{{prep_crcl_result_day}}");
                 JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
                         .getTranslatedString(labels.toString(), context));
                 addLiteralRow(context, layout, localized.getString("result"),
@@ -660,6 +660,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 if (result.collectionDay != null) {
                     addLiteralRow(context, layout, localized.getString("date"),
                             org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.collectionDay));
+                }
+                if (result.resultDay != null) {
+                    addLiteralRow(context, layout, localized.getString("resultDate"),
+                            org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.resultDay));
                 }
             } catch (JSONException e) {
                 Timber.w(e);
