@@ -332,8 +332,17 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     rebuildActions(replacement, now, zone);
                 }
             } catch (PrEPCreatinineCollectionDay e) {
-                SaveOutcome outcome = e.reason == PrEPCreatinineCollectionDay.Reason.OCCUPIED
-                        ? SaveOutcome.CREATININE_DAY_OCCUPIED : SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL;
+                SaveOutcome outcome;
+                switch (e.reason) {
+                    case PENDING_EXISTS:
+                        outcome = SaveOutcome.CREATININE_PENDING_EXISTS;
+                        break;
+                    case OCCUPIED:
+                        outcome = SaveOutcome.CREATININE_DAY_OCCUPIED;
+                        break;
+                    default:
+                        outcome = SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL;
+                }
                 appExecutors.mainThread().execute(() -> callback.complete(outcome, visitId, expectedSubmissionId));
                 return;
             } catch (InjectableOnly e) {
@@ -1786,7 +1795,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED,
         SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
         STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED,
-        CREATININE_DAY_OCCUPIED, CREATININE_REPLACEMENT_BEFORE_ORIGINAL
+        CREATININE_PENDING_EXISTS, CREATININE_DAY_OCCUPIED, CREATININE_REPLACEMENT_BEFORE_ORIGINAL
     }
 
     private static final class InjectableOnly extends Exception {

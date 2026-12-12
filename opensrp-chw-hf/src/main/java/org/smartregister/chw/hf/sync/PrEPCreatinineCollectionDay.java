@@ -4,9 +4,9 @@ import androidx.annotation.StringRes;
 
 import org.smartregister.chw.hf.R;
 
-/** Correctable violations of the documented date rules for a new ordinary collection. */
+/** Correctable conflicts that block PrEP creatinine collection. */
 public final class PrEPCreatinineCollectionDay extends IllegalArgumentException {
-    public enum Reason { OCCUPIED, REPLACEMENT_BEFORE_ORIGINAL, PARTLY_PROCESSED }
+    public enum Reason { PENDING_EXISTS, OCCUPIED, REPLACEMENT_BEFORE_ORIGINAL, PARTLY_PROCESSED }
 
     public final Reason reason;
 
@@ -18,6 +18,8 @@ public final class PrEPCreatinineCollectionDay extends IllegalArgumentException 
     @StringRes
     public int message() {
         switch (reason) {
+            case PENDING_EXISTS:
+                return R.string.prep_creatinine_pending_exists;
             case PARTLY_PROCESSED:
                 return R.string.prep_creatinine_projection_held;
             case REPLACEMENT_BEFORE_ORIGINAL:

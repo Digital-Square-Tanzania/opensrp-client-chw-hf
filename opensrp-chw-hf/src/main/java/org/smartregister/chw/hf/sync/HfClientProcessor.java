@@ -123,6 +123,19 @@ public class HfClientProcessor extends CoreClientProcessor {
         super.processClient(eventClients);
         if (!PrEPProcessingReceipt.isProcessingCollection()) {
             replayRetainedCreatinineMutations();
+            replayDeferredCreatinineCollections();
+        }
+    }
+
+    private void replayDeferredCreatinineCollections() throws Exception {
+        if (!HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()) {
+            return;
+        }
+        SQLiteDatabase db = KvpLibrary.getInstance().visitRepository().getReadableDatabase();
+        List<String> deferred = PrEPCreatinineRegistration.deferredCollections(db);
+        if (!deferred.isEmpty()) {
+            super.processClient(org.smartregister.chw.kvp.util.NCUtil.getSyncHelper().getEvents(deferred));
+            replayRetainedCreatinineMutations();
         }
     }
 
@@ -189,9 +202,18 @@ public class HfClientProcessor extends CoreClientProcessor {
                     () -> completeProcessing(event))) {
                 return;
             }
-            if (TEST_RESULTS_EVENT.equals(eventType)
-                    && projectUntrackedCreatinine(db, eventClient, clientClassification)) {
-                return;
+            if (TEST_RESULTS_EVENT.equals(eventType)) {
+                try {
+                    if (projectUntrackedCreatinine(db, eventClient, clientClassification)) {
+                        return;
+                    }
+                } catch (PrEPCreatinineCollectionDay refusal) {
+                    if (refusal.reason != PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS) {
+                        throw refusal;
+                    }
+                    PrEPCreatinineRegistration.deferCollection(db, event);
+                    return;
+                }
             }
         }
         if (PrEP_FOLLOWUP_VISIT.equals(eventType)) {
@@ -335,7 +357,7 @@ public class HfClientProcessor extends CoreClientProcessor {
                                                  ClientClassification classification) throws Exception {
         Event event = eventClient.getEvent();
         boolean screening = PrEPCreatinineRegistration.isLinked(event);
-        if (!screening && !PrEPCreatinineRegistration.isKnownSpecimen(db, event)) {
+        if (!screening && !PrEPCreatinineRegistration.isCreatinine(event)) {
             return false;
         }
         db.beginTransactionNonExclusive();
@@ -348,10 +370,18 @@ public class HfClientProcessor extends CoreClientProcessor {
                         throw new IllegalStateException("The downloaded creatinine projection did not commit");
                     }
                 }
-            } else if (!PrEPCreatinineRegistration.isOriginalProjection(db, event)) {
-                throw new IllegalStateException("The creatinine operation requires a verified lineage marker");
+            } else if (PrEPCreatinineRegistration.shouldProjectLegacy(db, event)
+                    && (!Boolean.TRUE.equals(processEvent(event, eventClient.getClient(), classification))
+                        || !PrEPProcessingReceipt.hasProjection(db, event, PREP_HEPATITIS_AND_CRCL_TEST_RESULTS))) {
+                throw new IllegalStateException("The legacy creatinine projection did not commit");
             }
-            completeProcessing(event);
+            if (PrEPCreatinineRegistration.clearDeferredCollection(db, event)) {
+                // A later server version can already have been processed while this collection was held.
+                org.smartregister.CoreLibrary.getInstance().context().getEventClientRepository()
+                        .markEventAsProcessed(event.getFormSubmissionId());
+            } else {
+                completeProcessing(event);
+            }
             db.setTransactionSuccessful();
             return true;
         } finally {
@@ -372,6 +402,12 @@ public class HfClientProcessor extends CoreClientProcessor {
                 projectPrEPVisit(db, eventClient, classification);
             } else {
                 if (!closure && PrEPCreatinineRegistration.apply(db, event)) {
+                    completeProcessing(event);
+                    return;
+                }
+                if (!closure && !PrEPCreatinineRegistration.isLinked(event)
+                        && PrEPCreatinineRegistration.isCreatinine(event)
+                        && !PrEPCreatinineRegistration.shouldProjectLegacy(db, event)) {
                     completeProcessing(event);
                     return;
                 }

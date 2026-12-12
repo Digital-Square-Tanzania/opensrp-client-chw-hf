@@ -60,8 +60,9 @@ public final class PrEPCreatinineCapture {
         String savedDisposition = answer(saved, DISPOSITION);
         String savedTarget = "lost".equals(savedDisposition) ? answer(saved, PrEPCreatinineLoss.LOST)
                 : answer(saved, TARGET);
-        PrEPCreatinineSpecimens.State single = pending.size() == 1 ? pending.get(0) : null;
-        boolean changedSpecimen = (!pending.isEmpty() || savedTarget != null)
+        boolean untracked = PrEPCreatinineSpecimens.hasUntrackedPending(db, clientId, null);
+        PrEPCreatinineSpecimens.State single = pending.size() == 1 && !untracked ? pending.get(0) : null;
+        boolean changedSpecimen = (!pending.isEmpty() || untracked || savedTarget != null)
                 && (single == null || !single.selection.revision.equals(savedTarget));
         if (changedSpecimen) {
             for (String key : List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, "crcl_test_date")) {
@@ -72,8 +73,12 @@ public final class PrEPCreatinineCapture {
             clearValue(fields, key);
         }
         prepareInputs(global, fields, changedSpecimen ? null : saved);
-        if (pending.size() > 1) {
+        if (pending.size() > 1 || untracked) {
             global.put(PENDING_MODE, "multiple");
+            if (untracked && pending.isEmpty()) {
+                JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_use_profile")
+                        .put("text", translated(context, "prep_crcl_use_profile_unverified"));
+            }
             return;
         }
         if (single != null) {
@@ -157,6 +162,9 @@ public final class PrEPCreatinineCapture {
         JSONObject global = prepared.getJSONObject("global");
         if (!global.optBoolean("prep_crcl_numeric")) {
             // A legacy prepared card cannot supply new documentary provenance.
+            if ("yes".equals(answer(card, TESTED))) {
+                PrEPCreatinineSpecimens.requireNoPending(db, card.getBaseEntityId());
+            }
             return;
         }
         String mode = global.optString(PENDING_MODE);
@@ -183,18 +191,15 @@ public final class PrEPCreatinineCapture {
         }
         PrEPCreatinineSpecimens.State target = null;
         if (single || ordinaryCapture) {
-            List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, card.getBaseEntityId());
-            String opened = global.optString(OPENED_REVISION);
+            String client = card.getBaseEntityId();
             if (single) {
-                target = requirePending(pending, opened);
+                target = PrEPCreatinineSpecimens.requireSinglePending(db, client, global.optString(OPENED_REVISION));
             } else {
-                if (!pending.isEmpty()) {
-                    throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
-                }
                 if ("yes".equals(answer(card, DOCUMENTED))) {
                     PrEPCreatinineSpecimens.requireFreeCollectionDay(db, card.getBaseEntityId(),
                             documentedDay(answer(card, COLLECTION_DAY), clinicDay));
                 }
+                PrEPCreatinineSpecimens.requireNoPending(db, client);
             }
         }
         String given = single ? (returned ? "yes" : "no") : answer(card, GIVEN);
@@ -334,19 +339,14 @@ public final class PrEPCreatinineCapture {
     public static void validateSubmitted(SQLiteDatabase db, Event event, LocalDate clinicDay) {
         String disposition = answer(event, DISPOSITION);
         if ("returned".equals(disposition) || "waiting".equals(disposition)) {
-            requirePending(PrEPCreatinineSpecimens.pending(db, event.getBaseEntityId()), answer(event, TARGET));
+            PrEPCreatinineSpecimens.requireSinglePending(db, event.getBaseEntityId(), answer(event, TARGET));
         } else if (isNewCapture(answer(event, CAPTURE), answer(event, TARGET))) {
             PrEPCreatinineSpecimens.requireFreeCollectionDay(db, event.getBaseEntityId(),
                     newCollectionDay(answer(event, DOCUMENTED), answer(event, COLLECTION_DAY), clinicDay));
+            PrEPCreatinineSpecimens.requireNoPending(db, event.getBaseEntityId());
+        } else if (answer(event, CAPTURE) == null && "yes".equals(answer(event, TESTED))) {
+            PrEPCreatinineSpecimens.requireNoPending(db, event.getBaseEntityId());
         }
-    }
-
-    private static PrEPCreatinineSpecimens.State requirePending(List<PrEPCreatinineSpecimens.State> pending,
-                                                               String opened) {
-        if (pending.size() != 1 || !pending.get(0).selection.revision.equals(opened)) {
-            throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
-        }
-        return pending.get(0);
     }
 
     static String resultDay(String value, String collectionDay, LocalDate today) {

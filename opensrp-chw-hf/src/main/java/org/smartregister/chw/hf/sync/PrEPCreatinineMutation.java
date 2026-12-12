@@ -63,11 +63,16 @@ final class PrEPCreatinineMutation {
 
     static void recoverLinkedRegistration(SQLiteDatabase db, String client, String originalSource, Decoder decode)
             throws JSONException {
+        recoverLinkedRegistration(db, client, originalSource, decode, false);
+    }
+
+    static void recoverLinkedRegistration(SQLiteDatabase db, String client, String originalSource, Decoder decode,
+                                          boolean resolvingInSameTransaction) throws JSONException {
         String projection = PrEPCreatinineRegistration.derivedCompanion(originalSource);
         JSONObject event = PrEPCreatinineRegistration.storedEvent(db, projection, client, TEST_RESULTS_EVENT);
         Event registration = decode.read(event);
         if (registration == null || !PrEPCreatinineRegistration.isLinked(registration)
-                || PrEPCreatinineRegistration.applyDownloaded(db, registration, null)) {
+                || PrEPCreatinineRegistration.applyDownloaded(db, registration, null, resolvingInSameTransaction)) {
             throw new IllegalStateException("The retained creatinine registration could not be verified");
         }
     }

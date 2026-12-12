@@ -1,5 +1,7 @@
 package org.smartregister.chw.hf.sync;
 
+import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND_CRCL_TEST_RESULTS;
+
 import android.content.ContentValues;
 import android.database.Cursor;
 
@@ -139,6 +141,47 @@ public final class PrEPCreatinineSpecimens {
         return latest(db, clientId, Status.PENDING);
     }
 
+    /** Legacy waits without a ledger revision still occupy the pending slot. */
+    static boolean hasUntrackedPending(SQLiteDatabase db, String client, String exceptProjection) {
+        try (Cursor table = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                new String[]{PREP_HEPATITIS_AND_CRCL_TEST_RESULTS})) {
+            if (!table.moveToFirst()) {
+                return false;
+            }
+        }
+        String withoutLedger = hasTable(db) ? " AND NOT EXISTS (SELECT 1 FROM " + TABLE
+                + " r WHERE r.client_id = t.entity_id AND r.specimen_id = t.base_entity_id)" : "";
+        try (Cursor row = db.rawQuery("SELECT 1 FROM " + PREP_HEPATITIS_AND_CRCL_TEST_RESULTS + " t"
+                + " WHERE t.entity_id = ? AND t.test_type = 'crcl' AND COALESCE(t.is_closed, 0) = 0"
+                + " AND COALESCE(TRIM(t.test_results), '') = ''"
+                + (exceptProjection == null ? "" : " AND COALESCE(t.base_entity_id, '') != ?")
+                + withoutLedger + " LIMIT 1",
+                exceptProjection == null ? new String[]{client} : new String[]{client, exceptProjection})) {
+            return row.moveToFirst();
+        }
+    }
+
+    static void requireNoPending(SQLiteDatabase db, String client) {
+        requireNoOtherPending(db, client, null, null);
+    }
+
+    private static void requireNoOtherPending(SQLiteDatabase db, String client, String exceptSpecimen,
+                                              String exceptProjection) {
+        if (pending(db, client).stream().anyMatch(state -> !state.selection.specimenId.equals(exceptSpecimen))
+                || hasUntrackedPending(db, client, exceptProjection)) {
+            throw new PrEPCreatinineCollectionDay(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS);
+        }
+    }
+
+    static State requireSinglePending(SQLiteDatabase db, String client, String revision) {
+        List<State> waiting = pending(db, client);
+        if (waiting.size() != 1 || !waiting.get(0).selection.revision.equals(revision)
+                || hasUntrackedPending(db, client, null)) {
+            throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
+        }
+        return waiting.get(0);
+    }
+
     public static List<State> results(SQLiteDatabase db, String clientId) {
         return latest(db, clientId, Status.RESULT);
     }
@@ -186,11 +229,25 @@ public final class PrEPCreatinineSpecimens {
     static State register(SQLiteDatabase db, String clientId, String visitId, String sourceSubmission,
                           String specimenId, String collectionDay, boolean localCollection) {
         return transaction(db, () -> register(db, clientId, visitId, sourceSubmission, specimenId,
-                day(collectionDay), null, localCollection));
+                day(collectionDay), null, localCollection, null, false));
+    }
+
+    /** Adopt a verified, already existing projection when replaying its original registration. */
+    static State registerFromProjection(SQLiteDatabase db, Selection selection, String collectionDay,
+                                        boolean resolvingInSameTransaction) {
+        if (resolvingInSameTransaction && !db.inTransaction()) {
+            throw new IllegalStateException("Reconciliation requires a write transaction");
+        }
+        return transaction(db, () -> {
+            PrEPCreatinineMutation.requireProjection(db, selection);
+            return register(db, selection.clientId, selection.sourceVisitId, selection.sourceSubmissionId,
+                    selection.specimenId, day(collectionDay), null, false, selection.specimenId, resolvingInSameTransaction);
+        });
     }
 
     private static State register(SQLiteDatabase db, String clientId, String visitId, String sourceSubmission,
-                                  String specimenId, String collectionDay, String replaces, boolean localCollection) {
+                                  String specimenId, String collectionDay, String replaces, boolean localCollection,
+                                  String existingProjection, boolean resolvingInSameTransaction) {
         Selection selected = original(clientId, visitId, sourceSubmission, specimenId);
         State state = new State(selected, Status.PENDING, collectionDay, null, null, replaces, null, null, collectionDay == null ? null
                         : PrepCreatinineResults.CollectionProvenance.EXPLICITLY_RECORDED);
@@ -203,6 +260,9 @@ public final class PrEPCreatinineSpecimens {
         }
         if (localCollection) {
             requireFreeCollectionDay(db, clientId, collectionDay, null);
+        }
+        if (!resolvingInSameTransaction) {
+            requireNoOtherPending(db, clientId, null, existingProjection);
         }
         insert(db, state, null);
         return state;
@@ -248,6 +308,7 @@ public final class PrEPCreatinineSpecimens {
         }
         requireFreeCollectionDay(db, client, collectionDay,
                 sameDayAsOriginalAllowed ? source.selection.specimenId : null);
+        requireNoOtherPending(db, client, source.selection.specimenId, null);
         if (one(db, "replaces_specimen = ?", new String[]{source.selection.specimenId}) != null) {
             throw new IllegalStateException("The original creatinine specimen already has a replacement");
         }
@@ -310,10 +371,7 @@ public final class PrEPCreatinineSpecimens {
             State next = new State(selected.next("result"), Status.RESULT, collectionDay, method, numeric,
                     source.replacesSpecimen, resultSource, selected.revision, proof);
             if (requiresSinglePending && exactRevision(db, next.selection) == null) {
-                List<State> pending = pending(db, selected.clientId);
-                if (pending.size() != 1 || !pending.get(0).selection.revision.equals(selected.revision)) {
-                    throw new IllegalStateException("Pending creatinine specimens changed before result processing");
-                }
+                requireSinglePending(db, selected.clientId, selected.revision);
             }
             return advance(db, selected, next);
         });
@@ -333,8 +391,7 @@ public final class PrEPCreatinineSpecimens {
 
     /** The caller supplies a distinct registration identity for the documented replacement collection. */
     static State collectReplacement(SQLiteDatabase db, Selection lost, String visitId, String sourceSubmission,
-                                    String specimenId, String documentedCollectionDay, boolean localCollection,
-                                    boolean sameDayAsOriginalAllowed) {
+                                    String specimenId, String documentedCollectionDay, boolean sameDayAsOriginalAllowed) {
         String collectionDay = day(required(documentedCollectionDay));
         if (lost.specimenId.equals(specimenId) || lost.sourceVisitId.equals(visitId)) {
             throw new IllegalArgumentException("A replacement requires a distinct specimen and subsequent visit");
@@ -344,11 +401,9 @@ public final class PrEPCreatinineSpecimens {
             if (source == null || source.status != Status.LOST || !isCurrent(db, lost)) {
                 throw new IllegalStateException("The original lost creatinine specimen changed");
             }
-            if (localCollection) {
-                validateLocalReplacement(db, source, visitId, sourceSubmission, collectionDay, sameDayAsOriginalAllowed);
-            }
+            validateLocalReplacement(db, source, visitId, sourceSubmission, collectionDay, sameDayAsOriginalAllowed);
             return register(db, lost.clientId, visitId, sourceSubmission, specimenId, collectionDay,
-                    lost.specimenId, false);
+                    lost.specimenId, false, null, false);
         });
     }
 

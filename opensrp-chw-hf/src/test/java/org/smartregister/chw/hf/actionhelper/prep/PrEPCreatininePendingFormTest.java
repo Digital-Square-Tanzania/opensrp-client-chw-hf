@@ -624,7 +624,7 @@ public class PrEPCreatininePendingFormTest {
             saved = screening.save();
         }
         assertSpecimenAction(saved, original, true, true);
-        applyAndReplay(saved);
+        applyAndReplay(saved, original);
         var replacement = PrEPCreatinineSpecimens.pending(db, CLIENT).get(0);
         assertEquals("2026-12-03", replacement.collectionDay);
         assertEquals(original.selection.specimenId, replacement.replacesSpecimen);
@@ -661,6 +661,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void applyAndReplay(Visit saved) throws Exception {
+        applyAndReplay(saved, null);
+    }
+
+    private void applyAndReplay(Visit saved, PrEPCreatinineSpecimens.State interruptReplacement) throws Exception {
         Event companion = preparedCompanion(saved);
         Event primary = GSON.fromJson(saved.getJson(), Event.class);
         var identifier = PrEPCreatinineRegistration.class.getDeclaredMethod("derivedCompanion", String.class);
@@ -682,6 +686,17 @@ public class PrEPCreatininePendingFormTest {
         JSONObject wire = new JSONObject(GSON.toJson(companion));
         wire.remove("eventDate");
         var downloaded = GSON.fromJson(wire.toString(), org.smartregister.domain.Event.class);
+        if (interruptReplacement != null) {
+            db.execSQL("CREATE TRIGGER interrupt_replacement BEFORE INSERT ON ec_prep_hepatitis_and_crcl_test_results"
+                    + " BEGIN SELECT RAISE(ABORT, 'synthetic projection failure'); END");
+            try {
+                org.junit.Assert.assertThrows(java.lang.reflect.InvocationTargetException.class,
+                        () -> apply.invoke(null, db, downloaded, null));
+                assertSamePending(interruptReplacement);
+            } finally {
+                db.execSQL("DROP TRIGGER interrupt_replacement");
+            }
+        }
         db.beginTransactionNonExclusive();
         try {
             assertEquals(true, apply.invoke(null, db, downloaded, null));
@@ -1374,7 +1389,7 @@ public class PrEPCreatininePendingFormTest {
                     visibleText(screening.form(), PENDING_QUESTION));
             select(screening.form(), DISPOSITION, "waiting");
             finishEligibleAnswers(screening.form());
-            pending("second", "2026-12-02");
+            historicalPending("second", "2026-12-02");
             screening.returnResult();
             assertNotNull(screening.host.error);
             assertEquals(draft.getFormSubmissionId(), screening.submission());
@@ -1898,6 +1913,66 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void legacyWaitWithoutALedgerBlocksScreeningAndCanBeReconciledAlongsideAnotherWait() throws Exception {
+        var tracked = pending("tracked-wait", "2026-12-01");
+        var legacy = historicalPending("legacy-wait", "2026-12-02");
+        db.execSQL("DELETE FROM prep_creatinine_specimen_revision WHERE revision = ?",
+                new Object[]{legacy.selection.revision});
+        String primaryId = legacy.selection.sourceSubmissionId;
+        String companionId = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + primaryId)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        Event primary = GSON.fromJson(readFixtureEvent(primaryId), Event.class);
+        primary.getObs().removeIf(obs -> obs.getFormSubmissionField().startsWith("prep_crcl"));
+        String primaryJson = historyFixtureJson(primary, Instant.parse("2026-12-02T10:15:00.550Z").toEpochMilli());
+        db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = ?",
+                new Object[]{primaryJson, legacy.selection.sourceVisitId});
+        db.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?", new Object[]{primaryJson, primaryId});
+        Event companion = GSON.fromJson(readFixtureEvent(companionId), Event.class);
+        companion.addObs(obs("test_date", "02-12-2026"));
+        db.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?",
+                new Object[]{GSON.toJson(companion), companionId});
+        db.execSQL("CREATE TABLE prep_processing_receipt (visit_id TEXT, primary_id TEXT, client_id TEXT,"
+                + " item_id TEXT, encounter TEXT, event_type TEXT, succeeded INTEGER)");
+        db.execSQL("INSERT INTO prep_processing_receipt VALUES (?, ?, ?, ?, ?, ?, 1)",
+                new Object[]{legacy.selection.sourceVisitId, primaryId, CLIENT, companionId,
+                        PrEP_FOLLOWUP_VISIT, PrEPVisitsUtil.TEST_RESULTS_EVENT});
+
+        try (Screening screening = launch(draft("legacy-blocks-collection", "returning_client"),
+                "returning_client", "en")) {
+            var form = screening.form();
+            answerRenalPrerequisites(form);
+            assertFalse(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+            assertFalse(widget(form, RadioButton.class, DISPOSITION, "returned").isShown());
+            assertTrue(visibleText(form, "More than one creatinine specimen is awaiting results"));
+        }
+
+        var row = PrepTestResults.find(db, CLIENT, legacy.selection.specimenId, PrepTestResults.CRCL);
+        var store = profileStore();
+        var selected = PrepCreatinineResults.readSelected(store, row);
+        assertNotNull(selected);
+        assertNull(selected.collectionDay);
+        JSONObject input = new JSONObject().put("encounter_type", PrepTestResults.EVENT_TYPE)
+                .put("step1", new JSONObject().put("fields", new JSONArray()
+                        .put(new JSONObject().put("key", "prep_crcl_collection_documented").put("value", "yes"))
+                        .put(new JSONObject().put("key", "prep_crcl_collection_day").put("value", "02-12-2026"))
+                        .put(new JSONObject().put("key", "prep_crcl_lab_ml_min").put("value", "62.5"))));
+        var saved = PrepCreatinineResults.save(store,
+                (client, id) -> PrepTestResults.find(db, client, id, PrepTestResults.CRCL),
+                selected, input, LocalDate.parse("2026-12-06"));
+        assertEquals(legacy.selection.specimenId, saved.row);
+        assertEquals("62.5", saved.result.clearanceMlMin);
+        assertEquals(tracked.selection.revision, PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).selection.revision);
+        assertEquals(1, PrEPCreatinineSpecimens.pending(db, CLIENT).size());
+    }
+
+    private String readFixtureEvent(String submission) {
+        try (var row = db.rawQuery("SELECT json FROM event WHERE formSubmissionId = ?", new String[]{submission})) {
+            assertTrue(row.moveToFirst());
+            return row.getString(0);
+        }
+    }
+
+    @Test
     public void profileRequiresDirectClearanceAndCompletesOnlyTheSelectedSpecimenInEnglish() throws Exception {
         profileRecordsDirectLab("en", "59.9", "below_60");
     }
@@ -1913,7 +1988,7 @@ public class PrEPCreatininePendingFormTest {
         var context = RuntimeEnvironment.getApplication();
         new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)).saveLanguagePreference(language);
         var intended = pending("chosen-profile-row", "2026-12-01");
-        var other = pending("unchanged-profile-row", "2026-12-02");
+        var other = historicalPending("unchanged-profile-row", "2026-12-02");
         var store = profileStore();
         var row = PrepTestResults.find(db, CLIENT, intended.selection.specimenId, PrepTestResults.CRCL);
         var selected = PrepCreatinineResults.readSelected(store, row);
@@ -2080,13 +2155,35 @@ public class PrEPCreatininePendingFormTest {
         return (PrEPCreatinineSpecimens.State) method.invoke(null, db, source.selection);
     }
 
-    private PrEPCreatinineSpecimens.State pending(String id, String collectionDay, String serviceInstant) throws Exception {
+    private PrEPCreatinineSpecimens.State historicalPending(String id, String day) throws Exception {
+        return pending(id, day, "2026-12-02T10:15:00.550Z", true);
+    }
+
+    private PrEPCreatinineSpecimens.State pending(String id, String day, String serviceInstant) throws Exception {
+        return pending(id, day, serviceInstant, false);
+    }
+
+    private PrEPCreatinineSpecimens.State pending(String id, String collectionDay, String serviceInstant,
+                                                  boolean historical) throws Exception {
         var register = PrEPCreatinineSpecimens.class.getDeclaredMethod("register", SQLiteDatabase.class,
                 String.class, String.class, String.class, String.class, String.class);
         register.setAccessible(true);
         String submission = id + "-submission";
-        var state = (PrEPCreatinineSpecimens.State) register.invoke(null, db, CLIENT, id, submission,
-                id + "-crcl", collectionDay);
+        PrEPCreatinineSpecimens.State state;
+        if (historical) {
+            var original = PrEPCreatinineSpecimens.class.getDeclaredMethod("original",
+                    String.class, String.class, String.class, String.class);
+            original.setAccessible(true);
+            var selection = (PrEPCreatinineSpecimens.Selection) original.invoke(null, CLIENT, id, submission, id + "-crcl");
+            db.execSQL("INSERT INTO prep_creatinine_specimen_revision (client_id, source_visit, source_submission,"
+                            + " specimen_id, revision, status, collection_day, collection_proof)"
+                            + " VALUES (?, ?, ?, ?, ?, 'PENDING', ?, 'EXPLICITLY_RECORDED')",
+                    new Object[]{CLIENT, id, submission, id + "-crcl", selection.revision, collectionDay});
+            state = PrEPCreatinineSpecimens.revision(db, selection);
+        } else {
+            state = (PrEPCreatinineSpecimens.State) register.invoke(null, db, CLIENT, id, submission,
+                    id + "-crcl", collectionDay);
+        }
         Date service = Date.from(Instant.parse(serviceInstant));
         String serviceDay = org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy")
                 .withZone(org.joda.time.DateTimeZone.forID("Africa/Dar_es_Salaam")).print(service.getTime());

@@ -2,7 +2,9 @@ package org.smartregister.chw.hf.sync;
 
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
+import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -19,6 +21,7 @@ import org.smartregister.clientandeventmodel.Obs;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Objects;
 import java.util.Set;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
@@ -29,6 +32,7 @@ public final class PrEPCreatinineLoss {
     static final String REPLACE = "prep_crcl_replacement_collected";
     static final String DAY = "prep_crcl_replacement_day";
     static final String ROUTE = "prep_crcl_loss_or_replacement_v1";
+    private static final String OPERATIONS = "prep_creatinine_loss_operation";
     private static final String NONE = "none";
 
     private PrEPCreatinineLoss() {
@@ -121,40 +125,98 @@ public final class PrEPCreatinineLoss {
         return true;
     }
 
-    /** The outer processing transaction owns both the ledger and its companion acknowledgement. */
+    /** Keep the exact loss and optional replacement in the same write transaction. */
     static boolean apply(SQLiteDatabase db, String client, String visit, String submission, LocalDate today,
-                         String lost, String replacement, String rawDate, boolean localCollection) throws JSONException {
-        return apply(db, client, visit, submission, today, lost, replacement, rawDate, localCollection, false);
+                         String lost, String replacement, String rawDate) throws JSONException {
+        return apply(db, client, visit, submission, today, lost, replacement, rawDate, false);
     }
 
     static boolean apply(SQLiteDatabase db, String client, String visit, String submission, LocalDate today,
-                         String lost, String replacement, String rawDate, boolean localCollection, boolean explicit)
+                         String lost, String replacement, String rawDate, boolean explicit)
             throws JSONException {
         lost = choice(lost);
         replacement = choice(replacement);
-        PrEPCreatinineSpecimens.State original = validate(db, client, lost, replacement, rawDate, today, false, explicit);
-        if (original == null || visit.equals(original.selection.sourceVisitId)) {
-            throw new IllegalStateException("The loss or replacement lacks a separate selected visit");
-        }
-        if (localCollection && explicit && PrEPCreatinineSpecimens.isCurrent(db, original.selection)) {
-            requireSinglePending(db, client, original.selection.revision);
-        }
-        String day = replacement == null ? null : PrEPCreatinineCapture.documentedDay(rawDate, today);
-        if (day != null) {
-            if (localCollection) {
-                PrEPCreatinineSpecimens.validateLocalReplacement(db, original, visit, submission, day, explicit);
+        db.beginTransactionNonExclusive();
+        try {
+            PrEPCreatinineSpecimens.State original = validate(db, client, lost, replacement, rawDate, today, false, explicit);
+            if (original == null || visit.equals(original.selection.sourceVisitId)) {
+                throw new IllegalStateException("The loss or replacement lacks a separate selected visit");
             }
-            if (!explicit) {
+            String day = replacement == null ? null : PrEPCreatinineCapture.documentedDay(rawDate, today);
+            if (day != null && !explicit) {
                 requireDistinctDay(original, day);
             }
+            if (lost != null) {
+                boolean firstLoss = PrEPCreatinineSpecimens.isCurrent(db, original.selection);
+                if (firstLoss) {
+                    PrEPCreatinineSpecimens.requireSinglePending(db, client, original.selection.revision);
+                }
+                bindLossOperation(db, original.selection, visit, submission, day, firstLoss, explicit);
+            }
+            PrEPCreatinineSpecimens.State loss = lost == null ? original
+                    : PrEPCreatinineSpecimens.markLost(db, original.selection);
+            if (replacement != null) {
+                PrEPCreatinineSpecimens.collectReplacement(db, loss.selection, visit, submission, visit + "-crcl",
+                        day, explicit);
+            }
+            db.setTransactionSuccessful();
+            return replacement == null;
+        } finally {
+            db.endTransaction();
         }
-        PrEPCreatinineSpecimens.State loss = lost == null ? original
-                : PrEPCreatinineSpecimens.markLost(db, original.selection);
-        if (replacement != null) {
-            PrEPCreatinineSpecimens.collectReplacement(db, loss.selection, visit, submission, visit + "-crcl",
-                    day, localCollection, explicit);
+    }
+
+    private static void bindLossOperation(SQLiteDatabase db, PrEPCreatinineSpecimens.Selection original,
+                                          String visit, String submission, String day, boolean firstLoss, boolean explicit) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + OPERATIONS + " (revision TEXT PRIMARY KEY NOT NULL,"
+                + " visit_id TEXT NOT NULL, submission_id TEXT NOT NULL, replacement_day TEXT, explicit INTEGER NOT NULL)");
+        try (Cursor operation = db.rawQuery("SELECT visit_id, submission_id, replacement_day FROM "
+                + OPERATIONS + " WHERE revision = ?", new String[]{original.revision})) {
+            if (operation.moveToFirst()) {
+                if (!visit.equals(operation.getString(0)) || !submission.equals(operation.getString(1))
+                        || !Objects.equals(day, operation.getString(2))) {
+                    throw new IllegalStateException("A different submission already resolved the original creatinine specimen");
+                }
+                return;
+            }
         }
-        return replacement == null;
+        if (!firstLoss) {
+            // Older ledger rows lack a loss operation ID. Only an already committed replacement can replay.
+            if (day != null) {
+                PrEPCreatinineSpecimens.State existing = PrEPCreatinineSpecimens.revision(db,
+                        PrEPCreatinineSpecimens.original(original.clientId, visit, submission, visit + "-crcl"));
+                if (existing == null || !original.specimenId.equals(existing.replacesSpecimen)
+                        || !day.equals(existing.collectionDay)) {
+                    throw new IllegalStateException("The earlier loss has no matching replacement to replay");
+                }
+            }
+            return;
+        }
+        ContentValues operation = new ContentValues();
+        operation.put("revision", original.revision);
+        operation.put("visit_id", visit);
+        operation.put("submission_id", submission);
+        operation.put("replacement_day", day);
+        operation.put("explicit", explicit ? 1 : 0);
+        db.insertOrThrow(OPERATIONS, null, operation);
+    }
+
+    private static void requireLegacyReplacementAllowed(SQLiteDatabase db, PrEPCreatinineSpecimens.State loss) {
+        if (loss.previousRevision == null) {
+            return;
+        }
+        try (Cursor table = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                new String[]{OPERATIONS})) {
+            if (!table.moveToFirst()) {
+                return;
+            }
+        }
+        try (Cursor operation = db.rawQuery("SELECT 1 FROM " + OPERATIONS + " WHERE revision = ? AND explicit = 1",
+                new String[]{loss.previousRevision})) {
+            if (operation.moveToFirst()) {
+                throw new IllegalStateException("The explicit loss already determined the replacement disposition");
+            }
+        }
     }
 
     private static void validateNewReplacement(SQLiteDatabase db, PrEPCreatinineSpecimens.State original,
@@ -225,8 +287,11 @@ public final class PrEPCreatinineLoss {
                 || current && !PrEPCreatinineSpecimens.isCurrent(db, original.selection)) {
             throw new IllegalStateException("The original creatinine specimen changed");
         }
-        if (current && explicit) {
-            requireSinglePending(db, client, revision);
+        if (current && lost != null) {
+            PrEPCreatinineSpecimens.requireSinglePending(db, client, revision);
+        }
+        if (lost == null) {
+            requireLegacyReplacementAllowed(db, original);
         }
         if (replacement != null) {
             String day = PrEPCreatinineCapture.documentedDay(rawDate, today);
@@ -235,13 +300,6 @@ public final class PrEPCreatinineLoss {
             }
         }
         return original;
-    }
-
-    private static void requireSinglePending(SQLiteDatabase db, String client, String revision) {
-        List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, client);
-        if (pending.size() != 1 || !revision.equals(pending.get(0).selection.revision)) {
-            throw new IllegalStateException("Pending creatinine specimens changed");
-        }
     }
 
     private static boolean eligibleSource(SQLiteDatabase db, PrEPCreatinineSpecimens.State row, LocalDate today,

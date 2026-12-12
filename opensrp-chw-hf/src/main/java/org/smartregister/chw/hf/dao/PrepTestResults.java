@@ -179,6 +179,11 @@ public final class PrepTestResults {
             return isCreatinine() && marpLink == null && accepts(result);
         }
 
+        public boolean matchesLegacyCreatinineEdit(String operationId, String selectedDate, String answer) {
+            return canEditCreatinineCategory() && accepts(answer) && Objects.equals(date, selectedDate)
+                    && StringUtils.isNotBlank(submissionId) && resultSubmissionId().equals(operationId);
+        }
+
         public boolean accepts(String answer) {
             if (isCreatinine()) {
                 return isCreatinineCategory(answer);
