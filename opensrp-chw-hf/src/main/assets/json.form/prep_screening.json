@@ -66,7 +66,6 @@
     "prep_crcl_entry_method": "lab",
     "prep_crcl_serum_weight": "",
     "prep_crcl_pending_mode": "",
-    "prep_crcl_loss_options": false,
     "prep_crcl_linked_normal": false,
     "prep_crcl_linked_due": false,
     "prep_crcl_new_visit": false,
@@ -76,7 +75,6 @@
     "prep_crcl_repeat_alert_applicable": false,
     "prep_crcl_diabetes_due": false,
     "prep_crcl_yearly_due": false,
-    "prep_crcl_replacement_options": false,
     "prep_crcl_known_collection": false,
     "prep_crcl_opened_pending_revision": "",
     "prep_crcl_age": "",
@@ -1620,55 +1618,133 @@
         }
       },
       {
-        "key": "prep_crcl_confirmed_lost",
+        "key": "prep_crcl_pending_disposition",
         "type": "native_radio",
         "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_crcl_confirmed_lost",
+        "openmrs_entity_id": "prep_crcl_pending_disposition",
         "openmrs_entity_parent": "",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
+        "label": "{{prep_crcl_pending_disposition}}",
+        "options": [
+          {
+            "key": "returned",
+            "text": "{{prep_crcl_pending_returned}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "returned",
+            "openmrs_entity_parent": ""
+          },
+          {
+            "key": "waiting",
+            "text": "{{prep_crcl_pending_waiting}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "waiting",
+            "openmrs_entity_parent": ""
+          },
+          {
+            "key": "lost",
+            "text": "{{prep_crcl_pending_lost}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "lost",
+            "openmrs_entity_parent": ""
           }
-        },
-        "label": "{{prep_crcl_confirmed_lost}}",
-        "options": []
-      },
-      {
-        "key": "prep_crcl_replacement_collected",
-        "type": "native_radio",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_crcl_replacement_collected",
-        "openmrs_entity_parent": "",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "label": "{{prep_crcl_replacement_collected}}",
-        "options": []
-      },
-      {
-        "key": "prep_crcl_replacement_day",
-        "type": "date_picker",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_crcl_replacement_day",
-        "openmrs_entity_parent": "",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "hint": "{{prep_crcl_replacement_day}}",
-        "expanded": false,
+        ],
         "v_required": {
           "value": "true",
-          "err": "{{prep_crcl_replacement_day_required}}"
+          "err": "{{prep_crcl_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_new_sample_today",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_new_sample_today",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_crcl_new_sample_today}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_crcl_new_sample_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes",
+            "openmrs_entity_parent": ""
+          },
+          {
+            "key": "no",
+            "text": "{{prep_crcl_new_sample_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no",
+            "openmrs_entity_parent": ""
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_pending_lab_reminder",
+        "type": "toaster_notes",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "text": "{{prep_crcl_pending_lab_reminder}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_next_visit_collection",
+        "type": "toaster_notes",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "text": "{{prep_crcl_next_visit_collection}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_result_day",
+        "type": "date_picker",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_crcl_result_day",
+        "openmrs_entity_parent": "",
+        "hint": "{{prep_crcl_result_day}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_result_day_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
         }
       },
       {
@@ -1843,22 +1919,6 @@
           "value": "true",
           "err": "{{prep_crcl_answer_required}}"
         },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prep_crcl_pending_lab_reminder",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "toaster_type": "warning",
-        "text": "",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

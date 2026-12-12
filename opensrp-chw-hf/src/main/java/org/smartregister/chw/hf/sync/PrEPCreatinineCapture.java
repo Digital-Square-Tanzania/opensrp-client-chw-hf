@@ -37,6 +37,9 @@ public final class PrEPCreatinineCapture {
     private static final String METHOD = "prep_crcl_method";
     static final String ENTRY_METHOD = "prep_crcl_entry_method";
     static final String SERUM_WEIGHT = "prep_crcl_serum_weight";
+    static final String DISPOSITION = "prep_crcl_pending_disposition";
+    static final String NEW_SAMPLE = "prep_crcl_new_sample_today";
+    static final String RESULT_DATE = "prep_crcl_result_day";
     private static final String TESTED = "tested_crcl";
     private static final String GIVEN = "crcl_result_given";
     private static final List<String> RESULT_INPUTS = List.of(METHOD, "prep_crcl_lab_ml_min",
@@ -54,7 +57,9 @@ public final class PrEPCreatinineCapture {
         }
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, clientId);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-        String savedTarget = answer(saved, TARGET);
+        String savedDisposition = answer(saved, DISPOSITION);
+        String savedTarget = "lost".equals(savedDisposition) ? answer(saved, PrEPCreatinineLoss.LOST)
+                : answer(saved, TARGET);
         PrEPCreatinineSpecimens.State single = pending.size() == 1 ? pending.get(0) : null;
         boolean changedSpecimen = (!pending.isEmpty() || savedTarget != null)
                 && (single == null || !single.selection.revision.equals(savedTarget));
@@ -62,6 +67,9 @@ public final class PrEPCreatinineCapture {
             for (String key : List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, "crcl_test_date")) {
                 clearValue(fields, key);
             }
+        }
+        for (String key : List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE)) {
+            clearValue(fields, key);
         }
         prepareInputs(global, fields, changedSpecimen ? null : saved);
         if (pending.size() > 1) {
@@ -73,25 +81,24 @@ public final class PrEPCreatinineCapture {
                     .put("prep_crcl_opened_collection_day", single.collectionDay);
             global.put("should_record_crcl_tests", true);
             clearValue(fields, TESTED);
-            JSONObject question = JsonFormUtils.getFieldJSONObject(fields, GIVEN);
-            question.put("label", translated(context, "prep_crcl_result_returned"));
-            JsonFormUtils.getFieldJSONObject(question.getJSONArray("options"), "no")
-                    .put("text", translated(context, "prep_crcl_still_waiting"));
+            clearValue(fields, GIVEN);
+            if (!changedSpecimen) {
+                JsonFormUtils.getFieldJSONObject(fields, DISPOSITION).put("value", savedDisposition);
+                if ("lost".equals(savedDisposition)) {
+                    JsonFormUtils.getFieldJSONObject(fields, NEW_SAMPLE).put("value", answer(saved, NEW_SAMPLE));
+                } else if ("returned".equals(savedDisposition)) {
+                    JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE).put("value", answer(saved, RESULT_DATE));
+                }
+            }
 
             JSONObject notice = JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_single_pending");
-            JSONObject reminder = JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_pending_lab_reminder");
             boolean dated = single.collectionDay != null;
             String noticeText = translated(context, dated ? "prep_crcl_pending_collection_day"
                     : "prep_crcl_pending_collection_unknown");
-            String reminderText = translated(context, dated ? "prep_crcl_pending_lab_reminder_dated"
-                    : "prep_crcl_pending_lab_reminder");
             if (dated) {
-                String date = PICKER_DATE.print(LocalDate.parse(single.collectionDay));
-                noticeText = noticeText.replace("{date}", date);
-                reminderText = reminderText.replace("{date}", date);
+                noticeText = noticeText.replace("{date}", PICKER_DATE.print(LocalDate.parse(single.collectionDay)));
             }
             notice.put("text", notice.getString("text") + " " + noticeText);
-            reminder.put("text", reminderText);
             global.put("prep_crcl_known_collection", dated);
         }
     }
@@ -136,17 +143,13 @@ public final class PrEPCreatinineCapture {
         return new JSONObject(NativeFormLangUtils.getTranslatedString(template.toString(), context)).getString("text");
     }
 
-    public static boolean canAskPendingResult(String nephrotoxicDrugs, String lost, String replacement) {
-        return "no".equals(nephrotoxicDrugs) && PrEPCreatinineLoss.choice(lost) == null
-                && PrEPCreatinineLoss.choice(replacement) == null;
-    }
-
     public static boolean hasReturnedResult(String mode, String revision, String tested, String given, String kidney,
-                                            String nephrotoxicDrugs, String lost, String replacement) {
-        return ("no_disease".equals(kidney) || "treated".equals(kidney)) && "yes".equals(given)
-                && canAskPendingResult(nephrotoxicDrugs, lost, replacement)
-                && ("single".equals(mode) && revision != null && !revision.isEmpty()
-                || (mode == null || mode.isEmpty()) && "yes".equals(tested));
+                                            String nephrotoxicDrugs, String disposition) {
+        if ("single".equals(mode)) {
+            return revision != null && !revision.isEmpty() && "returned".equals(disposition);
+        }
+        return (mode == null || mode.isEmpty()) && "yes".equals(tested) && "yes".equals(given)
+                && ("no_disease".equals(kidney) || "treated".equals(kidney)) && "no".equals(nephrotoxicDrugs);
     }
 
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
@@ -156,32 +159,45 @@ public final class PrEPCreatinineCapture {
             // A legacy prepared card cannot supply new documentary provenance.
             return;
         }
-        boolean single = "single".equals(global.optString(PENDING_MODE));
+        String mode = global.optString(PENDING_MODE);
+        boolean single = "single".equals(mode);
         String tested = answer(card, TESTED);
         String nephrotoxic = answer(card, "nephrotoxic_drugs");
         boolean captureAllowed = !"not_treated".equals(answer(card, "kidney_disease")) && !"yes".equals(nephrotoxic);
-        boolean screened = captureAllowed && (single ? canAskPendingResult(nephrotoxic,
-                answer(card, PrEPCreatinineLoss.LOST), answer(card, PrEPCreatinineLoss.REPLACE))
-                : "yes".equals(tested));
-        if (!captureAllowed && "yes".equals(tested)) {
+        String disposition = single ? answer(card, DISPOSITION) : null;
+        boolean returned = "returned".equals(disposition);
+        boolean lost = "lost".equals(disposition);
+        if (single && !returned && !lost && !"waiting".equals(disposition)) {
+            throw new IllegalArgumentException("Record what happened to the pending creatinine specimen");
+        }
+        PrEPCreatinineLoss.clearDerivedActions(card, changed);
+        changed.addAll(List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE));
+        card.getObs().removeIf(obs -> (!single && DISPOSITION.equals(obs.getFormSubmissionField()))
+                || (!lost && NEW_SAMPLE.equals(obs.getFormSubmissionField()))
+                || (!returned && RESULT_DATE.equals(obs.getFormSubmissionField())));
+        boolean ordinaryCapture = mode.isEmpty() && captureAllowed && "yes".equals(tested);
+        boolean screened = single && !lost || ordinaryCapture;
+        if (!ordinaryCapture && "yes".equals(tested)) {
             changed.add(TESTED);
             card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField()));
         }
-        List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, card.getBaseEntityId());
         PrEPCreatinineSpecimens.State target = null;
-        if (screened) {
+        if (single || ordinaryCapture) {
+            List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, card.getBaseEntityId());
             String opened = global.optString(OPENED_REVISION);
-            if (!single && opened.isEmpty() && "yes".equals(answer(card, DOCUMENTED))) {
-                PrEPCreatinineSpecimens.requireFreeCollectionDay(db, card.getBaseEntityId(),
-                        documentedDay(answer(card, COLLECTION_DAY), clinicDay));
+            if (single) {
+                target = requirePending(pending, opened);
+            } else {
+                if (!pending.isEmpty()) {
+                    throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
+                }
+                if ("yes".equals(answer(card, DOCUMENTED))) {
+                    PrEPCreatinineSpecimens.requireFreeCollectionDay(db, card.getBaseEntityId(),
+                            documentedDay(answer(card, COLLECTION_DAY), clinicDay));
+                }
             }
-            if ((single && opened.isEmpty()) || pending.size() > 1 || pending.isEmpty() != opened.isEmpty()
-                    || (!pending.isEmpty() && !pending.get(0).selection.revision.equals(opened))) {
-                throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
-            }
-            target = pending.isEmpty() ? null : pending.get(0);
         }
-        String given = answer(card, GIVEN);
+        String given = single ? (returned ? "yes" : "no") : answer(card, GIVEN);
         String supplied = answer(card, COLLECTION_DAY);
         boolean explicitlyDocumented = "yes".equals(answer(card, DOCUMENTED));
         if (!screened || !"yes".equals(given)) {
@@ -198,8 +214,13 @@ public final class PrEPCreatinineCapture {
             changed.add("crcl_test_date");
             changed.addAll(RESULT_INPUTS);
             card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField())
+                    || GIVEN.equals(obs.getFormSubmissionField())
                     || "crcl_test_date".equals(obs.getFormSubmissionField())
-                    || (!screened || !"yes".equals(given)) && DOCUMENTED.equals(obs.getFormSubmissionField()));
+                    || (!returned || global.optBoolean("prep_crcl_known_collection"))
+                    && DOCUMENTED.equals(obs.getFormSubmissionField()));
+            if (global.optBoolean("prep_crcl_known_collection")) {
+                explicitlyDocumented = false;
+            }
             if (!"yes".equals(given)) {
                 explicitlyDocumented = false;
             }
@@ -216,6 +237,9 @@ public final class PrEPCreatinineCapture {
         card.getObs().removeIf(obs -> isDerivedCapture(obs)
                 || (!screened && DOCUMENTED.equals(obs.getFormSubmissionField()))
                 || COLLECTION_DAY.equals(obs.getFormSubmissionField()));
+        if (lost) {
+            PrEPCreatinineLoss.recordDisposition(db, card, target, clinicDay);
+        }
         if (!screened) {
             return;
         }
@@ -232,9 +256,8 @@ public final class PrEPCreatinineCapture {
         }
         if (single) {
             // This is the original collected specimen. Keep the established coded capture contract.
-            card.addObs(new Obs().withFormSubmissionField(TESTED).withFieldCode(TESTED).withFieldType("concept")
-                    .withFieldDataType("text").withParentCode("").withValue("yes")
-                    .withHumanReadableValues(Collections.emptyList()));
+            addCoded(card, TESTED, "yes");
+            addCoded(card, GIVEN, given);
         }
         add(card, CAPTURE, "yes");
         if (target != null) {
@@ -244,6 +267,9 @@ public final class PrEPCreatinineCapture {
             add(card, COLLECTION_DAY, PICKER_DATE.print(LocalDate.parse(day)));
         }
         if ("yes".equals(given)) {
+            if (returned) {
+                resultDay(answer(card, RESULT_DATE), day, clinicDay);
+            }
             String method = global.optString(ENTRY_METHOD, "lab");
             String returnedMethod = answer(card, METHOD);
             if (returnedMethod != null && !method.equals(returnedMethod)) {
@@ -283,11 +309,52 @@ public final class PrEPCreatinineCapture {
         }
     }
 
+    public static void preserveHistory(Event card, Set<String> changed, Event previous) {
+        Set<String> fields = Set.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE, PrEPCreatinineLoss.LOST,
+                PrEPCreatinineLoss.REPLACE, PrEPCreatinineLoss.DAY);
+        changed.removeAll(fields);
+        card.getObs().removeIf(obs -> obs.getFormSubmissionField() != null && fields.contains(obs.getFormSubmissionField()));
+        if (answer(previous, DISPOSITION) != null) {
+            // A History correction can update other screening answers without rewriting the specimen result.
+            Set<String> capture = new java.util.HashSet<>(RESULT_INPUTS);
+            capture.addAll(List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, CAPTURE, TARGET, CLEARANCE,
+                    OUTCOME, RESULT_AGE, RESULT_SEX, RESULT_WEIGHT, "crcl_test_date", "crcl_results"));
+            changed.removeAll(capture);
+            card.getObs().removeIf(obs -> capture.contains(obs.getFormSubmissionField()));
+        }
+    }
+
+    public static void requireReviewedLegacyDisposition(Event event) {
+        if (answer(event, DISPOSITION) == null
+                && (answer(event, TARGET) != null || PrEPCreatinineLoss.hasAction(event))) {
+            throw new IllegalStateException("Reopen PrEP Screening to confirm the creatinine specimen disposition");
+        }
+    }
+
     public static void validateSubmitted(SQLiteDatabase db, Event event, LocalDate clinicDay) {
-        if (isNewCapture(answer(event, CAPTURE), answer(event, TARGET))) {
+        String disposition = answer(event, DISPOSITION);
+        if ("returned".equals(disposition) || "waiting".equals(disposition)) {
+            requirePending(PrEPCreatinineSpecimens.pending(db, event.getBaseEntityId()), answer(event, TARGET));
+        } else if (isNewCapture(answer(event, CAPTURE), answer(event, TARGET))) {
             PrEPCreatinineSpecimens.requireFreeCollectionDay(db, event.getBaseEntityId(),
                     newCollectionDay(answer(event, DOCUMENTED), answer(event, COLLECTION_DAY), clinicDay));
         }
+    }
+
+    private static PrEPCreatinineSpecimens.State requirePending(List<PrEPCreatinineSpecimens.State> pending,
+                                                               String opened) {
+        if (pending.size() != 1 || !pending.get(0).selection.revision.equals(opened)) {
+            throw new IllegalStateException("Pending creatinine specimens changed while the form was open");
+        }
+        return pending.get(0);
+    }
+
+    static String resultDay(String value, String collectionDay, LocalDate today) {
+        String day = documentedDay(value, today);
+        if (day == null || collectionDay != null && day.compareTo(collectionDay) < 0) {
+            throw new IllegalArgumentException("Enter a creatinine result date on or after the collection date");
+        }
+        return day;
     }
 
     static boolean isNewCapture(String capture, String target) {
@@ -322,6 +389,12 @@ public final class PrEPCreatinineCapture {
 
     private static void add(Event card, String field, String value) {
         card.addObs(new Obs().withFormSubmissionField(field).withFieldCode(field).withFieldType("formsubmissionField")
+                .withFieldDataType("text").withParentCode("").withValue(value)
+                .withHumanReadableValues(Collections.emptyList()));
+    }
+
+    static void addCoded(Event card, String field, String value) {
+        card.addObs(new Obs().withFormSubmissionField(field).withFieldCode(field).withFieldType("concept")
                 .withFieldDataType("text").withParentCode("").withValue(value)
                 .withHumanReadableValues(Collections.emptyList()));
     }

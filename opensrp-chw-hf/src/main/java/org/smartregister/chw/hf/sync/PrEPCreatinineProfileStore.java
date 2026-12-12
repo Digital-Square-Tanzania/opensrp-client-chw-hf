@@ -62,7 +62,8 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
             return new PrepCreatinineResults.Selection(row, origin.sourceVisitId, origin.sourceSubmissionId,
                     null, state.collectionDay == null ? null : LocalDate.parse(state.collectionDay),
                     state.collectionProof, status, state.resultSource == null ? null : state.resultSource.input,
-                    origin.revision, state.previousRevision, status == SpecimenStatus.COMPLETED);
+                    origin.revision, state.previousRevision, status == SpecimenStatus.COMPLETED,
+                    PrEPCreatinineRegistration.recordedResultDay(db, state));
         }
         PrepPendingCreatinine.RecordedWait wait = PrepPendingCreatinine.read(db, row);
         if (wait == null) {

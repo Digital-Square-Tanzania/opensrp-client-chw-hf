@@ -80,6 +80,7 @@ public final class PrEPCreatinineRestrictionEvidence {
 
     public static final class Measurement {
         public final LocalDate collectionDay;
+        public final LocalDate resultDay;
         public final String clearanceMlMin;
         public final Result result;
         public final String resultVisitId;
@@ -89,8 +90,9 @@ public final class PrEPCreatinineRestrictionEvidence {
         private final boolean current;
 
         private Measurement(LocalDate day, Result result, String visit, String submission, String revision,
-                            boolean current) {
+                            boolean current, LocalDate resultDay) {
             collectionDay = day;
+            this.resultDay = resultDay;
             this.result = result;
             clearanceMlMin = result.clearanceMlMin;
             resultVisitId = visit;
@@ -233,8 +235,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         String mode = global.optString("prep_crcl_pending_mode");
         if (global.optBoolean("prep_crcl_numeric") && PrEPCreatinineCapture.hasReturnedResult(mode,
                 global.optString("prep_crcl_opened_pending_revision"), answer(fields, TESTED), answer(fields, GIVEN), kidney,
-                answer(fields, "nephrotoxic_drugs"), answer(fields, PrEPCreatinineLoss.LOST),
-                answer(fields, PrEPCreatinineLoss.REPLACE))) {
+                answer(fields, "nephrotoxic_drugs"), answer(fields, PrEPCreatinineCapture.DISPOSITION))) {
             outcome = PrEPScreeningCreatinineResult.outcome(global.optString(PrEPCreatinineCapture.ENTRY_METHOD, "lab"),
                     answer(fields, "prep_crcl_lab_ml_min"), global.optString("prep_crcl_age"),
                     global.optString("prep_crcl_sex"), global.optString(PrEPCreatinineCapture.SERUM_WEIGHT),
@@ -391,7 +392,7 @@ public final class PrEPCreatinineRestrictionEvidence {
             verifyOrigin(db, specimen);
         }
         return new Measurement(collected == null ? null : LocalDate.parse(collected), result, visit.getVisitId(),
-                visit.getFormSubmissionId(), target, true);
+                visit.getFormSubmissionId(), target, true, null);
     }
 
     private static boolean belongsToSelection(State state, Visit visit) {
@@ -443,11 +444,17 @@ public final class PrEPCreatinineRestrictionEvidence {
                 if (current == null || current.getDate().getTime() != serviceTime) {
                     return null;
                 }
-                State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current,
-                        new JSONObject(current.getJson()));
+                JSONObject local = new JSONObject(current.getJson());
+                String retainedDisposition = PrEPCreatinineRegistration.retainedPendingDisposition(db, current, local);
+                if (retainedDisposition != null) {
+                    State retainedResult = PrEPCreatinineSpecimens.recordedBy(db, clientId, visitId, retainedDisposition);
+                    return retainedResult == null ? null
+                            : verifyRecordedMeasurement(db, retainedResult, PrEPScreeningHivHistory.clinicDay(serviceTime));
+                }
+                State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current, local);
                 return retained == null ? null : new Measurement(LocalDate.parse(retained.collectionDay),
                         retained.resultSource.input, visitId, retained.resultSource.submissionId,
-                        retained.selection.revision, false);
+                        retained.selection.revision, false, PrEPCreatinineRegistration.recordedResultDay(db, retained));
             }
             if (state.resultSource == null || state.selection.revision.equals(submissionId)
                     || state.resultSource.recordedAt != serviceTime) {
@@ -488,7 +495,8 @@ public final class PrEPCreatinineRestrictionEvidence {
         } else {
             verifyScreeningResult(db, state, previous, recorded);
         }
-        return new Measurement(day, source.input, source.visitId, source.submissionId, selected.revision, false);
+        return new Measurement(day, source.input, source.visitId, source.submissionId, selected.revision, false,
+                PrEPCreatinineRegistration.recordedResultDay(db, state));
     }
 
     private static void verifyOrigin(SQLiteDatabase db, State state) throws JSONException {
@@ -558,8 +566,13 @@ public final class PrEPCreatinineRestrictionEvidence {
                 current.setFormSubmissionId(currentSubmission);
                 current.setDate(new java.util.Date(serviceTime));
                 current.setProcessed(true);
-                State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current, local);
-                require(retained != null && submission.equals(retained.resultSource.submissionId));
+                String disposition = PrEPCreatinineRegistration.retainedPendingDisposition(db, current, local);
+                if (disposition == null) {
+                    State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current, local);
+                    require(retained != null && submission.equals(retained.resultSource.submissionId));
+                } else {
+                    require(submission.equals(disposition));
+                }
             }
             for (String key : new String[]{CAPTURE, TESTED, GIVEN, TARGET, DOCUMENTED, COLLECTION_DAY, CLEARANCE, OUTCOME,
                     PrEPCreatinineLoss.DAY}) {

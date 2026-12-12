@@ -100,7 +100,9 @@ actions:
 name: step1_prep_crcl_estimated
 description: render the current Cockcroft-Gault estimate in the translated caption
 priority: 1
-condition: "global_prep_crcl_numeric && (step1_tested_crcl == 'yes' || global_prep_crcl_pending_mode == 'single') && step1_crcl_result_given == 'yes'
+condition: "global_prep_crcl_numeric && org.smartregister.chw.hf.sync.PrEPCreatinineCapture.hasReturnedResult(
+              global_prep_crcl_pending_mode, global_prep_crcl_opened_pending_revision, step1_tested_crcl, step1_crcl_result_given,
+              step1_kidney_disease, step1_nephrotoxic_drugs, step1_prep_crcl_pending_disposition)
             && global_prep_crcl_entry_method == 'serum'"
 actions:
   - "calculation = org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult.serumEstimate(global_prep_crcl_age, global_prep_crcl_sex, global_prep_crcl_serum_weight,
