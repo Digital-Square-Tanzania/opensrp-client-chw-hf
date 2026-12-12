@@ -233,7 +233,7 @@ public class PrEPCreatinineCollectionDayTest {
         sqlite.execSQL("UPDATE ec_prep_hepatitis_and_crcl_test_results SET test_results = 'less_than_60'");
         var row = org.smartregister.chw.hf.dao.PrepTestResults.find(db, CLIENT, "legacy-crcl", "crcl");
         Event correction = new Event();
-        correction.setEventType(TEST_RESULTS_EVENT);
+        correction.setEventType(row.eventType());
         correction.setEntityType("ec_prep_hepatitis_and_crcl_test_results");
         var linked = row.linkResult(correction, "greater_than_60");
         var oldEdit = GSON.fromJson(GSON.toJson(linked), org.smartregister.domain.Event.class);

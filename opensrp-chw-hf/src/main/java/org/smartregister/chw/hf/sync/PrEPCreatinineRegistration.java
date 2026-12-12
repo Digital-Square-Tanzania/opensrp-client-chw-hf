@@ -409,6 +409,9 @@ public final class PrEPCreatinineRegistration {
         }
         PrepTestResults.Row row = PrepTestResults.find(db, client, specimen, PrepTestResults.CRCL);
         if (row == null) {
+            if (PrepTestResults.EVENT_TYPE.equals(event.getEventType())) {
+                throw new IllegalStateException("The selected legacy creatinine result is unavailable");
+            }
             try (Cursor ambiguous = db.rawQuery("SELECT 1 FROM " + PREP_HEPATITIS_AND_CRCL_TEST_RESULTS
                     + " WHERE entity_id = ? AND base_entity_id = ? AND test_type = 'crcl' LIMIT 1",
                     new String[]{client, specimen})) {

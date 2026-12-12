@@ -42,6 +42,7 @@ import org.smartregister.chw.hf.dao.FamilyDao;
 import org.smartregister.chw.hf.dao.HeiDao;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.dao.HfPmtctDao;
+import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.domain.hps_reports.HpsAnnualCensusRegister;
 import org.smartregister.chw.hf.repository.HpsAnnualCensorReportsRepository;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
@@ -187,10 +188,12 @@ public class HfClientProcessor extends CoreClientProcessor {
             }
             return;
         }
+        boolean prepTestResult = TEST_RESULTS_EVENT.equals(eventType)
+                || PrepTestResults.EVENT_TYPE.equals(eventType) && PrEPCreatinineRegistration.isCreatinine(event);
         if (HealthFacilityApplication.getApplicationFlavor().hasKvpPrEP()
-                && (PrEP_FOLLOWUP_VISIT.equals(eventType) || TEST_RESULTS_EVENT.equals(eventType)
+                && (PrEP_FOLLOWUP_VISIT.equals(eventType) || prepTestResult
                 || PrEP_CLIENT_NOT_ELIGIBLE.equals(eventType))) {
-            if (TEST_RESULTS_EVENT.equals(eventType) && (PrEPCreatinineProfileStore.marked(event)
+            if (prepTestResult && (PrEPCreatinineProfileStore.marked(event)
                     || PrEPCreatinineRegistration.targetsPending(event)
                     || PrEPCreatinineMutation.detail(event, PrEPCreatinineLoss.ROUTE) != null
                     || PrEPCreatinineMutation.detail(event, PrEPCreatinineMutation.TARGET) != null)) {
@@ -202,7 +205,7 @@ public class HfClientProcessor extends CoreClientProcessor {
                     () -> completeProcessing(event))) {
                 return;
             }
-            if (TEST_RESULTS_EVENT.equals(eventType)) {
+            if (prepTestResult) {
                 try {
                     if (projectUntrackedCreatinine(db, eventClient, clientClassification)) {
                         return;
