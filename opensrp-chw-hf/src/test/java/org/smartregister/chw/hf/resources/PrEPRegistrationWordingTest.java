@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.resources;
 import static org.junit.Assert.assertEquals;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -49,7 +50,7 @@ public class PrEPRegistrationWordingTest {
         throw new AssertionError("Missing PrEP registration field " + FIELD);
     }
 
-    private static void assertAnswerCode(JSONObject option, String code) {
+    private static void assertAnswerCode(JSONObject option, String code) throws JSONException {
         assertEquals(code, option.getString("key"));
         assertEquals(code, option.getString("openmrs_entity_id"));
     }
