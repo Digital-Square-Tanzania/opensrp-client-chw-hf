@@ -257,7 +257,10 @@ public class PrEPHivCtcHistoryTest {
         org.smartregister.domain.Event downloaded = new org.smartregister.domain.Event()
                 .withBaseEntityId(CLIENT).withFormSubmissionId(submission)
                 .withEventType(PrEP_FOLLOWUP_VISIT).withEventDate(SERVICE.plusDays(day));
-        saved.getObs().forEach(obs -> downloaded.addObs(gson.fromJson(gson.toJson(obs), org.smartregister.domain.Obs.class)));
+        if (saved.getObs() != null) {
+            saved.getObs().forEach(obs ->
+                    downloaded.addObs(gson.fromJson(gson.toJson(obs), org.smartregister.domain.Obs.class)));
+        }
         NCUtil.processKvpVisit(new EventClient(downloaded, null), database);
         Visit projected = visits.getVisitByFormSubmissionID(submission);
         assertNotNull(projected);
