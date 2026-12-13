@@ -31,6 +31,7 @@ import java.util.Set;
 /** Validates ordinary Screening capture before it can become a persisted specimen input. */
 public final class PrEPCreatinineCapture {
     public static final String COLLECTION_DAY = "prep_crcl_collection_day";
+    public static final String COLLECTION_DAY_FUTURE_ERROR = "prep_crcl_collection_day_future";
     static final String DOCUMENTED = "prep_crcl_collection_documented";
     public static final String CLEARANCE = "prep_crcl_canonical_ml_min";
     static final String RESULT_AGE = "prep_crcl_result_age";
@@ -66,6 +67,9 @@ public final class PrEPCreatinineCapture {
         }
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, clientId);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JsonFormUtils.getFieldJSONObject(fields, COLLECTION_DAY)
+                .put("max_date", PICKER_DATE.print(visitDay))
+                .put(COLLECTION_DAY_FUTURE_ERROR, translated(context, COLLECTION_DAY_FUTURE_ERROR));
         String savedDisposition = answer(saved, DISPOSITION);
         String savedTarget = "lost".equals(savedDisposition) ? answer(saved, PrEPCreatinineLoss.LOST)
                 : answer(saved, TARGET);

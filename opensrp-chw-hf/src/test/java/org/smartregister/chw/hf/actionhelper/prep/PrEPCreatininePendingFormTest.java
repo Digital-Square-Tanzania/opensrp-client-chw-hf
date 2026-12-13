@@ -30,6 +30,7 @@ import android.widget.RadioButton;
 import android.widget.TextView;
 
 import com.google.gson.Gson;
+import com.vijay.jsonwizard.customviews.DatePickerDialog;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -123,6 +124,9 @@ public class PrEPCreatininePendingFormTest {
     private static final String DISPOSITION = "prep_crcl_pending_disposition";
     private static final String REPLACEMENT = "prep_crcl_new_sample_today";
     private static final String RESULT_DATE = "prep_crcl_result_day";
+    private static final String COLLECTION_DAY = PrEPCreatinineCapture.COLLECTION_DAY;
+    private static final String FUTURE_COLLECTION_EN = "The collection date cannot be in the future";
+    private static final String FUTURE_COLLECTION_SW = "Tarehe ya kuchukua sampuli haiwezi kuwa ya baadaye";
     private static final String PENDING_QUESTION = "What happened to the creatinine sample?";
     private static final String LOST = "prep_crcl_confirmed_lost";
     private static final String REPLACE = "prep_crcl_replacement_collected";
@@ -1682,10 +1686,114 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue351OrdinaryCollectionDateEnglish() throws Exception {
+        assertIssue351CollectionDate("en", false, FUTURE_COLLECTION_EN);
+    }
+
+    @Test
+    public void issue351OrdinaryCollectionDateKiswahili() throws Exception {
+        assertIssue351CollectionDate("sw", false, FUTURE_COLLECTION_SW);
+    }
+
+    @Test
+    public void issue351ClinicianYesCollectionDateEnglish() throws Exception {
+        assertIssue351CollectionDate("en", true, FUTURE_COLLECTION_EN);
+    }
+
+    @Test
+    public void issue351ClinicianYesCollectionDateKiswahili() throws Exception {
+        assertIssue351CollectionDate("sw", true, FUTURE_COLLECTION_SW);
+    }
+
+    private void assertIssue351CollectionDate(String language, boolean recent, String futureError) throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        LocalDate yesterday = today.minusDays(1);
+        String tomorrow = today.plusDays(1).toString("dd-MM-yyyy");
+        if (recent) {
+            savedIssue349Result("prior-for-351", today.minusMonths(2), "umol_l", "110");
+        }
+        Visit saved;
+        LocalDate collectionDay = "en".equals(language) ? today : yesterday;
+        try (Screening screening = openIssue348Screening(language, "no")) {
+            var form = screening.form();
+            enterIssue351Capture(form, recent);
+            var date = widget(form, EditText.class, COLLECTION_DAY, null);
+            assertTrue(date.isShown());
+            date.performClick();
+            idle();
+            var dialog = (DatePickerDialog) form.getFragmentManager().findFragmentByTag("DatePickerFactory");
+            assertNotNull(dialog);
+            var zone = org.joda.time.DateTimeZone.forTimeZone(TimeZone.getDefault());
+            assertEquals(today, new LocalDate(dialog.getDatePicker().getMaxDate(), zone));
+            dialog.dismiss();
+            idle();
+
+            PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY, java.time.LocalDate.parse(today.toString()));
+            assertEquals(today.toString("dd-MM-yyyy"), date.getText().toString());
+            PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY, java.time.LocalDate.parse(yesterday.toString()));
+            assertEquals(yesterday.toString("dd-MM-yyyy"), date.getText().toString());
+            long changes = totalChanges();
+            date.setText(tomorrow);
+            PrEPPreferredTypeFormTest.assertRejected(form, COLLECTION_DAY, futureError);
+            assertEquals(futureError, date.getError().toString());
+            date.setText(yesterday.toString("dd-MM-yyyy"));
+            date.setTag(com.vijay.jsonwizard.R.id.locale_independent_value, tomorrow);
+            PrEPPreferredTypeFormTest.assertRejected(form, COLLECTION_DAY, futureError);
+            assertEquals(futureError, date.getError().toString());
+            assertEquals(changes, totalChanges());
+
+            PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY,
+                    java.time.LocalDate.parse(collectionDay.toString()));
+            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
+            saved = screening.save();
+            assertEquals(collectionDay.toString("dd-MM-yyyy"), answer(saved, COLLECTION_DAY));
+            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, RESULT_DATE));
+        }
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            assertEquals(collectionDay.toString("dd-MM-yyyy"),
+                    widget(reopened.form(), EditText.class, COLLECTION_DAY, null).getText().toString());
+            assertEquals(today.toString("dd-MM-yyyy"),
+                    widget(reopened.form(), EditText.class, RESULT_DATE, null).getText().toString());
+        }
+    }
+
+    @Test
+    public void issue351SaveKeepsTheOpenedVisitDayAcrossClinicMidnight() throws Exception {
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            clock("2026-12-03T20:59:00Z");
+            try (Screening screening = openIssue348ScreeningAtCurrentClock("en", "no")) {
+                var form = screening.form();
+                enterIssue351Capture(form, false);
+                clock("2026-12-03T21:01:00Z");
+                assertEquals(new LocalDate(2026, 12, 4), PrEPScreeningHivHistory.clinicDay());
+                widget(form, EditText.class, COLLECTION_DAY, null).setText("04-12-2026");
+                PrEPPreferredTypeFormTest.assertRejected(form, COLLECTION_DAY, FUTURE_COLLECTION_EN);
+                PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY, java.time.LocalDate.parse("2026-12-03"));
+                assertEquals("03-12-2026", answer(screening.save(), COLLECTION_DAY));
+            }
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
+    private static void enterIssue351Capture(KvpJsonWizardFormActivity form, boolean recent) throws Exception {
+        select(form, "nephrotoxic_drugs", "no");
+        select(form, recent ? "prep_crcl_clinician_requested" : "tested_crcl", "yes");
+        select(form, "prep_crcl_collection_documented", "yes");
+        select(form, GIVEN, "yes");
+        select(form, "prep_crcl_serum_unit", "mg_dl");
+        widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("0.9");
+        PrEPScreeningPresentationTest.settle(form);
+    }
+
+    @Test
     public void issue349RecentLowResultSurvivesScreeningSaveAndReopenWithoutCopyingItsInputs() throws Exception {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         savedIssue349Result("older-high", today.minusMonths(3), "mg_dl", "0.8");
         var low = savedIssue349Result("latest-low", today.minusMonths(2), "umol_l", "150");
+        String priorObservation = readFixtureEvent(low.selection.sourceSubmissionId);
         try (Screening screening = openIssue348Screening("en", "no")) {
             var form = screening.form();
             select(form, "nephrotoxic_drugs", "no");
@@ -1695,7 +1803,11 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
             select(form, "prep_crcl_clinician_requested", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
-            assertTrue(widget(form, EditText.class, "prep_crcl_collection_day", null).isShown());
+            var collectionDate = widget(form, EditText.class, COLLECTION_DAY, null);
+            assertTrue(collectionDate.isShown());
+            String tomorrow = today.plusDays(1).toString("dd-MM-yyyy");
+            collectionDate.setText(tomorrow);
+            collectionDate.setTag(com.vijay.jsonwizard.R.id.locale_independent_value, tomorrow);
             select(form, GIVEN, "yes");
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("1.7");
@@ -1707,9 +1819,11 @@ public class PrEPCreatininePendingFormTest {
             assertEquals("no", answer(saved, "prep_crcl_clinician_requested"));
             assertEquals(low.selection.revision, answer(saved, "prep_crcl_reused_result_revision"));
             assertNull(answer(saved, "prep_crcl_serum_mg_dl"));
+            assertNull(answer(saved, COLLECTION_DAY));
             assertNull(answer(saved, "prep_crcl_documented_specimen"));
             assertNull(answer(saved, "tested_crcl"));
             assertEquals(2, PrEPCreatinineSpecimens.results(db, CLIENT).size());
+            assertEquals(priorObservation, readFixtureEvent(low.selection.sourceSubmissionId));
 
             try (Screening reopened = launch(saved, "returning_client", "sw")) {
                 PrEPScreeningPresentationTest.settle(reopened.form());
@@ -1940,6 +2054,10 @@ public class PrEPCreatininePendingFormTest {
         // Align the fixture with the real clock used by the repository for same-day Screening details.
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        return openIssue348ScreeningAtCurrentClock(language, kidneyDisease);
+    }
+
+    private Screening openIssue348ScreeningAtCurrentClock(String language, String kidneyDisease) throws Exception {
         db.execSQL("UPDATE ec_family_member SET dob = ? WHERE base_entity_id = ?",
                 new Object[]{PrEPScreeningHivHistory.clinicDay().minusYears(26).toString(), CLIENT});
         Screening screening = launch(draft("issue-348", "returning_client", obs("condoms_given", "no")),

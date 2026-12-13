@@ -4,6 +4,7 @@ import static com.vijay.jsonwizard.constants.JsonFormConstants.ENCOUNTER_TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.FIELDS;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.IS_VISIBLE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.KEY;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.MAX_DATE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.MLS.PROPERTIES_FILE_NAME;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.OPTIONS_FIELD_NAME;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
@@ -11,6 +12,8 @@ import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_RAW;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_UNIT;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.SERUM_UNIT;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTION_DAY;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTION_DAY_FUTURE_ERROR;
 import static org.smartregister.chw.hf.utils.JsonFormUtils.getFieldJSONObject;
 
 import android.content.Intent;
@@ -32,6 +35,9 @@ import com.rengwuxian.materialedittext.validation.METValidator;
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.utils.Utils;
 
+import org.joda.time.LocalDate;
+import org.joda.time.format.DateTimeFormat;
+import org.joda.time.format.DateTimeFormatter;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -57,6 +63,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
+    private static final DateTimeFormatter DATE_PICKER_FORMAT = DateTimeFormat.forPattern("dd-MM-yyyy");
+
     private static final String STOPPING_REASON_STEP = "step2";
     public static final String STOPPING_REASON_FIELD = "reasons_stopping_prep";
     private static final String OTHER_STOPPING_REASON_FIELD = "other_reason_stopping_prep";
@@ -363,10 +371,40 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             return;
         }
         Object address = view.getTag(R.id.address);
-        if (("step1:" + PrEPScreeningCreatinineResult.rawField("umol_l")).equals(address)) {
+        if ((STEP1 + ":" + COLLECTION_DAY).equals(address)) {
+            bindCollectionDay((MaterialEditText) view);
+        } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("umol_l")).equals(address)) {
             bindSerumReading((MaterialEditText) view, "umol_l");
         } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("mg_dl")).equals(address)) {
             bindSerumReading((MaterialEditText) view, "mg_dl");
+        }
+    }
+
+    private void bindCollectionDay(MaterialEditText date) {
+        JSONObject field = (JSONObject) date.getTag(R.id.json_object);
+        if (field == null || !field.has(COLLECTION_DAY_FUTURE_ERROR)) {
+            return;
+        }
+        LocalDate visitDay = DATE_PICKER_FORMAT.parseLocalDate(field.optString(MAX_DATE));
+        // Native Form's max_date caps the picker. Save runs the widget validators and writes the
+        // locale-independent tag, so check both the displayed entry and the value Save will write.
+        date.addValidator(new METValidator(field.optString(COLLECTION_DAY_FUTURE_ERROR)) {
+            @Override
+            public boolean isValid(@NonNull CharSequence text, boolean isEmpty) {
+                return !date.isShown() || (!isAfterVisitDay(text.toString(), visitDay)
+                        && !isAfterVisitDay((String) date.getTag(R.id.locale_independent_value), visitDay));
+            }
+        });
+    }
+
+    private static boolean isAfterVisitDay(String value, LocalDate visitDay) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        try {
+            return DATE_PICKER_FORMAT.parseLocalDate(value).isAfter(visitDay);
+        } catch (IllegalArgumentException invalidDate) {
+            return false;
         }
     }
 
