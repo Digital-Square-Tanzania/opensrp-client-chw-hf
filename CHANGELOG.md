@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Validate systolic and diastolic readings in both PrEP Screening paths, with localized errors and the existing blood pressure warning thresholds (Facility #385, UCSW-533).
+
 - Ask about pregnancy and breastfeeding once in PrEP Visit Type. Use the saved Visit Type answer in Initiation and retain older coded answers in History (Facility #368, UCSW-530).
 
 - Carry a documented same-day MARP HIV test date into editable PrEP Screening, reject future dates, and ask about LEN availability while preserving stored stock-out codes (Facility #363, UCSW-528).

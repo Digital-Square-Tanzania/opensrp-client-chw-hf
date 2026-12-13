@@ -416,6 +416,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
                 && "PrEP Screening".equals(getmJSONObject().optString("encounter_type"))) {
             bindHivTestDay((MaterialEditText) view);
         }
+        PrEPBloodPressureInput.bind(this, (MaterialEditText) view);
         if (!isPrEPScreeningSerumForm()) {
             return;
         }

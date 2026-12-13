@@ -153,6 +153,27 @@ public class PrEPHistoryDisplayTest {
         assertEquals(legacyEvent, legacy.getJson());
     }
 
+    @Test
+    public void issue385ReadsStoredOutOfRangeBloodPressureWithoutChangingIt() throws Exception {
+        Visit stored = seed("historical-blood-pressure", VISIT_TIME, observation(STATUS, "continuing"),
+                observation("hypertension_screening", "screened"),
+                observation("hypertension_systolic", "900"), observation("hypertension_diastolic", "201"));
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(stored));
+        String originalEvent = stored.getJson();
+        Application app = RuntimeEnvironment.getApplication();
+        for (String language : List.of("en", "sw")) {
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app))
+                    .saveLanguagePreference(language);
+            PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+            Visit selected = history.loaded.get(0);
+            PrEPHistoryAnswers answers = new PrEPHistoryAnswers(selected, "continuing", false);
+            assertEquals("900", answers.answer("hypertension_systolic"));
+            assertEquals("201", answers.answer("hypertension_diastolic"));
+            assertEquals(originalEvent, selected.getJson());
+            assertEquals(originalEvent, stored.getJson());
+        }
+    }
+
     private static List<String> pregnancyRows(List<String> rows) {
         return rows.stream().filter(row -> row.contains("Pregnancy") || row.contains("ujauzito/kunyonyesha"))
                 .collect(Collectors.toList());

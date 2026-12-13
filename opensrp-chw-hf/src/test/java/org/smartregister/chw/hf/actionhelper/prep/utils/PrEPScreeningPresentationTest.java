@@ -197,18 +197,12 @@ public class PrEPScreeningPresentationTest {
     }
 
     @Test
-    public void readingLengthKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
+    public void glucoseLengthKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             boolean sw = "sw".equals(language);
             String glucoseError = sw
                     ? "Tumia herufi zisizozidi tano kwa kiwango cha sukari, pamoja na nukta ya desimali."
                     : "Enter at most five characters for blood glucose, including the decimal point.";
-            String systolicError = sw
-                    ? "Tumia tarakimu zisizozidi tatu kwa kiwango cha juu cha shinikizo la damu."
-                    : "Enter at most three digits for systolic blood pressure.";
-            String diastolicError = sw
-                    ? "Tumia tarakimu zisizozidi tatu kwa kiwango cha chini cha shinikizo la damu."
-                    : "Enter at most three digits for diastolic blood pressure.";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 for (boolean known : List.of(false, true)) {
@@ -228,7 +222,22 @@ public class PrEPScreeningPresentationTest {
                     enter(activity, glucose, "11.00");
                     assertFalse(row(activity, "diabetes_high").isShown());
                 }
+            }
+        }
+    }
 
+    @Test
+    public void bloodPressureKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            boolean sw = "sw".equals(language);
+            String systolicError = sw
+                    ? "Weka kipimo cha systolic kati ya 60 na 260 mmHg"
+                    : "Enter a systolic value between 60 and 260 mmHg";
+            String diastolicError = sw
+                    ? "Weka kipimo cha diastolic kati ya 40 na 200 mmHg"
+                    : "Enter a diastolic value between 40 and 200 mmHg";
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
+                KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "not_screened");
                 for (boolean known : List.of(false, true)) {
                     String branch = known ? "_known" : "_screened";
@@ -243,13 +252,13 @@ public class PrEPScreeningPresentationTest {
                     assertEquals("091", field(activity, "hypertension_diastolic").getString("value"));
                     assertEquals(!known, row(activity, "hypertension_high").isShown());
                     assertInvalidPaste(activity, systolic, "1410", systolicError, "hypertension_high");
-                    assertFalse(PrEPScreeningHypertension.validReading(
+                    assertFalse(PrEPScreeningHypertension.validSystolic(
                             field(activity, "hypertension_systolic").optString("value")));
                     enter(activity, systolic, "141");
                     assertEquals("141", field(activity, "hypertension_systolic").getString("value"));
                     assertEquals(!known, row(activity, "hypertension_high").isShown());
                     assertInvalidPaste(activity, diastolic, "0910", diastolicError, "hypertension_high");
-                    assertFalse(PrEPScreeningHypertension.validReading(
+                    assertFalse(PrEPScreeningHypertension.validDiastolic(
                             field(activity, "hypertension_diastolic").optString("value")));
                     enter(activity, diastolic, "091");
                     assertEquals("091", field(activity, "hypertension_diastolic").getString("value"));
