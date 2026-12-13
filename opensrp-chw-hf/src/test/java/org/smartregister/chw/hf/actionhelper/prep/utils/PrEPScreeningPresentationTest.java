@@ -16,6 +16,7 @@ import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInje
 import android.app.Application;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
@@ -170,30 +171,82 @@ public class PrEPScreeningPresentationTest {
     @Test
     public void bloodPressureReferralUsesExistingSystolicAndDiastolicThresholdsInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
-            String prompt = language.equals("sw")
-                    ? "Kipimo cha leo kinaonyesha shinikizo la damu liko juu. Mpe mteja rufaa kwa uchunguzi zaidi."
-                    : "Today's reading shows elevated blood pressure. Refer the client for further investigation.";
+            boolean kiswahili = "sw".equals(language);
+            String prompt = kiswahili ? "Mteja ana shinikizo la damu la juu, mpe rufaa kwa matibabu zaidi"
+                    : "The client has elevated blood pressure, refer for further management";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "not_screened");
                 select(activity, "hypertension_screening", "screened");
-                enter(activity, "hypertension_systolic_screened", "141");
-                assertFalse(row(activity, "hypertension_high").isShown());
-                enter(activity, "hypertension_diastolic_screened", "90");
+                String systolicKey = "hypertension_systolic_screened";
+                String diastolicKey = "hypertension_diastolic_screened";
+                EditText systolic = widget(activity, EditText.class, systolicKey, null);
+                EditText diastolic = widget(activity, EditText.class, diastolicKey, null);
+                View referral = row(activity, "hypertension_high");
+
+                enter(activity, systolicKey, "150");
+                assertFalse(referral.isShown());
+                enter(activity, diastolicKey, "70");
                 assertProblemNotice(activity, "hypertension_high", prompt);
-                enter(activity, "hypertension_systolic_screened", "140");
-                assertInfoNotice(activity, "hypertension_normal", language.equals("sw")
+                assertBelowDiastolic(activity, diastolic, referral);
+
+                enter(activity, systolicKey, "140");
+                assertFalse(referral.isShown());
+                enter(activity, diastolicKey, "90");
+                assertFalse(referral.isShown());
+                assertInfoNotice(activity, "hypertension_normal", kiswahili
                         ? "Amechunguzwa: hana shinikizo la juu la damu" : "Screened: no hypertension");
-                assertFalse(row(activity, "hypertension_high").isShown());
-                enter(activity, "hypertension_diastolic_screened", "91");
+                enter(activity, systolicKey, "141");
                 assertProblemNotice(activity, "hypertension_high", prompt);
+                enter(activity, systolicKey, "140");
+                enter(activity, diastolicKey, "91");
+                assertProblemNotice(activity, "hypertension_high", prompt);
+
+                enter(activity, systolicKey, "261");
+                assertEquals(kiswahili ? "Weka kipimo cha systolic kati ya 60 na 260 mmHg"
+                        : "Enter a systolic value between 60 and 260 mmHg", systolic.getError());
+                assertFalse(referral.isShown());
+                enter(activity, systolicKey, "150");
+                assertNull(systolic.getError());
+                assertProblemNotice(activity, "hypertension_high", prompt);
+                enter(activity, diastolicKey, "201");
+                assertEquals(kiswahili ? "Weka kipimo cha diastolic kati ya 40 na 200 mmHg"
+                        : "Enter a diastolic value between 40 and 200 mmHg", diastolic.getError());
+                assertFalse(referral.isShown());
+                enter(activity, diastolicKey, "120");
+                enter(activity, systolicKey, "80");
+                assertEquals(kiswahili ? "Kipimo cha diastolic hakiwezi kuwa kikubwa kuliko systolic."
+                        : "Diastolic BP cannot be greater than systolic BP value.", diastolic.getError());
+                assertFalse(referral.isShown());
+                enter(activity, systolicKey, "120");
+                assertNull(diastolic.getError());
+                assertProblemNotice(activity, "hypertension_high", prompt);
+                enter(activity, diastolicKey, "");
+                assertFalse(referral.isShown());
 
                 select(activity, "hypertension_screening", "already_has_hypertension");
                 enter(activity, "hypertension_systolic_known", "141");
                 enter(activity, "hypertension_diastolic_known", "91");
-                assertFalse(row(activity, "hypertension_high").isShown());
+                assertFalse(referral.isShown());
             }
         }
+    }
+
+    private static void assertBelowDiastolic(KvpJsonWizardFormActivity activity, View diastolic, View referral) {
+        ViewGroup page = activity.findViewById(R.id.container);
+        page.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, page.getMeasuredWidth(), page.getMeasuredHeight());
+
+        Rect inputBounds = new Rect();
+        diastolic.getDrawingRect(inputBounds);
+        page.offsetDescendantRectToMyCoords(diastolic, inputBounds);
+        Rect referralBounds = new Rect();
+        referral.getDrawingRect(referralBounds);
+        page.offsetDescendantRectToMyCoords(referral, referralBounds);
+        assertTrue(referralBounds.height() > 0);
+        assertTrue("The raised reading notice should be below the diastolic input",
+                referralBounds.top >= inputBounds.bottom);
     }
 
     @Test
