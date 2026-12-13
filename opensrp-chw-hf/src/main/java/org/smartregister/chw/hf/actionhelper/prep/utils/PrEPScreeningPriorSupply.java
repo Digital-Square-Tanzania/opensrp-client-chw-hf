@@ -68,58 +68,58 @@ public final class PrEPScreeningPriorSupply {
         }
         LocalDate today = new LocalDate(now, zone);
         boolean selectedFollowUp = false;
-        LocalDate latestDay = null;
-        Result latest = Result.NO_VERIFIED_SUPPLY;
-        boolean unknownOrder = false;
+        SupplyHistory history = new SupplyHistory();
         try (Cursor cursor = readEvidence(database, clientId)) {
             boolean hasRow = cursor.moveToFirst();
             while (hasRow) {
                 long rowId = cursor.getLong(0);
                 VisitEvidence visit = new VisitEvidence(cursor, visitId);
-                do {
-                    visit.addDetail(cursor);
-                    hasRow = cursor.moveToNext();
-                } while (hasRow && rowId == cursor.getLong(0));
+                hasRow = visit.readDetails(cursor, rowId);
 
                 if (visit.selection) {
-                    selectedFollowUp = visit.unique && !visit.processed && submissionId.equals(visit.submission)
-                            && "0".equals(visit.state) && visit.savedAt > 0 && visit.savedAt <= now
-                            && today.equals(new LocalDate(visit.savedAt, zone))
-                            && FOLLOW_UP.equals(visit.agreedValues(clientId).get(VISIT_TYPE));
+                    selectedFollowUp = visit.isSelectedFollowUp(clientId, submissionId, now, today, zone);
                     continue;
                 }
-                if ("0".equals(visit.state)) {
-                    continue;
-                }
-                // saved_at is the local Submit clock. The generic encounter timestamp may
-                // move on replacement and is only a cutoff hint for unverified rows.
-                long orderedAt = visit.state == null ? visit.visitDate : visit.savedAt;
-                if (orderedAt > now) {
-                    continue;
-                }
-                LocalDate day = orderedAt > 0 ? new LocalDate(orderedAt, zone) : null;
-                Result candidate = visit.supplyResult(clientId, day);
-                if (candidate == Result.NO_VERIFIED_SUPPLY) {
-                    continue;
-                }
-                if (day == null) {
-                    unknownOrder = true;
-                    continue;
-                }
-                if (day.equals(today)) {
-                    unknownOrder = true;
-                } else if (latestDay == null || day.isAfter(latestDay)) {
-                    latestDay = day;
-                    latest = candidate;
-                } else if (day.equals(latestDay)) {
-                    latest = Result.UNRESOLVED;
-                }
+                history.consider(visit, clientId, now, today, zone);
             }
         }
         if (!selectedFollowUp) {
             return Result.OUTSIDE_FOLLOW_UP;
         }
-        return unknownOrder ? Result.UNRESOLVED : latest;
+        return history.result();
+    }
+
+    private static final class SupplyHistory {
+        private LocalDate latestDay;
+        private Result latest = Result.NO_VERIFIED_SUPPLY;
+        private boolean unknownOrder;
+
+        void consider(VisitEvidence visit, String clientId, long now, LocalDate today, DateTimeZone zone) {
+            if ("0".equals(visit.state)) {
+                return;
+            }
+            long orderedAt = visit.orderedAt();
+            if (orderedAt > now) {
+                return;
+            }
+            LocalDate day = orderedAt > 0 ? new LocalDate(orderedAt, zone) : null;
+            Result candidate = visit.supplyResult(clientId, day);
+            if (candidate == Result.NO_VERIFIED_SUPPLY) {
+                return;
+            }
+            if (day == null || day.equals(today)) {
+                unknownOrder = true;
+            } else if (latestDay == null || day.isAfter(latestDay)) {
+                latestDay = day;
+                latest = candidate;
+            } else if (day.equals(latestDay)) {
+                latest = Result.UNRESOLVED;
+            }
+        }
+
+        Result result() {
+            return unknownOrder ? Result.UNRESOLVED : latest;
+        }
     }
 
     /** The last completed PrEP decision before this visit must establish actual dispensing. */
@@ -134,12 +134,9 @@ public final class PrEPScreeningPriorSupply {
             while (hasRow) {
                 long rowId = cursor.getLong(0);
                 VisitEvidence visit = new VisitEvidence(cursor, visitId);
-                do {
-                    visit.addDetail(cursor);
-                    hasRow = cursor.moveToNext();
-                } while (hasRow && rowId == cursor.getLong(0));
+                hasRow = visit.readDetails(cursor, rowId);
 
-                long submitted = visit.state == null ? visit.visitDate : visit.savedAt;
+                long submitted = visit.orderedAt();
                 if (visit.selection || "0".equals(visit.state) || submitted >= visitStart || submitted < latest) {
                     continue;
                 }
@@ -185,50 +182,48 @@ public final class PrEPScreeningPriorSupply {
             return null;
         }
         LocalDate today = new LocalDate(asOf, zone);
+        try (Cursor cursor = readEvidence(database, clientId)) {
+            return findCurrentMedicine(cursor, clientId, visitId, submissionId, asOf, zone, today);
+        }
+    }
+
+    private static String findCurrentMedicine(Cursor cursor, String clientId, String visitId, String submissionId,
+                                              long asOf, DateTimeZone zone, LocalDate today) {
         boolean selectedDraft = false;
         LocalDate latestDay = null;
         String medicine = null;
-        try (Cursor cursor = readEvidence(database, clientId)) {
-            boolean hasRow = cursor.moveToFirst();
-            while (hasRow) {
-                long rowId = cursor.getLong(0);
-                VisitEvidence visit = new VisitEvidence(cursor, visitId);
-                do {
-                    visit.addDetail(cursor);
-                    hasRow = cursor.moveToNext();
-                } while (hasRow && rowId == cursor.getLong(0));
+        boolean hasRow = cursor.moveToFirst();
+        while (hasRow) {
+            long rowId = cursor.getLong(0);
+            VisitEvidence visit = new VisitEvidence(cursor, visitId);
+            hasRow = visit.readDetails(cursor, rowId);
 
-                if (visit.selection) {
-                    selectedDraft = submissionId.equals(visit.submission) && "0".equals(visit.state)
-                            && !visit.processed && visit.savedAt > 0 && visit.savedAt <= asOf
-                            && today.equals(new LocalDate(visit.savedAt, zone))
-                            && visit.agreedValues(clientId).containsKey(VISIT_TYPE);
-                    continue;
-                }
-                if ("0".equals(visit.state)) {
-                    continue;
-                }
-                long orderedAt = visit.state == null ? visit.visitDate : visit.savedAt;
-                if (orderedAt <= 0) {
-                    return null;
-                }
-                if (orderedAt > asOf) {
-                    continue;
-                }
-                LocalDate submittedOn = new LocalDate(orderedAt, zone);
-                if (latestDay != null && submittedOn.isBefore(latestDay)) {
-                    continue;
-                }
-                Result supply = visit.supplyResult(clientId, submittedOn);
-                if (supply == Result.NO_VERIFIED_SUPPLY) {
-                    continue;
-                }
-                // An unresolved or expired latest supply, including a later stop, must not
-                // cause a fallback to an older LEN supply. Two supplies on the same clinic day are ambiguous.
-                medicine = !submittedOn.equals(latestDay) && supply.dueDate != null && today.isBefore(supply.dueDate)
-                        && visit.hasCodedSupply() ? visit.details.get(DRUG) : null;
-                latestDay = submittedOn;
+            if (visit.selection) {
+                selectedDraft = visit.isSelectedDraft(clientId, submissionId, asOf, today, zone);
+                continue;
             }
+            if ("0".equals(visit.state)) {
+                continue;
+            }
+            long orderedAt = visit.orderedAt();
+            if (orderedAt <= 0) {
+                return null;
+            }
+            if (orderedAt > asOf) {
+                continue;
+            }
+            LocalDate submittedOn = new LocalDate(orderedAt, zone);
+            if (latestDay != null && submittedOn.isBefore(latestDay)) {
+                continue;
+            }
+            Result supply = visit.supplyResult(clientId, submittedOn);
+            if (supply == Result.NO_VERIFIED_SUPPLY) {
+                continue;
+            }
+            // An unresolved or expired latest supply, including a later stop, must not
+            // cause a fallback to an older LEN supply. Two supplies on the same clinic day are ambiguous.
+            medicine = visit.medicineCovering(supply, today, submittedOn, latestDay);
+            latestDay = submittedOn;
         }
         return selectedDraft ? medicine : null;
     }
@@ -260,6 +255,40 @@ public final class PrEPScreeningPriorSupply {
             unique = cursor.getInt(12) == 1;
             processed = cursor.getInt(13) == 1;
             selection = selectedVisitId.equals(id);
+        }
+
+        boolean readDetails(Cursor cursor, long rowId) {
+            boolean hasRow;
+            do {
+                addDetail(cursor);
+                hasRow = cursor.moveToNext();
+            } while (hasRow && rowId == cursor.getLong(0));
+            return hasRow;
+        }
+
+        boolean isSelectedFollowUp(String clientId, String submissionId, long now, LocalDate today, DateTimeZone zone) {
+            return unique && !processed && submissionId.equals(submission)
+                    && "0".equals(state) && savedAt > 0 && savedAt <= now
+                    && today.equals(new LocalDate(savedAt, zone))
+                    && FOLLOW_UP.equals(agreedValues(clientId).get(VISIT_TYPE));
+        }
+
+        boolean isSelectedDraft(String clientId, String submissionId, long asOf, LocalDate today, DateTimeZone zone) {
+            return submissionId.equals(submission) && "0".equals(state)
+                    && !processed && savedAt > 0 && savedAt <= asOf
+                    && today.equals(new LocalDate(savedAt, zone))
+                    && agreedValues(clientId).containsKey(VISIT_TYPE);
+        }
+
+        long orderedAt() {
+            // saved_at is the local Submit clock. The generic encounter timestamp may
+            // move on replacement and is only a cutoff hint for unverified rows.
+            return state == null ? visitDate : savedAt;
+        }
+
+        String medicineCovering(Result supply, LocalDate today, LocalDate submittedOn, LocalDate latestDay) {
+            return !submittedOn.equals(latestDay) && supply.dueDate != null && today.isBefore(supply.dueDate)
+                    && hasCodedSupply() ? details.get(DRUG) : null;
         }
 
         void addDetail(Cursor cursor) {

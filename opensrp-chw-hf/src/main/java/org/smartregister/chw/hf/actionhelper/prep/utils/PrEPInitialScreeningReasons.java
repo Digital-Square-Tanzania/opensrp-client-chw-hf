@@ -76,15 +76,7 @@ public final class PrEPInitialScreeningReasons {
         global.remove(UNDER_15);
         global.remove(SELECTED_VISIT);
         global.remove(SELECTED_SUBMISSION);
-        if (!canUseInitialPath || !isScreening(form) || clientId == null || clientId.isEmpty()
-                || visitId == null || submissionId == null) {
-            return;
-        }
-
-        // The PrEP interactor loads these details by the validated selection. Combined visit
-        // details can have an unset client ID, so check their ownership against the active draft.
-        VisitDetail type = exactDetail(details, VISIT_TYPE, clientId, visitId);
-        if (type == null || !"new_client".equals(type.getDetails())) {
+        if (!isNewClientScreening(form, clientId, details, canUseInitialPath, visitId, submissionId)) {
             return;
         }
 
@@ -115,6 +107,20 @@ public final class PrEPInitialScreeningReasons {
             // An unreadable or malformed prerequisite leaves native Screening relevance in charge.
             Timber.w("Could not verify initial PrEP Screening context (%s)", e.getClass().getSimpleName());
         }
+    }
+
+    private static boolean isNewClientScreening(JSONObject form, String clientId,
+                                                Map<String, List<VisitDetail>> details, boolean canUseInitialPath,
+                                                String visitId, String submissionId) {
+        if (!canUseInitialPath || !isScreening(form) || clientId == null || clientId.isEmpty()
+                || visitId == null || submissionId == null) {
+            return false;
+        }
+
+        // The PrEP interactor loads these details by the validated selection. Combined visit
+        // details can have an unset client ID, so check their ownership against the active draft.
+        VisitDetail type = exactDetail(details, VISIT_TYPE, clientId, visitId);
+        return type != null && "new_client".equals(type.getDetails());
     }
 
     private static boolean hasNewClientObservation(@Nullable Visit draft) {

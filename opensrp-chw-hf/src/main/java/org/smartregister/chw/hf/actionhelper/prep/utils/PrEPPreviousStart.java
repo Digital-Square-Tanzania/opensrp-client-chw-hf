@@ -65,50 +65,77 @@ public final class PrEPPreviousStart {
             return ReturningHistory.UNKNOWN;
         }
 
+        try (Cursor cursor = earlierVisits(repository.getReadableDatabase(), clientId, visitId, submissionId,
+                today, zone, true)) {
+            return readReturningHistory(cursor, clientId, today, zone);
+        }
+    }
+
+    private static ReturningHistory readReturningHistory(Cursor cursor, String clientId, LocalDate today,
+                                                         DateTimeZone zone) {
         LocalDate previousDay = null;
         String latestStatus = null;
         boolean hasScreeningOnlyFollowUp = false;
-        try (Cursor cursor = earlierVisits(repository.getReadableDatabase(), clientId, visitId, submissionId,
-                today, zone, true)) {
-            while (cursor != null && cursor.moveToNext()) {
-                LocalDate day = serviceDay(cursor.getString(3), zone);
-                String rowSubmissionId = cursor.getString(1);
-                if (day == null || !day.isBefore(today) || day.equals(previousDay)
-                        || cursor.getInt(4) != 1 || cursor.getInt(5) != 1
-                        || StringUtils.isAnyBlank(cursor.getString(0), rowSubmissionId)) {
-                    return ReturningHistory.UNKNOWN;
-                }
-                Event event = readEvent(cursor.getString(2), clientId, rowSubmissionId);
-                String type = codedValue(event, "visit_type");
-                String status = codedValue(event, STATUS);
-                String primary = codedValue(event, PRIMARY_STATUS);
-                String alternate = codedValue(event, ALTERNATE_STATUS);
-
-                if (latestStatus != null && RETURNING_CLIENT.equals(type) && isNonClosingScreeningOnly(event)) {
-                    previousDay = day;
-                    hasScreeningOnlyFollowUp = true;
-                    continue;
-                }
-                if (NOT_INITIATED.equals(status)) {
-                    return previousDay == null && cursor.isLast() && NEW_CLIENT.equals(type)
-                            && NOT_INITIATED.equals(primary) && alternate == null
-                            ? ReturningHistory.SOLE_NEW_NOT_INITIATED : ReturningHistory.UNKNOWN;
-                }
-                if ((!NEW_CLIENT.equals(type) && !RETURNING_CLIENT.equals(type) && !VISITED_ANOTHER_FACILITY.equals(type))
-                        || (!canConfirmStart(event) && !(latestStatus != null && DISCONTINUED_QUIT.equals(status)
-                        && DISCONTINUED_QUIT.equals(primary) && alternate == null))) {
-                    return ReturningHistory.UNKNOWN;
-                }
-                previousDay = day;
-                latestStatus = status;
+        while (cursor != null && cursor.moveToNext()) {
+            LocalDate day = serviceDay(cursor.getString(3), zone);
+            String rowSubmissionId = cursor.getString(1);
+            if (isAmbiguousVisit(cursor, rowSubmissionId, day, today, previousDay)) {
+                return ReturningHistory.UNKNOWN;
             }
+            Event event = readEvent(cursor.getString(2), clientId, rowSubmissionId);
+            String type = codedValue(event, "visit_type");
+            String status = codedValue(event, STATUS);
+            String primary = codedValue(event, PRIMARY_STATUS);
+            String alternate = codedValue(event, ALTERNATE_STATUS);
+
+            if (latestStatus != null && RETURNING_CLIENT.equals(type) && isNonClosingScreeningOnly(event)) {
+                previousDay = day;
+                hasScreeningOnlyFollowUp = true;
+                continue;
+            }
+            if (NOT_INITIATED.equals(status)) {
+                return notInitiatedHistory(cursor, previousDay, type, primary, alternate);
+            }
+            if (!isRecognizedVisitType(type) || (!canConfirmStart(event)
+                    && !isQuitAfterStart(latestStatus, status, primary, alternate))) {
+                return ReturningHistory.UNKNOWN;
+            }
+            previousDay = day;
+            latestStatus = status;
         }
+        return historyAfterLastVisit(latestStatus, hasScreeningOnlyFollowUp);
+    }
+
+    private static ReturningHistory historyAfterLastVisit(String latestStatus, boolean hasScreeningOnlyFollowUp) {
         // Reuse the established follow-up picker when the register still projects Quit.
         // A Screening-only Submit carries neither a new PrEP status nor a stop.
         if (hasScreeningOnlyFollowUp || DISCONTINUED_QUIT.equals(latestStatus)) {
             return ReturningHistory.STOPPED_AFTER_START;
         }
         return latestStatus == null ? ReturningHistory.UNKNOWN : ReturningHistory.STARTED;
+    }
+
+    private static boolean isAmbiguousVisit(Cursor cursor, String rowSubmissionId, LocalDate day,
+                                            LocalDate today, LocalDate previousDay) {
+        return day == null || !day.isBefore(today) || day.equals(previousDay)
+                || cursor.getInt(4) != 1 || cursor.getInt(5) != 1
+                || StringUtils.isAnyBlank(cursor.getString(0), rowSubmissionId);
+    }
+
+    private static ReturningHistory notInitiatedHistory(Cursor cursor, LocalDate previousDay, String type,
+                                                        String primary, String alternate) {
+        return previousDay == null && cursor.isLast() && NEW_CLIENT.equals(type)
+                && NOT_INITIATED.equals(primary) && alternate == null
+                ? ReturningHistory.SOLE_NEW_NOT_INITIATED : ReturningHistory.UNKNOWN;
+    }
+
+    private static boolean isRecognizedVisitType(String type) {
+        return NEW_CLIENT.equals(type) || RETURNING_CLIENT.equals(type) || VISITED_ANOTHER_FACILITY.equals(type);
+    }
+
+    private static boolean isQuitAfterStart(String latestStatus, String status, String primary, String alternate) {
+        return latestStatus != null && DISCONTINUED_QUIT.equals(status)
+                && DISCONTINUED_QUIT.equals(primary) && alternate == null;
     }
 
     private static boolean isNonClosingScreeningOnly(Event event) {

@@ -74,14 +74,7 @@ public final class PrEPScreeningDiabetes {
         JSONObject global = form.getJSONObject("global");
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         if (!ordinary) {
-            boolean retained = details != null && details.containsKey(STATUS);
-            global.put(MODE, retained ? "retained" : "legacy");
-            for (int i = fields.length() - 1; i >= 0; i--) {
-                String key = fields.getJSONObject(i).getString("key");
-                if (key.startsWith("diabetes_") || (retained && LEGACY.equals(key))) {
-                    fields.remove(i);
-                }
-            }
+            prepareHistoricalFields(global, fields, details);
             return;
         }
 
@@ -103,6 +96,24 @@ public final class PrEPScreeningDiabetes {
             return;
         }
 
+        prepareTreatment(global, fields, result, details, status, glucose, recordedGlucose);
+    }
+
+    private static void prepareHistoricalFields(JSONObject global, JSONArray fields,
+                                                Map<String, List<VisitDetail>> details) throws JSONException {
+        boolean retained = details != null && details.containsKey(STATUS);
+        global.put(MODE, retained ? "retained" : "legacy");
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            String key = fields.getJSONObject(i).getString("key");
+            if (key.startsWith("diabetes_") || (retained && LEGACY.equals(key))) {
+                fields.remove(i);
+            }
+        }
+    }
+
+    private static void prepareTreatment(JSONObject global, JSONArray fields, Result result,
+                                         Map<String, List<VisitDetail>> details, String status,
+                                         String glucose, String recordedGlucose) throws JSONException {
         boolean noHistory = result.evidence == EvidenceState.NO_EARLIER_ANSWER;
         global.put(EVIDENCE, noHistory ? "no_history" : "verified");
         JSONObject newlyDetected = getFieldJSONObject(fields, TREATMENT + "_new");

@@ -55,14 +55,7 @@ public final class PrEPScreeningHypertension {
         JSONObject global = form.getJSONObject("global");
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         if (!ordinary) {
-            boolean retained = !savedValue(details, STATUS).isEmpty();
-            global.put(MODE, retained ? "retained" : "legacy");
-            for (int i = fields.length() - 1; i >= 0; i--) {
-                String key = fields.getJSONObject(i).getString("key");
-                if (key.startsWith("hypertension_") || (retained && LEGACY.equals(key))) {
-                    fields.remove(i);
-                }
-            }
+            prepareHistoricalFields(global, fields, details);
             return;
         }
         // Exclude the legacy field from the prepared card so the writer retains any saved observation.
@@ -88,6 +81,23 @@ public final class PrEPScreeningHypertension {
             return;
         }
 
+        prepareTreatment(global, fields, result, details, status);
+    }
+
+    private static void prepareHistoricalFields(JSONObject global, JSONArray fields,
+                                                Map<String, List<VisitDetail>> details) throws JSONException {
+        boolean retained = !savedValue(details, STATUS).isEmpty();
+        global.put(MODE, retained ? "retained" : "legacy");
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            String key = fields.getJSONObject(i).getString("key");
+            if (key.startsWith("hypertension_") || (retained && LEGACY.equals(key))) {
+                fields.remove(i);
+            }
+        }
+    }
+
+    private static void prepareTreatment(JSONObject global, JSONArray fields, Result result,
+                                         Map<String, List<VisitDetail>> details, String status) throws JSONException {
         boolean noHistory = result.evidence == EvidenceState.NO_EARLIER_ANSWER;
         global.put(EVIDENCE, noHistory ? "no_history" : "verified");
         JSONObject newlyDetected = getFieldJSONObject(fields, NEW_TREATMENT);
