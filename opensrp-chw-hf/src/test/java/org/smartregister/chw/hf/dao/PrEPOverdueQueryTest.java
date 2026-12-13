@@ -172,12 +172,15 @@ public class PrEPOverdueQueryTest {
         db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = 'stop'");
         assertEquals("discontinued_quit", state("restart", CLINIC_DAY, "status"));
         assertNull(state("restart", CLINIC_DAY, "appointment_day"));
+        assertTrue(dueIds(CLINIC_DAY).isEmpty());
         assertTrue(reportIds(CLINIC_DAY.minusMonths(1)).isEmpty());
 
         local("restart", "restart", "31-12-2026", 1, "re_start", "15-01-2027", null, null,
                 PrEPSavedFollowUp.INITIATION);
         assertEquals("re_start", state("restart", CLINIC_DAY, "status"));
         assertEquals("2027-01-15", state("restart", CLINIC_DAY, "appointment_day"));
+        assertTrue(dueIds(CLINIC_DAY).isEmpty());
+        assertEquals(Arrays.asList("restart"), dueIds(CLINIC_DAY.withDayOfMonth(15)));
         assertEquals(Arrays.asList("restart"), ids(reportQuery(CLINIC_DAY, CLINIC_DAY.withDayOfMonth(16)),
                 "base_entity_id"));
     }
@@ -192,11 +195,13 @@ public class PrEPOverdueQueryTest {
         db.execSQL("UPDATE visits SET visit_json = json_set(visit_json, ?, 'yes') WHERE visit_id = 'refusal'",
                 new Object[]{"$.details." + PrEPSavedFollowUp.REQUIRED_TEST_DECLINED});
         assertEquals("1", state("declined", CLINIC_DAY, "test_due"));
+        assertEquals(Arrays.asList("declined"), dueIds(CLINIC_DAY));
         assertEquals("2027-01-10", state("declined", CLINIC_DAY, "appointment_day"));
         assertTrue(ids(reportQuery(CLINIC_DAY, CLINIC_DAY.withDayOfMonth(12)), "base_entity_id").isEmpty());
 
         local("declined", "test", "02-01-2027", 1, null, null, "tested_received_results", "negative", null);
         assertEquals("0", state("declined", CLINIC_DAY, "test_due"));
+        assertTrue(dueIds(CLINIC_DAY).isEmpty());
     }
 
     @Test
@@ -210,6 +215,7 @@ public class PrEPOverdueQueryTest {
         wire("PrEP Follow-up Visit", "positive", payload("downloaded", "positive", "29-12-2026",
                 null, null, "tested_received_results", "positive", null));
         assertEquals("1", state("downloaded", CLINIC_DAY, "hiv_positive"));
+        assertTrue(dueIds(CLINIC_DAY.minusDays(1)).isEmpty());
         assertTrue(reportIds(CLINIC_DAY).isEmpty());
 
         org.json.JSONObject corrected = payload("downloaded", "negative", "29-12-2026",
@@ -267,6 +273,11 @@ public class PrEPOverdueQueryTest {
             assertTrue(row.moveToFirst());
             return row.getString(0);
         }
+    }
+
+    private List<String> dueIds(LocalDate day) {
+        return ids("SELECT entity_id FROM (" + PrEPSavedFollowUp.select(db, day)
+                + ") s WHERE " + PrEPOverdueQuery.isDue("s", day), "entity_id");
     }
 
     private String reportQuery(LocalDate month, LocalDate day) {

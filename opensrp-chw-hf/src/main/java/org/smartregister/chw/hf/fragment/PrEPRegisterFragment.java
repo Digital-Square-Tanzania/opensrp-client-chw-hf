@@ -236,9 +236,7 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
         }
         LocalDate day = PrEPScreeningHivHistory.clinicDay();
         if (appointmentTab == 1) {
-            query.append(" AND saved_follow_up.hiv_positive = 0 AND (saved_follow_up.test_due = 1"
-                    + " OR (saved_follow_up.appointment_day = '").append(day)
-                    .append("' AND saved_follow_up.last_visit_day < saved_follow_up.appointment_day))");
+            query.append(" AND ").append(PrEPOverdueQuery.isDue("saved_follow_up", day));
         } else if (appointmentTab == 2) {
             query.append(" AND saved_follow_up.hiv_positive = 0 AND saved_follow_up.test_due = 0"
                     + " AND saved_follow_up.appointment_day = '").append(day.plusDays(1)).append("'");

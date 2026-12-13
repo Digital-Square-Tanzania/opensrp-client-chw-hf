@@ -19,6 +19,12 @@ public final class PrEPOverdueQuery {
                 + " AND " + isOverdue("s", clinicDay);
     }
 
+    public static String isDue(String alias, LocalDate clinicDay) {
+        return alias + ".hiv_positive = 0 AND (" + alias + ".test_due = 1"
+                + " OR (" + alias + ".appointment_day = '" + clinicDay + "'"
+                + " AND " + alias + ".last_visit_day < " + alias + ".appointment_day))";
+    }
+
     public static String isOverdue(String alias, LocalDate clinicDay) {
         return alias + ".hiv_positive = 0 AND " + alias + ".test_due = 0"
                 + " AND " + alias + ".appointment_day < '" + clinicDay + "'"

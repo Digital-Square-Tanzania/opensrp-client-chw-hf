@@ -279,7 +279,6 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
         super.onResume();
         fetchProfileData();
         profilePresenter.refreshProfileBottom();
-        showInitiatedStatusForPrep(profileType, memberObject.getBaseEntityId());
     }
 
     @Override

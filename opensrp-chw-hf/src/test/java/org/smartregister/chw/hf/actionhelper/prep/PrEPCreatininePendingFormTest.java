@@ -1139,6 +1139,78 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void requiredHivDeclineSavesWithoutOpeningRefillCards() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit selected = draft("required-hiv-decline", "returning_client",
+                obs("prep_status", "continuing"), obs("next_visit_date", "31-12-2027"));
+        try (Screening screening = launch(selected, "returning_client", "en")) {
+            answerRenalPrerequisites(screening.form());
+            finishEligibleAnswers(screening.form());
+            select(screening.form(), "tested_crcl", "no");
+            for (String answer : List.of("not_tested", "refused_testing", "refused_results")) {
+                select(screening.form(), "prep_hiv_testing", answer);
+                assertTrue(visibleText(screening.form(), "Not eligible: HIV test is required at this visit"));
+            }
+            Visit saved = screening.save();
+            assertEquals("refused_results", answer(saved, "prep_hiv_testing"));
+            assertNull(answer(saved, "prep_status"));
+            assertNull(answer(saved, "next_visit_date"));
+            assertScreeningOnlyActions(screening, true);
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
+            Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+            assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+            processGlucoseFixture(submitted);
+            Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+            assertTrue(processed.getProcessed());
+            assertEquals("yes", GSON.fromJson(processed.getJson(), Event.class).getDetails()
+                    .get("kituoniPrepRequiredTestDeclined"));
+        }
+    }
+
+    @Test
+    public void firstConfirmedHivPositiveSavesCtcAndNoAppointment() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        try (Screening screening = launch(draft("positive-first", "new_client"), "new_client", "sw")) {
+            answerRenalPrerequisites(screening.form());
+            finishEligibleAnswers(screening.form());
+            select(screening.form(), "tested_crcl", "no");
+            select(screening.form(), "prep_hiv_result", "positive");
+            select(screening.form(), "prep_ctc_enrolled", "no");
+            Visit saved = screening.save();
+            assertEquals("not_initiated", answer(saved, "prep_status"));
+            assertEquals("positive", answer(saved, "prep_hiv_result"));
+            assertEquals("no", answer(saved, "prep_ctc_enrolled"));
+            assertNull(answer(saved, "next_visit_date"));
+            assertScreeningOnlyActions(screening, false);
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
+            Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+            assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+            processGlucoseFixture(submitted);
+            Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+            assertTrue(processed.getProcessed());
+            assertEquals("positive", answer(processed, "prep_hiv_result"));
+        }
+    }
+
+    private void assertScreeningOnlyActions(Screening screening, boolean showDisabledCards) throws Exception {
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
+        var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
+        var context = RuntimeEnvironment.getApplication();
+        for (int title : new int[]{R.string.prep_initiation, R.string.other_services}) {
+            var action = (BaseKvpVisitAction) actions.get(context.getString(title));
+            if (showDisabledCards) {
+                assertNotNull(action);
+                assertFalse(action.isEnabled());
+                assertEquals(context.getString(R.string.prep_hiv_required_not_needed), action.getDisabledMessage());
+            } else {
+                assertNull(action);
+            }
+        }
+    }
+
+    @Test
     public void measuredScreeningReplacesConflictingLegacyCodeAndProcessesInEnglish() throws Exception {
         verifyMeasuredScreeningHandoff("en");
     }

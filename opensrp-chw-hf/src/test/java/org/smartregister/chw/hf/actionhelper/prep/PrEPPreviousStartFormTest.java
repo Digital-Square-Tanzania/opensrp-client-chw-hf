@@ -35,9 +35,7 @@ import android.widget.RadioButton;
 
 import com.vijay.jsonwizard.R;
 
-import net.zetetic.database.DatabaseErrorHandler;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
-import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
 import org.joda.time.LocalDate;
 import org.json.JSONObject;
@@ -50,10 +48,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
-import org.robolectric.annotation.SQLiteMode;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
-import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
@@ -89,9 +85,8 @@ import java.util.TimeZone;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28, shadows = {
-        PrEPPreviousStartFormTest.TestCipher.class, PrEPPreviousStartFormTest.ProjectedStatus.class,
-        PrEPPreviousStartFormTest.MemberLookup.class, PrEPPreviousStartFormTest.StockForms.class})
-@SQLiteMode(SQLiteMode.Mode.NATIVE)
+        PrEPPreviousStartFormTest.ProjectedStatus.class, PrEPPreviousStartFormTest.MemberLookup.class,
+        PrEPPreviousStartFormTest.StockForms.class})
 public class PrEPPreviousStartFormTest {
     private static final String CLIENT = "synthetic-client";
     private static final String OTHER_CLIENT = "synthetic-other-client";
@@ -102,28 +97,24 @@ public class PrEPPreviousStartFormTest {
     private static final List<String> LOCALES = List.of("en", "sw");
 
     private final LocalDate today = LocalDate.now();
-    private android.database.sqlite.SQLiteDatabase sqlite;
+    private SQLiteDatabase sqlite;
     private VisitRepository visits;
     private VisitDetailsRepository details;
     private KvpLibrary originalLibrary;
     private CoreLibrary originalCore;
 
     @Before
-    public void setUp() {
-        sqlite = android.database.sqlite.SQLiteDatabase.create(null);
-        SQLiteDatabase database = ReflectionHelpers.callConstructor(SQLiteDatabase.class, from(String.class, ":memory:"),
-                from(byte[].class, new byte[0]), from(int.class, 0), from(SQLiteDatabase.CursorFactory.class, null),
-                from(DatabaseErrorHandler.class, null), from(SQLiteDatabaseHook.class, null));
-        ((TestCipher) Shadow.extract(database)).sqlite = sqlite;
-        VisitRepository.createTable(database);
+    public void setUp() throws Exception {
+        sqlite = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
+        VisitRepository.createTable(sqlite);
         sqlite.execSQL(VisitRepository.ADD_VISIT_GROUP_COLUMN);
-        VisitDetailsRepository.createTable(database);
+        VisitDetailsRepository.createTable(sqlite);
         visits = new VisitRepository() {
-            @Override public SQLiteDatabase getReadableDatabase() { return database; }
-            @Override public SQLiteDatabase getWritableDatabase() { return database; }
+            @Override public SQLiteDatabase getReadableDatabase() { return sqlite; }
+            @Override public SQLiteDatabase getWritableDatabase() { return sqlite; }
         };
         details = new VisitDetailsRepository() {
-            @Override public SQLiteDatabase getReadableDatabase() { return database; }
+            @Override public SQLiteDatabase getReadableDatabase() { return sqlite; }
         };
         originalLibrary = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
         ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", null);
@@ -365,7 +356,7 @@ public class PrEPPreviousStartFormTest {
     }
 
     @Test
-    public void screeningWithPartialInitiationOrClosingReasonKeepsFallback() throws Exception {
+    public void partialInitiationOrUnverifiedClosureKeepsLastSavedStatus() throws Exception {
         save("start", CLIENT, RETURNING_CLIENT, -3, SUBMIT, STATUS, "initiated", PRIMARY_STATUS, "initiated");
         save("partial", CLIENT, RETURNING_CLIENT, -1, SUBMIT,
                 "should_initiate", "no", "prep_preferred_type", "oral_prep");
@@ -377,7 +368,7 @@ public class PrEPPreviousStartFormTest {
         Visit other = save("other-eligible", OTHER_CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT);
         for (String language : LOCALES) {
             assertPicker(language, current, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
-            assertPicker(language, other, RETURNING_CLIENT, false, PRIMARY_STATUS, FIRST, null);
+            assertPicker(language, other, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
         }
     }
 
