@@ -439,8 +439,10 @@ public final class PrEPCreatinineCapture {
                 PrEPCreatinineLoss.REPLACE, PrEPCreatinineLoss.DAY);
         changed.removeAll(fields);
         card.getObs().removeIf(obs -> obs.getFormSubmissionField() != null && fields.contains(obs.getFormSubmissionField()));
-        if (answer(previous, DISPOSITION) != null) {
-            // A History correction can update other screening answers without rewriting the specimen result.
+        boolean ownsPendingCapture = isNewCapture(answer(previous, CAPTURE), answer(previous, TARGET))
+                && "no".equals(answer(previous, GIVEN));
+        if (ownsPendingCapture || answer(previous, DISPOSITION) != null) {
+            // History retains the exact collected specimen even when the result fields are hidden.
             Set<String> capture = new java.util.HashSet<>(RESULT_INPUTS);
             capture.addAll(List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, CAPTURE, TARGET, CLEARANCE,
                     OUTCOME, RESULT_AGE, RESULT_SEX, RESULT_WEIGHT, "crcl_test_date", "crcl_results"));

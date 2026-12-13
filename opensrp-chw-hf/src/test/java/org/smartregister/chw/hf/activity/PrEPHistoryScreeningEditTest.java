@@ -70,6 +70,7 @@ import org.smartregister.util.LangUtils;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -158,7 +159,7 @@ public class PrEPHistoryScreeningEditTest {
     @Test
     public void editsOnlyTheSelectedScreeningAndPreservesOtherAnswersInBothLanguages() throws Exception {
         for (String language : List.of("en", "sw")) {
-            Visit selected = saveOrdinaryScreeningAfterVisitType(language);
+            Visit selected = saveOrdinaryScreeningAfterVisitType(language, false);
             Visit adjacent = completed("adjacent-screening", "submission-b-" + language,
                     new Date(selected.getDate().getTime() - 1), "5.2", "135", "85");
             String original = selected.getJson();
@@ -189,7 +190,40 @@ public class PrEPHistoryScreeningEditTest {
         }
     }
 
-    private Visit saveOrdinaryScreeningAfterVisitType(String language) throws Exception {
+    @Test
+    public void unchangedAndChangedSelectedScreeningKeepOriginalPendingCaptureInBothLanguages() throws Exception {
+        String date = LocalDate.now(ZoneId.of("Africa/Dar_es_Salaam"))
+                .format(DateTimeFormatter.ofPattern("dd-MM-uuuu", Locale.ROOT));
+        for (String language : List.of("en", "sw")) {
+            Visit selected = saveOrdinaryScreeningAfterVisitType(language, true);
+            Visit adjacent = completed("other-screening", "other-screening-" + language,
+                    new Date(selected.getDate().getTime() - 1), "5.2", "135", "85");
+
+            Visit unchanged = edit(selected, openHistory(language, selected, adjacent), false);
+            for (String captureField : List.of("tested_crcl", "crcl_result_given", "prep_crcl_documented_specimen",
+                    "prep_crcl_collection_documented", "prep_crcl_collection_day")) {
+                assertEquals(captureField, answer(selected, captureField), answer(unchanged, captureField));
+            }
+            assertEquals(selected.getFormSubmissionId(), unchanged.getFormSubmissionId());
+            assertEquals(selected.getJson(), unchanged.getJson());
+
+            Visit changed = edit(unchanged, openHistory(language, unchanged, adjacent), true);
+            assertNotEquals(selected.getFormSubmissionId(), changed.getFormSubmissionId());
+            assertEquals("not_screened", answer(changed, HYPERTENSION));
+            assertEquals("yes", answer(changed, "tested_crcl"));
+            assertEquals("no", answer(changed, "crcl_result_given"));
+            assertEquals("yes", answer(changed, "prep_crcl_documented_specimen"));
+            assertEquals("yes", answer(changed, "prep_crcl_collection_documented"));
+            assertEquals(date, answer(changed, "prep_crcl_collection_day"));
+            assertEquals("negative", answer(changed, "prep_hiv_result"));
+            assertEquals("6.4", answer(changed, GLUCOSE));
+            assertEquals("35", answer(changed, "client_weight"));
+            assertEquals(adjacent.getJson(), visits.getVisitByVisitId(adjacent.getVisitId()).getJson());
+            assertSummary(language, changed, adjacent, "", "");
+        }
+    }
+
+    private Visit saveOrdinaryScreeningAfterVisitType(String language, boolean pending) throws Exception {
         var app = RuntimeEnvironment.getApplication();
         RuntimeEnvironment.setQualifiers(language);
         LangUtils.saveLanguage(app, language);
@@ -226,19 +260,24 @@ public class PrEPHistoryScreeningEditTest {
             KvpJsonWizardFormActivity wizard = controller.setup().get();
             select(wizard, "prep_hiv_testing", "tested_received_results");
             select(wizard, "prep_hiv_result", "negative");
-            chooseHivTestDate(wizard);
+            chooseClinicDate(wizard, "prep_hiv_actual_test_date");
             select(wizard, DIABETES, "screened");
             widget(wizard, EditText.class, GLUCOSE, null).setText("6.4");
             settle(wizard);
             select(wizard, HYPERTENSION, "screened");
             widget(wizard, EditText.class, SYSTOLIC + "_screened", null).setText("120");
             widget(wizard, EditText.class, DIASTOLIC + "_screened", null).setText("80");
-            widget(wizard, EditText.class, "client_weight", null).setText("65");
+            widget(wizard, EditText.class, "client_weight", null).setText(pending ? "35" : "65");
             settle(wizard);
             select(wizard, "acute_hiv", "no");
             select(wizard, "prep_known_kidney_disease", "no");
             select(wizard, "nephrotoxic_drugs", "no");
-            select(wizard, "tested_crcl", "no");
+            select(wizard, "tested_crcl", pending ? "yes" : "no");
+            if (pending) {
+                select(wizard, "crcl_result_given", "no");
+                select(wizard, "prep_crcl_collection_documented", "yes");
+                chooseClinicDate(wizard, "prep_crcl_collection_day");
+            }
             select(wizard, "tested_hbv", "no");
             select(wizard, "tested_hcv", "no");
             select(wizard, "health_edu_sti_provided", "no");
@@ -319,9 +358,9 @@ public class PrEPHistoryScreeningEditTest {
         return interactor;
     }
 
-    private static void chooseHivTestDate(KvpJsonWizardFormActivity wizard) throws Exception {
+    private static void chooseClinicDate(KvpJsonWizardFormActivity wizard, String field) throws Exception {
         settle(wizard);
-        assertTrue(widget(wizard, EditText.class, "prep_hiv_actual_test_date", null).performClick());
+        assertTrue(widget(wizard, EditText.class, field, null).performClick());
         idleMainLooper();
         DatePickerDialog picker = (DatePickerDialog) wizard.getFragmentManager().findFragmentByTag("DatePickerFactory");
         assertNotNull(picker);

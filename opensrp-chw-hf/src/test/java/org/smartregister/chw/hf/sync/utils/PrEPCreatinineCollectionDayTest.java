@@ -21,6 +21,7 @@ import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
+import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.chw.kvp.util.PrEPDiabetesScreening;
 import org.smartregister.chw.kvp.util.PrEPVisitsUtil;
 import org.smartregister.clientandeventmodel.Event;
@@ -531,6 +532,109 @@ public class PrEPCreatinineCollectionDayTest {
         }
     }
 
+    @Test
+    public void processesSelectedScreeningAmendmentWithoutRegisteringItsDatedPendingSpecimenAgain() throws Exception {
+        String id = "initial-with-pending";
+        String originId = "new_client";
+        String amendedId = "edited-hypertension";
+        String specimen = id + "-crcl";
+        Event initial = capture(originId, "03-12-2026");
+        initial.addDetails(PrEPCreatinineRegistration.LINK_VISIT, id);
+        add(initial, "hypertension_screening", "screened");
+        add(initial, "hypertension_systolic", "120");
+        add(initial, "hypertension_diastolic", "80");
+        initial.getObs().removeIf(obs -> "diabetes".equals(obs.getFormSubmissionField()));
+        PrEPVisitsUtil.markCondomCompletionRule(initial);
+        add(initial, "diabetes_screening", "screened");
+        initial.addObs(new Obs("concept", "text", "diabetes_glucose", "", List.of("6.4"), List.of(),
+                null, "diabetes_glucose_screened"));
+        add(initial, "should_initiate", "yes");
+        add(initial, "prep_status", "initiated");
+        add(initial, "condoms_given", "no");
+        add(initial, "prep_hiv_result", "negative");
+        add(initial, "client_weight", "35");
+        createCreatinineProjectionTable();
+        processOriginalSpecimen(seedVisit(id, initial, false));
+
+        VisitRepository repository = new VisitRepository() {
+            @Override public SQLiteDatabase getReadableDatabase() { return db; }
+            @Override public SQLiteDatabase getWritableDatabase() { return db; }
+        };
+        Visit original = repository.getPrEPVisit(CLIENT, id, originId);
+        PrEPCreatinineSpecimens.Selection registered = PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).selection;
+        assertTrue(original.getProcessed());
+
+        // The selected History writer retains the original capture while replacing the clinical revision.
+        Event amendment = GSON.fromJson(original.getJson(), Event.class);
+        PrEPVisitRevisions.linkReplacement(amendment, originId);
+        amendment.setFormSubmissionId(amendedId);
+        amendment.getObs().removeIf(obs -> List.of("hypertension_screening", "hypertension_systolic",
+                "hypertension_diastolic").contains(obs.getFormSubmissionField()));
+        add(amendment, "hypertension_screening", "not_screened");
+        Visit replacement = NCUtil.eventToVisit(amendment, id);
+        replacement.setCreatedAt(original.getCreatedAt());
+        String snapshot = new JSONObject(replacement.getJson()).put("eventDate", NOW.toString()).toString();
+        replacement.setJson(snapshot);
+        replacement.setPreProcessedJson(snapshot);
+        PrEPVisitRevisions.replace(repository, original, replacement);
+
+        var priorLibrary = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
+        PrEPVisitsUtil.ProcessingReceipt priorReceipt = ReflectionHelpers.getStaticField(
+                PrEPVisitsUtil.class, "processingReceipt");
+        try {
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance",
+                    processLibrary(repository, new AtomicBoolean(false)));
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+            Visit submitted = repository.getPrEPVisit(CLIENT, id, amendedId);
+            assertEquals("6.4", PrEPDiabetesScreening.readSubmitted(repository, submitted).glucose);
+
+            String companionId = PrEPCreatinineRegistration.derivedCompanion(originId);
+            sqlite.execSQL("UPDATE event SET baseEntityId = 'another-client' WHERE formSubmissionId = ?",
+                    new Object[]{companionId});
+            assertThrows(IllegalStateException.class, () -> PrEPProcessingReceipt.processSelectedVisit(submitted));
+            assertFalse(repository.getPrEPVisit(CLIENT, id, amendedId).getProcessed());
+            sqlite.execSQL("UPDATE event SET baseEntityId = ? WHERE formSubmissionId = ?",
+                    new Object[]{CLIENT, companionId});
+            sqlite.execSQL("UPDATE visit_details SET details = '02-12-2026' WHERE visit_id = ? AND visit_key = ?",
+                    new Object[]{id, PrEPCreatinineCapture.COLLECTION_DAY});
+            assertThrows(IllegalStateException.class, () -> PrEPProcessingReceipt.processSelectedVisit(submitted));
+            sqlite.execSQL("UPDATE visit_details SET details = '03-12-2026' WHERE visit_id = ? AND visit_key = ?",
+                    new Object[]{id, PrEPCreatinineCapture.COLLECTION_DAY});
+            assertFalse(repository.getPrEPVisit(CLIENT, id, amendedId).getProcessed());
+
+            PrEPProcessingReceipt.processSelectedVisit(submitted);
+            Visit processed = repository.getPrEPVisit(CLIENT, id, amendedId);
+            assertTrue(processed.getProcessed());
+            assertNull(repository.getPrEPVisit(CLIENT, id, originId));
+            JSONObject amended = new JSONObject(processed.getJson());
+            assertEquals("not_screened", PrEPCreatinineRegistration.answer(amended, "hypertension_screening"));
+            assertNull(PrEPCreatinineRegistration.answer(amended, "hypertension_systolic"));
+            assertNull(PrEPCreatinineRegistration.answer(amended, "hypertension_diastolic"));
+            assertEquals("6.4", PrEPCreatinineRegistration.answer(amended, "diabetes_glucose_screened"));
+            assertEquals("negative", PrEPCreatinineRegistration.answer(amended, "prep_hiv_result"));
+            assertEquals("35", PrEPCreatinineRegistration.answer(amended, "client_weight"));
+            JSONObject retained = PrEPCreatinineRegistration.storedEvent(db, originId, CLIENT, PrEP_FOLLOWUP_VISIT);
+            assertEquals("120", PrEPCreatinineRegistration.answer(retained, "hypertension_systolic"));
+
+            for (int attempt = 0; attempt < 2; attempt++) {
+                PrEPProcessingReceipt.processSelectedVisit(processed);
+                assertEquals(1, count("SELECT COUNT(*) FROM prep_creatinine_specimen_revision"));
+                var pending = PrEPCreatinineSpecimens.pending(db, CLIENT);
+                assertEquals(1, pending.size());
+                assertEquals(registered.revision, pending.get(0).selection.revision);
+                assertEquals(specimen, pending.get(0).selection.specimenId);
+                assertEquals("2026-12-03", pending.get(0).collectionDay);
+                assertEquals(1, count("SELECT COUNT(*) FROM ec_prep_hepatitis_and_crcl_test_results"));
+                assertEquals(1, count("SELECT COUNT(*) FROM projection WHERE item = 'edited-hypertension'"));
+                assertEquals(1, count("SELECT COUNT(*) FROM prep_processing_receipt WHERE primary_id = 'edited-hypertension' AND succeeded = 1"));
+                assertEquals(3, count("SELECT COUNT(*) FROM event"));
+            }
+        } finally {
+            PrEPVisitsUtil.setProcessingReceipt(priorReceipt);
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", priorLibrary);
+        }
+    }
+
     private KvpLibrary processLibrary(VisitRepository repository, AtomicBoolean interrupt) throws Exception {
         KvpLibrary library = mock(KvpLibrary.class);
         when(library.visitRepository()).thenReturn(repository);
@@ -610,8 +714,10 @@ public class PrEPCreatinineCollectionDayTest {
                 projected.addObs(GSON.fromJson(GSON.toJson(obs), org.smartregister.domain.Obs.class));
             }
             assertFalse(PrEPCreatinineRegistration.apply(db, projected));
-            sqlite.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results VALUES (?, ?, ?, 'crcl', ?, 'normal', 0)",
-                    new Object[]{visit.getVisitId() + "-crcl", CLIENT, companion.getFormSubmissionId(), "03-12-2026"});
+            boolean result = "yes".equals(PrEPCreatinineRegistration.answer(new JSONObject(visit.getJson()), "crcl_result_given"));
+            sqlite.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results VALUES (?, ?, ?, 'crcl', ?, ?, 0)",
+                    new Object[]{visit.getVisitId() + "-crcl", CLIENT, companion.getFormSubmissionId(), "03-12-2026",
+                            result ? "normal" : null});
         });
     }
 

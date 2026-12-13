@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Process a PrEP History amendment with its original documented pending creatinine specimen and keep the original specimen and companion (Facility #342 and #389, UCSW-539).
+
 - Carry a recorded Other Services None selection from completed same-day MARP into PrEP independently of referrals (Facility #361, UCSW-539).
 
 - Open PrEP Visit History on Android with an ICU-compatible translation token delimiter (Facility #358, #372–374, #378 and #389, UCSW-539).

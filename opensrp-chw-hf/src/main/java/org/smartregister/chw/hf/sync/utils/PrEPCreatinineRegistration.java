@@ -7,6 +7,7 @@ import com.google.gson.Gson;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
+import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTime;
 import org.joda.time.LocalDate;
 import org.joda.time.format.DateTimeFormat;
@@ -72,7 +73,7 @@ public final class PrEPCreatinineRegistration {
                 throw new IllegalStateException("The saved creatinine Screening was replaced");
             }
             if (retainedPendingDisposition(db, visit, source) != null
-                    || !loss && retainedHistoryResult(db, visit, source) != null) {
+                    || !loss && retainsHistoryCapture(db, visit, source)) {
                 // Processing a revised questionnaire must not register or overwrite the same specimen.
                 return null;
             }
@@ -159,7 +160,7 @@ public final class PrEPCreatinineRegistration {
         }
         if (PrEPCreatinineLoss.hasAction(source)) {
             PrEPCreatinineLoss.validateEnqueue(db, visit, source);
-        } else if (retainedHistoryResult(db, visit, source) == null) {
+        } else if (!retainsHistoryCapture(db, visit, source)) {
             validateNewCapture(db, visit, key -> sameAnswer(db, visit.getVisitId(), source, source, key));
         }
     }
@@ -235,12 +236,19 @@ public final class PrEPCreatinineRegistration {
                         visit + "-crcl") != null);
     }
 
-    /**
-     * A superseding visit may carry forward an already documented result for its own specimen.
-     * The original primary and companion remain the source events for that result.
-     */
+    private static boolean retainsHistoryCapture(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
+        boolean awaitingResult = "no".equals(answer(source, "crcl_result_given"));
+        return retainedHistoryCapture(db, visit, source, awaitingResult) != null;
+    }
+
     static PrEPCreatinineSpecimens.State retainedHistoryResult(SQLiteDatabase db, Visit visit, JSONObject source)
             throws JSONException {
+        return retainedHistoryCapture(db, visit, source, false);
+    }
+
+    /** A superseding visit keeps the original registration and its primary and companion events. */
+    private static PrEPCreatinineSpecimens.State retainedHistoryCapture(SQLiteDatabase db, Visit visit, JSONObject source,
+                                                                        boolean awaitingResult) throws JSONException {
         if (!PrEPCreatinineCapture.isNewCapture(answer(source, PrEPCreatinineCapture.CAPTURE),
                 answer(source, PrEPCreatinineCapture.TARGET)) || PrEPCreatinineLoss.hasAction(source)) {
             return null;
@@ -261,24 +269,25 @@ public final class PrEPCreatinineRegistration {
         long serviceTime = visit.getDate().getTime();
         String specimen = visitId + "-crcl";
         if (!matches(source, client, submission) || !visitId.equals(routing.opt(LINK_VISIT))
-                || !"yes".equals(answer(source, "crcl_result_given"))
+                || !(awaitingResult ? "no" : "yes").equals(answer(source, "crcl_result_given"))
                 || !"yes".equals(answer(source, PrEPCreatinineCapture.DOCUMENTED))
                 || DateTime.parse(source.getString("eventDate")).getMillis() != serviceTime) {
             throw new IllegalStateException("The PrEP replacement lacks its original creatinine capture evidence");
         }
         for (String ancestor : ancestors) {
-            PrEPCreatinineSpecimens.State recorded = PrEPCreatinineSpecimens.recordedBy(db, client, visitId, ancestor);
-            if (recorded == null) {
+            PrEPCreatinineSpecimens.State recorded = awaitingResult ? null
+                    : PrEPCreatinineSpecimens.recordedBy(db, client, visitId, ancestor);
+            if (!awaitingResult && recorded == null) {
                 continue;
             }
             PrEPCreatinineSpecimens.State original = PrEPCreatinineSpecimens.revision(db,
                     PrEPCreatinineSpecimens.original(client, visitId, ancestor, specimen));
+            if (awaitingResult && original == null) {
+                continue;
+            }
             if (original == null || original.status != PrEPCreatinineSpecimens.Status.PENDING
-                    || original.collectionDay == null || !original.collectionDay.equals(recorded.collectionDay)
-                    || !original.selection.next("result").revision.equals(recorded.selection.revision)
-                    || !original.selection.revision.equals(recorded.previousRevision)
-                    || recorded.resultSource == null || recorded.resultSource.recordedAt != serviceTime
-                    || recorded.resultSource.input == null) {
+                    || original.collectionDay == null
+                    || !awaitingResult && !matchesRecordedCapture(original, recorded, serviceTime)) {
                 break;
             }
             JSONObject primary = storedEvent(db, ancestor, client, PrEP_FOLLOWUP_VISIT);
@@ -304,9 +313,19 @@ public final class PrEPCreatinineRegistration {
             Answers exact = key -> sameAnswer(db, visitId, source, primary, key);
             String day = PrEPCreatinineCapture.documentedDay(exact.read(PrEPCreatinineCapture.COLLECTION_DAY),
                     PrEPScreeningHivHistory.clinicDay(serviceTime));
+            if (!original.collectionDay.equals(day)) {
+                break;
+            }
+            if (awaitingResult) {
+                if (original.replacesSpecimen == null && "yes".equals(exact.read("tested_crcl"))
+                        && StringUtils.isBlank(answer(companion, "test_results"))) {
+                    return original;
+                }
+                break;
+            }
             String clearance = exact.read(PrEPCreatinineCapture.CLEARANCE);
             String outcome = exact.read(PrEPCreatinineCapture.OUTCOME);
-            if (original.collectionDay.equals(day) && Objects.equals(recorded.clearance, clearance)
+            if (Objects.equals(recorded.clearance, clearance)
                     && Objects.equals(recorded.resultSource.outcome, outcome)
                     && recorded.resultSource.input.equals(result(exact, clearance, outcome))) {
                 return recorded;
@@ -314,6 +333,15 @@ public final class PrEPCreatinineRegistration {
             break;
         }
         throw new IllegalStateException("The original dated creatinine result cannot be verified for this replacement");
+    }
+
+    private static boolean matchesRecordedCapture(PrEPCreatinineSpecimens.State original,
+                                                  PrEPCreatinineSpecimens.State recorded, long serviceTime) {
+        return original.collectionDay.equals(recorded.collectionDay)
+                && original.selection.next("result").revision.equals(recorded.selection.revision)
+                && original.selection.revision.equals(recorded.previousRevision)
+                && recorded.resultSource != null && recorded.resultSource.recordedAt == serviceTime
+                && recorded.resultSource.input != null;
     }
 
     public static boolean targetsPending(Event event) {
