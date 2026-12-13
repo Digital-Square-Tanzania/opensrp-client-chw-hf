@@ -165,6 +165,9 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         private static final String VISIT_TYPE = "visit_type";
         private static final String PLACE = "place";
         private static final String KIDNEY_DISEASE = "kidney_disease";
+        private static final String RECEIVED_RESULTS = "tested_received_results";
+        private static final String CTC_ENROLLED = "prep_ctc_enrolled";
+        private static final String CTC_ID = "prep_ctc_id";
         private static final String SIDE_EFFECTS = "prep_side_effects";
         private static final String OTHER_SIDE_EFFECT = "other_prep_side_effects";
         private static final String OTHER_STOPPING_REASON = "other_reason_stopping_prep";
@@ -551,6 +554,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     renderNotInitiatedReasons(selected, context, visitDetailsLayout);
                     renderExactPrEPDetails(selected, context, visitDetailsLayout);
                     renderRecordedCreatinine(selected, context, visitDetailsLayout);
+                    renderScreeningHiv(selected, context, visitDetailsLayout, locale, history);
                     if (directStop != null && PrEPDirectHivStop.matchesSaved(directStop, directStop.getVisitDetails(),
                             PrEPScreeningHivHistory.clinicDay())) {
                         addLiteralRow(context, visitDetailsLayout,
@@ -616,6 +620,58 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     int resource = context.getResources().getIdentifier(
                             "prep_" + field, "string", context.getPackageName());
                     return resource == 0 ? null : context.getString(resource);
+            }
+        }
+
+        private void renderScreeningHiv(Visit visit, Context context, LinearLayout layout,
+                                        Locale locale, ResourceBundle history) {
+            if (!isClientPrEPVisit(visit)) {
+                return;
+            }
+            // History groups details by visit ID, which is reused when the submission changes.
+            if (StringUtils.isBlank(visit.getJson()) && (visit.getVisitDetails() == null
+                    || !visit.getVisitDetails().containsKey(PrEPScreeningHivHistory.TESTING)
+                    || KvpLibrary.getInstance().visitRepository().getPrEPVisit(
+                            memberId, visit.getVisitId(), visit.getFormSubmissionId()) == null)) {
+                return;
+            }
+            try {
+                String testing = getRecordedAnswer(visit, PrEPScreeningHivHistory.TESTING);
+                if (!StringUtils.equalsAny(testing, RECEIVED_RESULTS,
+                        "not_tested", "refused_testing", "refused_results")) {
+                    return;
+                }
+                ResourceBundle screening = ResourceBundle.getBundle("prep_screening", locale);
+                addLiteralRow(context, layout, screening.getString(PrEPScreeningHivHistory.TESTING),
+                        screening.getString("prep_hiv_" + testing));
+                if (!RECEIVED_RESULTS.equals(testing)) {
+                    return;
+                }
+
+                String result = getRecordedAnswer(visit, PrEPScreeningHivHistory.RESULT);
+                if (!StringUtils.equalsAny(result, "positive", "negative", "indeterminate")) {
+                    return;
+                }
+                addLiteralRow(context, layout, history.getString(PrEPScreeningHivHistory.RESULT),
+                        screening.getString("prep_hiv_" + result));
+                if (!"positive".equals(result)) {
+                    return;
+                }
+
+                String enrolled = getRecordedAnswer(visit, CTC_ENROLLED);
+                if (!StringUtils.equalsAny(enrolled, "yes", "no")) {
+                    return;
+                }
+                addLiteralRow(context, layout, screening.getString(CTC_ENROLLED),
+                        screening.getString("prep_hiv_" + enrolled));
+                if ("yes".equals(enrolled)) {
+                    String id = getRecordedAnswer(visit, CTC_ID);
+                    if (id != null && NON_WHITESPACE.matcher(id).find()) {
+                        addLiteralRow(context, layout, history.getString(CTC_ID), id);
+                    }
+                }
+            } catch (JSONException e) {
+                Timber.w(e);
             }
         }
 
