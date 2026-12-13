@@ -1122,9 +1122,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             boolean cardAlreadySaved = PrEPOtherServicesActionHelper.hasSavedCard(
                     prepared, savedObservations, savedDetailKeys);
             Map<String, List<VisitDetail>> referral = Collections.emptyMap();
-            if (!stockOut && PrEPOtherServicesActionHelper.canSuggestReferral(prepared)
+            Calendar referralDay = PrEPOtherServicesCodedReferralPrefill.currentReferralDay(now, serviceDay);
+            if (referralDay != null && !stockOut && PrEPOtherServicesActionHelper.canSuggestReferral(prepared)
                     && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isReferralField)) {
-                referral = referralSuggestion(repository, clientId, serviceDay, prepared, cardAlreadySaved);
+                referral = referralSuggestion(repository, clientId, referralDay, prepared, cardAlreadySaved);
             }
             Map<String, List<VisitDetail>> services = Collections.emptyMap();
             if (!cardAlreadySaved) {

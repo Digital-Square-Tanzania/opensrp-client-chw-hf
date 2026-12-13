@@ -1,6 +1,9 @@
 package org.smartregister.chw.hf.interactor;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT;
 
@@ -82,9 +85,73 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
 
     @Test
     public void retainsCodedReferralsAndOrdersTheOthersCaptions() throws Exception {
-        Visit visit = source(SOURCE, "mat", "psychosocial", "none", "cecap", COVID, "sti");
+        Visit visit = source(SOURCE, "mat", "psychosocial", "cecap", COVID, "sti");
         assertProjection(project("sw", "en", prepared(), visit), Set.of(VACCINATION, "sti", "psychosocial", "other"),
                 "Chanjo ya UVIKO", "Saratani ya shingo ya kizazi\nHuduma za MAT");
+    }
+
+    @Test
+    public void projectsExplicitNoneAloneAndKeepsTheSavedProviderChoiceOnReopen() throws Exception {
+        for (String app : List.of("en", "sw")) {
+            JSONObject form = prepared();
+            Visit visit = source(SOURCE, "none", "legal_service", "mat", COVID);
+            var suggestion = project(app, app, form, visit);
+            assertProjection(suggestion, Set.of("none"), null, null);
+            JSONObject launch = PrEPOtherServicesActionHelper.withMarpSuggestions(form, Map.of(), suggestion);
+            assertEquals(Set.of("none"), checkedReferralCodes(launch));
+            assertFalse(PrEPOtherServicesActionHelper.canSuggestReferral(launch));
+            assertProjection(project(app, app, form, source(SOURCE, "none")), Set.of("none"), null, null);
+
+            Event submitted = new Event();
+            submitted.addObs(new Obs().withFormSubmissionField(REFERRALS).withFieldCode(REFERRALS)
+                    .withValues(List.of("sti")));
+            Event saved = GSON.fromJson(GSON.toJson(submitted), Event.class);
+            JSONObject reopened = PrEPOtherServicesActionHelper.withSavedReferral(form, saved.getObs(), Set.of());
+            assertEquals(Set.of("sti"), checkedReferralCodes(reopened));
+            assertFalse(PrEPOtherServicesActionHelper.canSuggestReferral(reopened));
+        }
+    }
+
+    @Test
+    public void usesTheClinicDayAcrossMidnightAndSuppressesSuggestionsForAnEarlierDraft() throws Exception {
+        Instant now = Instant.parse("2026-12-12T21:01:00Z"); // 00:01 the next clinic day
+        Calendar serviceDay = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+        serviceDay.setTime(Date.from(now));
+        Calendar referralDay = PrEPOtherServicesCodedReferralPrefill.currentReferralDay(Date.from(now), serviceDay);
+        assertNotNull(referralDay);
+        Visit previous = source(SOURCE, "legal_service");
+        previous.setDate(Date.from(now.minusSeconds(120)));
+        Visit today = source(SOURCE, "mat");
+        today.setDate(Date.from(now));
+        Context context = selectLanguage("en", "sw");
+        assertTrue(PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
+                prepared(), Map.of(), List.of(previous), CLIENT, referralDay, context).isEmpty());
+        assertProjection(PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
+                prepared(), Map.of(), List.of(previous, today), CLIENT, referralDay, context),
+                Set.of("other"), null, "MAT");
+
+        serviceDay.setTime(previous.getDate());
+        assertNull(PrEPOtherServicesCodedReferralPrefill.currentReferralDay(Date.from(now), serviceDay));
+    }
+
+    @Test
+    public void bindsPackagedReferralOptionsByCodeAfterReordering() throws Exception {
+        JSONObject form = prepared();
+        JSONObject referrals = field(form, REFERRALS);
+        JSONArray original = referrals.getJSONArray("options");
+        JSONArray reversed = new JSONArray();
+        for (int index = original.length() - 1; index >= 0; index--) {
+            reversed.put(original.getJSONObject(index));
+        }
+        referrals.put("options", reversed);
+        Set<String> exactCodes = Set.of("rch", "psychosocial", "legal_service", "iga1", "sti");
+        for (String app : List.of("en", "sw")) {
+            for (String code : exactCodes) {
+                var suggestion = project(app, app, form, source(SOURCE, code));
+                JSONObject launch = PrEPOtherServicesActionHelper.withMarpSuggestions(form, Map.of(), suggestion);
+                assertEquals(Set.of(code), checkedReferralCodes(launch));
+            }
+        }
     }
 
     @Test
@@ -151,12 +218,10 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
         for (String app : List.of("en", "sw")) {
             String phone = "en".equals(app) ? "sw" : "en";
             JSONObject form = prepared();
-            for (String code : List.of("pep", "none")) {
-                Visit source = source(SOURCE, code);
-                String stored = source.getJson();
-                assertTrue(project(app, phone, form, source).isEmpty());
-                assertEquals(stored, source.getJson());
-            }
+            Visit pepOnly = source(SOURCE, "pep");
+            String pepJson = pepOnly.getJson();
+            assertTrue(project(app, phone, form, pepOnly).isEmpty());
+            assertEquals(pepJson, pepOnly.getJson());
             Visit mixed = source(SOURCE, "mat", "sti", "pep", "cecap", "fp", "iga1", COVID, "vmmc",
                     "legal_service", "rch", "psychosocial", "hvbc");
             String stored = mixed.getJson();
@@ -186,15 +251,32 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
     }
 
     private static Map<String, List<VisitDetail>> project(String app, String phone, JSONObject form, Visit... rows) {
-        Locale.setDefault(Locale.forLanguageTag(phone));
-        RuntimeEnvironment.setQualifiers(phone);
-        Context context = RuntimeEnvironment.getApplication();
-        assertTrue(PreferenceManager.getDefaultSharedPreferences(context).edit().putString("locale", app).commit());
+        Context context = selectLanguage(app, phone);
         Calendar day = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
         day.setTime(Date.from(SUBMITTED_AT));
         List<Visit> visits = Arrays.asList(rows);
         var vmmc = PrEPOtherServicesVmmcPrefill.project(visits, CLIENT, day);
         return PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(form, vmmc, visits, CLIENT, day, context);
+    }
+
+    private static Context selectLanguage(String app, String phone) {
+        Locale.setDefault(Locale.forLanguageTag(phone));
+        RuntimeEnvironment.setQualifiers(phone);
+        Context context = RuntimeEnvironment.getApplication();
+        assertTrue(PreferenceManager.getDefaultSharedPreferences(context).edit().putString("locale", app).commit());
+        return context;
+    }
+
+    private static Set<String> checkedReferralCodes(JSONObject form) throws Exception {
+        Set<String> codes = new HashSet<>();
+        JSONArray options = field(form, REFERRALS).getJSONArray("options");
+        for (int index = 0; index < options.length(); index++) {
+            JSONObject option = options.getJSONObject(index);
+            if (option.optBoolean("value")) {
+                codes.add(option.getString("key"));
+            }
+        }
+        return codes;
     }
 
     private static void assertProjection(Map<String, List<VisitDetail>> result, Set<String> codes,

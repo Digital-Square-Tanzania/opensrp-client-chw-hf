@@ -25,6 +25,7 @@ import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.interactor.BaseKvpVisitInteractor;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
@@ -85,6 +86,44 @@ public class PrEPReferralCompatibilityFormTest {
                 var option = PrEPPreferredTypeFormTest.widget(controller.get(), CheckBox.class, REFERRALS, "prep");
                 assertTrue(option.isChecked());
                 assertEquals(caption(otherLanguage), option.getText().toString());
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = 28)
+    public void providerCanReplacePrefilledNoneAndReopenTheSavedReferral() throws Exception {
+        KvpLibrary.init(null, null, 67, 32);
+        for (String language : List.of("en", "sw")) {
+            String otherLanguage = "en".equals(language) ? "sw" : "en";
+            JSONObject prepared = preparedForm(language, otherLanguage);
+            VisitDetail none = new VisitDetail();
+            none.setVisitKey(REFERRALS);
+            none.setDetails("none");
+            JSONObject launch = PrEPOtherServicesActionHelper.withMarpSuggestions(
+                    prepared, Map.of(), Map.of(REFERRALS, List.of(none)));
+            Event saved;
+            try (var controller = PrEPPreferredTypeFormTest.open(launch)) {
+                var activity = controller.get();
+                assertEquals(Set.of("none"), selections(activity.getmJSONObject(), REFERRALS));
+                PrEPPreferredTypeFormTest.select(activity, "condoms_given", "no");
+                choose(activity, "services", "none");
+                choose(activity, REFERRALS, "sti");
+                assertEquals(Set.of("sti"), selections(activity.getmJSONObject(), REFERRALS));
+                saved = convert(PrEPPreferredTypeFormTest.save(activity));
+            }
+
+            saved.setFormSubmissionId("provider-override-" + language);
+            Visit visit = NCUtil.eventToVisit(saved, "visit-" + language);
+            Event reopenedEvent = GSON.fromJson(visit.getJson(), Event.class);
+            assertEquals(List.of("sti"), requireReferral(reopenedEvent).getValues());
+            JSONObject reopened = preparedForm(otherLanguage, language);
+            KvpJsonFormUtils.populateForm(reopened, visit.getVisitDetails());
+            reopened = PrEPOtherServicesActionHelper.withSavedReferral(
+                    reopened, reopenedEvent.getObs(), Set.of(REFERRALS));
+            assertFalse(PrEPOtherServicesActionHelper.canSuggestReferral(reopened));
+            try (var controller = PrEPPreferredTypeFormTest.open(reopened)) {
+                assertEquals(Set.of("sti"), selections(controller.get().getmJSONObject(), REFERRALS));
             }
         }
     }

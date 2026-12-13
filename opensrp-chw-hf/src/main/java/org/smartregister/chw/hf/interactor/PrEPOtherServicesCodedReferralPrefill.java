@@ -18,17 +18,20 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.TimeZone;
 
 final class PrEPOtherServicesCodedReferralPrefill {
     private static final String SOURCE_REFERRALS = "other_services_referrals_provided";
     private static final String DESTINATION_REFERRALS = "services_and_referral";
     private static final String DESTINATION_REFERRAL_OTHER = "services_and_referral_other";
     private static final String DESTINATION_VACCINATION = "vaccination";
+    private static final String NONE = "none";
     private static final List<String> CODED_REFERRALS =
             Arrays.asList("psychosocial", "legal_service", "iga1", "sti", "rch");
     private static final Map<String, String> LOCALIZED_CAPTION_KEYS;
@@ -44,6 +47,13 @@ final class PrEPOtherServicesCodedReferralPrefill {
     }
 
     private PrEPOtherServicesCodedReferralPrefill() {
+    }
+
+    static Calendar currentReferralDay(Date now, Calendar serviceDay) {
+        Calendar today = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        today.setTime(now);
+        // A carried PrEP draft must not get new referral suggestions from either day.
+        return MarpVisitStatus.isOnDate(serviceDay.getTime(), today) ? today : null;
     }
 
     // Call with the prepared, unanswered referral field on an unsaved card after the completed-day check.
@@ -63,6 +73,11 @@ final class PrEPOtherServicesCodedReferralPrefill {
         }
 
         List<Object> answers = exactReferralValues(event.getObs());
+        if (answers.contains(NONE)) {
+            return hasEditableOption(prepared, NONE)
+                    ? Collections.singletonMap(DESTINATION_REFERRALS, detail(DESTINATION_REFERRALS, NONE))
+                    : Collections.emptyMap();
+        }
         List<String> codes = new ArrayList<>();
         for (String code : CODED_REFERRALS) {
             if (answers.contains(code) && hasEditableOption(prepared, code)) {
