@@ -604,6 +604,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 || !"yes".equalsIgnoreCase(answers.get("should_initiate"))) {
             return null;
         }
+        if ("not_initiated".equals(answers.get("prep_status"))) {
+            return null;
+        }
         String condoms = answers.get("condoms_given");
         if (condoms != null && !"yes".equals(condoms) && !"no".equals(condoms)) {
             if (!dedicated) {
@@ -1627,7 +1630,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             throw new SuppliedAppointmentRequired(savedSupply);
         }
         if (!historyEdit && action == PrEPVisitWrite.SUBMIT && !hivEndsAtScreening(event)
-                && (isNotInitiated(event) || requiresIneligibleAppointment)
+                && requiresIneligibleAppointment
                 && !isFutureAppointment(event, recoveringCollection
                         ? PrEPScreeningHivHistory.clinicDay(previous.getDate().getTime()) : LocalDate.now())) {
             throw new IllegalStateException("Save the next PrEP appointment in Other Services before submitting");

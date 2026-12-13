@@ -111,7 +111,7 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         }
     }
 
-    public static boolean isOrdinarySideEffectsForm(JSONObject form) {
+    public static boolean isOrdinaryInitiationForm(JSONObject form) {
         if (form == null || !"PrEP Initiation".equals(form.optString("encounter_type"))) {
             return false;
         }

@@ -2541,18 +2541,100 @@ public class PrEPCreatininePendingFormTest {
         return screening;
     }
 
+    @Test
+    public void issue367SubmitsNewNotInitiatedWithoutOtherServicesInEnglish() throws Exception {
+        assertNotInitiatedVisitCompletes("new_client", "prep_status_not_discontinued", "en");
+    }
+
+    @Test
+    public void issue367SubmitsRestartNotInitiatedWithoutOtherServicesInKiswahili() throws Exception {
+        db.execSQL("ALTER TABLE event ADD COLUMN eventDate TEXT");
+        for (String column : List.of("prep_status TEXT", "kvp_visit_date TEXT", "last_interacted_with INTEGER",
+                "next_visit_date TEXT", "prep_pills_number TEXT", "reasons_stopping_prep TEXT")) {
+            db.execSQL("ALTER TABLE ec_prep_followup ADD COLUMN " + column);
+        }
+        db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id, prep_status, kvp_visit_date)"
+                + " VALUES ('prior-stop', ?, 'discontinued_quit', ?)",
+                new Object[]{CLIENT, PrEPScreeningHivHistory.clinicDay().minusDays(1).toString("dd-MM-yyyy")});
+        assertNotInitiatedVisitCompletes("returning_client", "prep_status_was_discontinued", "sw");
+    }
+
+    private void assertNotInitiatedVisitCompletes(String visitType, String statusField, String language)
+            throws Exception {
+        // The library uses wall-clock timestamps for detail updates and compares them on Submit.
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit draft = draft("not-initiated", visitType, obs("client_weight", "60"), obs("diabetes", "not_diabetic"),
+                obs("prep_hiv_testing", "tested_received_results"), obs("prep_hiv_result", "negative"),
+                obs("acute_hiv", "no"));
+        try (Screening visit = launch(draft, visitType, language)) {
+            openInitiation(visit, visitType);
+            try (var card = mountScreening(visit.host)) {
+                var form = card.get();
+                assertTrue("Expected status selector: " + form.getmJSONObject().getJSONObject("global"),
+                        widget(form, RadioButton.class, statusField, "not_initiated").isShown());
+                select(form, statusField, "not_initiated");
+                widget(form, CheckBox.class, "reasons_not_initiating_prep", "out_of_stock").performClick();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                assertEquals(Activity.RESULT_OK, Shadow.<ShadowActivity>extract(form).getResultCode());
+                visit.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(visit.host.error);
+            }
+            Visit saved = visits.getPrEPVisit(CLIENT, visit.visitId, visit.submission());
+            assertNotEquals(draft.getFormSubmissionId(), saved.getFormSubmissionId());
+            assertEquals("not_initiated", answer(saved, "prep_status"));
+            assertEquals("out_of_stock", answer(saved, "reasons_not_initiating_prep"));
+            assertNull(answer(saved, "next_visit_date"));
+
+            try (Screening reopened = launch(saved, visitType, language)) {
+                openInitiation(reopened, visitType);
+                try (var card = mountScreening(reopened.host)) {
+                    var form = card.get();
+                    assertTrue(widget(form, RadioButton.class, statusField, "not_initiated").isChecked());
+                    assertTrue(widget(form, CheckBox.class, "reasons_not_initiating_prep", "out_of_stock").isChecked());
+                    assertEquals(Boolean.FALSE, form.findViewById(com.vijay.jsonwizard.R.id.next)
+                            .getTag(com.vijay.jsonwizard.R.id.NEXT_STATE));
+                }
+                var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, reopened.host, "visitInteractor");
+                // Restore the Continue checklist so Submit runs the Returning completion gate as well.
+                var rebuild = PrEPVisitInteractor.class.getDeclaredMethod("rebuildActions", Visit.class,
+                        Date.class, TimeZone.class);
+                rebuild.setAccessible(true);
+                rebuild.invoke(interactor, saved, new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault());
+                var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
+                var context = RuntimeEnvironment.getApplication();
+                assertTrue(actions.containsKey(context.getString(R.string.other_services)));
+                var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+                interactor.submitSelectedVisit((result, id, submission) -> outcome.set(result));
+                assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+            }
+        }
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals("not_initiated", answer(submitted, "prep_status"));
+        assertEquals("out_of_stock", answer(submitted, "reasons_not_initiating_prep"));
+        assertNull(answer(submitted, "condoms_given"));
+        assertNull(answer(submitted, "next_visit_date"));
+        assertNull(answer(submitted, "prep_preferred_type"));
+    }
+
     private ShadowActivity.IntentForResult openIssue348Initiation(Screening screening) throws Exception {
+        openInitiation(screening, "returning_client");
+        return nextWizard(screening.host);
+    }
+
+    private void openInitiation(Screening screening, String visitType) throws Exception {
         var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
         var evaluate = PrEPVisitInteractor.class.getDeclaredMethod("evaluatePrEPInitiation", Map.class, String.class);
         evaluate.setAccessible(true);
         evaluate.invoke(interactor, VisitUtils.getVisitGroups(details.getPrEPVisitDetails(screening.visitId)),
-                "returning_client");
+                visitType);
         var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
         var action = (BaseKvpVisitAction) actions.get(
                 RuntimeEnvironment.getApplication().getString(R.string.prep_initiation));
         assertNotNull("Initiation action", action);
         screening.host.open(interactor, action);
-        return nextWizard(screening.host);
     }
 
     private static ShadowActivity.IntentForResult nextWizard(ScreeningHostActivity host) {

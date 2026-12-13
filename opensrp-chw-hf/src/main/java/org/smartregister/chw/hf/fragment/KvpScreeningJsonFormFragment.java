@@ -23,6 +23,7 @@ import com.vijay.jsonwizard.fragments.JsonWizardFormFragment;
 import com.vijay.jsonwizard.interactors.JsonFormInteractor;
 import com.vijay.jsonwizard.presenters.JsonFormFragmentPresenter;
 import com.vijay.jsonwizard.utils.FormUtils;
+import com.vijay.jsonwizard.utils.Utils;
 import com.vijay.jsonwizard.widgets.CheckBoxFactory;
 
 import org.json.JSONArray;
@@ -30,6 +31,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.presenter.KvpScreeningJsonFormFragmentPresenter;
 import org.smartregister.chw.hf.utils.MarpEnrollmentScreening;
@@ -73,6 +75,28 @@ public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
         super.onViewCreated(view, savedInstanceState);
     }
 
+    public boolean savesNotInitiatedOnStatusPage() {
+        JSONObject form = getJsonApi().getmJSONObject();
+        if (!"step1".equals(requireArguments().getString(STEPNAME))
+                || !PrEPInitiationActionHelper.isOrdinaryInitiationForm(form)) {
+            return false;
+        }
+        String selector = PrEPPreviousStart.DISCONTINUED_QUIT.equals(
+                form.optJSONObject("global").optString(PrEPPreviousStart.STATUS))
+                ? PrEPPreviousStart.ALTERNATE_STATUS : PrEPPreviousStart.PRIMARY_STATUS;
+        return PrEPPreviousStart.NOT_INITIATED.equals(Utils.getValueAfterTranslation(
+                JsonFormUtils.getFieldJSONObject(getStep("step1").optJSONArray("fields"), selector)));
+    }
+
+    @Override
+    public void updateVisibilityOfNextAndSave(boolean showNext, boolean showSave) {
+        if (savesNotInitiatedOnStatusPage()) {
+            super.updateVisibilityOfNextAndSave(false, true);
+        } else {
+            super.updateVisibilityOfNextAndSave(showNext, showSave);
+        }
+    }
+
     @Override
     public void addFormElements(List<View> views) {
         super.addFormElements(views);
@@ -86,7 +110,7 @@ public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
         }
         String step = requireArguments().getString(STEPNAME);
         if (page != null && "step2".equals(step)
-                && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(getJsonApi().getmJSONObject())) {
+                && PrEPInitiationActionHelper.isOrdinaryInitiationForm(getJsonApi().getmJSONObject())) {
             // The native factory posts restoration of saved checkbox values to the UI thread.
             page.post(() -> {
                 if (getView() == page) {
@@ -163,7 +187,7 @@ public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
             return;
         }
         JSONObject form = getJsonApi().getmJSONObject();
-        if (!PrEPInitiationActionHelper.isOrdinarySideEffectsForm(form)) {
+        if (!PrEPInitiationActionHelper.isOrdinaryInitiationForm(form)) {
             return;
         }
         try {
@@ -359,6 +383,18 @@ public class KvpScreeningJsonFormFragment extends JsonWizardFormFragment {
             } catch (JSONException e) {
                 Timber.e("Unable to prepare the MARP enrollment result");
                 showSnackBar(getString(R.string.marp_enrollment_result_invalid));
+                return;
+            }
+        }
+        if (savesNotInitiatedOnStatusPage()) {
+            try {
+                JSONObject form = new JSONObject(result.getStringExtra(JSON));
+                // Detail answers may still be in the wizard state after returning from step 2.
+                form.getJSONObject("step2").put("fields", new JSONArray());
+                result.putExtra(JSON, form.toString());
+            } catch (JSONException e) {
+                Timber.e(e, "Could not save the Not initiated decision");
+                showSnackBar(getString(org.smartregister.chw.kvp.R.string.error_unable_save_visit));
                 return;
             }
         }

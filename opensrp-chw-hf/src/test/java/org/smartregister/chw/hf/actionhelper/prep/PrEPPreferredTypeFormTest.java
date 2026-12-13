@@ -99,7 +99,7 @@ public class PrEPPreferredTypeFormTest {
         }
     }
 
-    private static ActivityController<KvpJsonWizardFormActivity> openFromVisit(JSONObject form) {
+    static ActivityController<KvpJsonWizardFormActivity> openFromVisit(JSONObject form) {
         PrEPVisitActivity visit = Robolectric.buildActivity(PrEPVisitActivity.class).get();
         visit.startFormActivity(form);
         var launched = Shadow.<ShadowActivity>extract(visit).getNextStartedActivityForResult();

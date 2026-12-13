@@ -31,6 +31,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.utils.MarpAgywScreening;
@@ -95,6 +96,19 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
     @Override
     public void onSaveClick(LinearLayout mainView) {
+        if (!Boolean.TRUE.equals(mainView.getTag(com.vijay.jsonwizard.R.id.skip_validation))
+                && formFragment.savesNotInitiatedOnStatusPage()) {
+            View reasons = formFragment.getJsonApi().getFormDataView(
+                    STEP1 + ":" + PrEPInitiationActionHelper.NOT_INITIATED_REASONS);
+            if (reasons instanceof LinearLayout && reasons.isShown()) {
+                ValidationStatus status = validate(formFragment, reasons, false);
+                if (!status.isValid()) {
+                    formFragment.updatePrEPChecklistError((LinearLayout) reasons, status.getErrorMessage());
+                    formFragment.scrollToView(reasons);
+                    return;
+                }
+            }
+        }
         super.onSaveClick(mainView);
         if (formFragment.getView() == null
                 || Boolean.TRUE.equals(mainView.getTag(com.vijay.jsonwizard.R.id.skip_validation))) {
@@ -127,7 +141,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
     private boolean isPrEPInitiationChecklistStep() {
         return "step2".equals(mStepName)
-                && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(formFragment.getJsonApi().getmJSONObject());
+                && PrEPInitiationActionHelper.isOrdinaryInitiationForm(formFragment.getJsonApi().getmJSONObject());
     }
 
     private void updatePrEPChecklistError(String field, String message) {
@@ -260,6 +274,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                             }
                             String next = mStepDetails.optString(JsonFormConstants.NEXT);
                             formFragment.getJsonApi().setNextStep(next);
+                            refreshPrEPInitiationNavigation();
                         }
                     }
                 });
@@ -403,6 +418,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         super.onCheckedChanged(button, isChecked);
         String checklistKey = getRequiredChecklistKey();
         Object changedKey = button.getTag(com.vijay.jsonwizard.R.id.key);
+        if (isChecked && (PrEPPreviousStart.PRIMARY_STATUS.equals(changedKey)
+                || PrEPPreviousStart.ALTERNATE_STATUS.equals(changedKey))) {
+            refreshPrEPInitiationNavigation();
+        }
+        if (isChecked && PrEPInitiationActionHelper.NOT_INITIATED_REASONS.equals(changedKey)
+                && formFragment.savesNotInitiatedOnStatusPage()) {
+            updatePrEPChecklistError(PrEPInitiationActionHelper.NOT_INITIATED_REASONS, null);
+        }
         if (isChecked && button instanceof CheckBox && PREP_INITIATION_CHECKLISTS.contains(changedKey)
                 && isPrEPInitiationChecklistStep()) {
             updatePrEPChecklistError((String) changedKey, null);
@@ -435,6 +458,18 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         }
     }
 
+    private void refreshPrEPInitiationNavigation() {
+        JsonApi api = formFragment.getJsonApi();
+        if (STEP1.equals(mStepName) && formFragment.getView() != null
+                && PrEPInitiationActionHelper.isOrdinaryInitiationForm(api.getmJSONObject())) {
+            boolean saveHere = formFragment.savesNotInitiatedOnStatusPage();
+            api.setNextStep(saveHere ? "" : api.getStep(STEP1).optString(JsonFormConstants.NEXT));
+            if (formFragment.getMenu() != null) {
+                formFragment.updateVisibilityOfNextAndSave(!saveHere, saveHere);
+            }
+        }
+    }
+
     private String getRequiredChecklistKey() {
         JSONObject form = formFragment.getJsonApi().getmJSONObject();
         if (MarpAgywScreening.isScreeningStep(form, mStepName)) {
@@ -451,6 +486,9 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
     @Override
     public boolean executeRefreshLogicForNextStep() {
+        if (formFragment.savesNotInitiatedOnStatusPage()) {
+            return true;
+        }
         JsonApi api = formFragment.getJsonApi();
         JSONObject form = api.getmJSONObject();
         String next;

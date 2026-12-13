@@ -551,7 +551,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         }
         if (visible && !popup && view instanceof LinearLayout
                 && ("step2:" + PrEPInitiationActionHelper.SIDE_EFFECTS).equals(view.getTag(R.id.address))
-                && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(getmJSONObject())) {
+                && PrEPInitiationActionHelper.isOrdinaryInitiationForm(getmJSONObject())) {
             KvpScreeningJsonFormFragment.collapseHiddenPrEPInjectionSiteRows((LinearLayout) view);
         }
         if (visible && !popup && pendingHepatitis != 0) {
