@@ -15,6 +15,7 @@ import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.domain.CHW;
 import org.smartregister.chw.hf.domain.dhis2_reports.DhisDataValues;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.dao.AbstractDao;
 import org.smartregister.family.util.Utils;
 
@@ -207,7 +208,9 @@ public class ReportDao extends AbstractDao {
     public static List<Map<String, String>> getKvpMissedAp(Date reportDate) {
         // ReportUtils parses the selected calendar month in the device's time zone.
         LocalDate month = LocalDate.fromDateFields(reportDate);
-        String sql = PrEPOverdueQuery.forReport(month, PrEPScreeningHivHistory.clinicDay());
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay();
+        String sql = PrEPOverdueQuery.forReport(month, clinicDay, PrEPSavedFollowUp.select(
+                KvpLibrary.getInstance().visitRepository().getReadableDatabase(), clinicDay));
 
         DataMap<Map<String, String>> map = cursor -> {
             Map<String, String> data = new HashMap<>();

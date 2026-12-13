@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep PrEP clients due for required HIV testing without booking a refill. Read the confirmed HIV result when determining who can receive further PrEP services (Facility #354–355, UCSW-498).
+
+- Use accepted PrEP visits for the Initiation status options, profile badge, register and monthly Missed Appointments Report. Stop follow-up after Discontinued and use the new appointment after Re-start (Facility #359, #364–366, UCSW-498).
+
+- Update MARP register pagination after initial enrolment and when the list reaches a new page (Facility #384, UCSW-512).
+
 - Treat 35 kg as meeting the PrEP Screening weight criterion and clarify the underweight message in English and Kiswahili (Facility #345–346, UCSW-513).
 
 - Warn next to verified PrEP creatinine clearance below 60 mL/min and require a new injectable route choice when a saved Oral selection becomes ineligible (Facility #352, UCSW-511).

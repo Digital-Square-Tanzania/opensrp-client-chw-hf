@@ -35,6 +35,16 @@ condition: "global_prep_hiv_follow_up_timing == 'optional'"
 actions:
   - "isRelevant = true"
 ---
+name: step1_prep_hiv_required_declined
+description: Explain why the visit stops at Screening
+priority: 1
+condition: "global_prep_part18_ordinary_screening
+    && (global_prep_hiv_first_test_required || global_prep_hiv_follow_up_timing == 'required')
+    && (step1_prep_hiv_testing == 'not_tested' || step1_prep_hiv_testing == 'refused_testing'
+        || step1_prep_hiv_testing == 'refused_results')"
+actions:
+  - "isRelevant = true"
+---
 name: step1_prep_hiv_result
 description: show the HIV status after the client received results
 priority: 1

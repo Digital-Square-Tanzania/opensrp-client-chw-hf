@@ -16,8 +16,8 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReas
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHepatitis;
-import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHypertension;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
@@ -175,30 +175,21 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
 
         Date now = new Date(DateTimeUtils.currentTimeMillis());
         TimeZone zone = TimeZone.getDefault();
-        DateTimeZone dateZone = DateTimeZone.forTimeZone(zone);
-        PrEPScreeningPriorSupply.Result supply;
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(now.getTime());
+        LocalDate requiredFrom;
         try {
             VisitRepository visits = KvpLibrary.getInstance().visitRepository();
             if (visits.getPrEPDraft(baseEntityId, selectedVisitId, selectedSubmissionId, now, zone) == null) {
                 return;
             }
-            // A verified earlier Screening can establish follow-up without a dated HIV result.
-            if (firstHivTestRequired && PrEPScreeningHistory.priorSubmission(visits, baseEntityId,
-                    selectedVisitId, selectedSubmissionId, now.getTime()) == null) {
-                return;
-            }
-            supply = PrEPScreeningPriorSupply.read(visits.getReadableDatabase(), baseEntityId, selectedVisitId,
-                    selectedSubmissionId, now.getTime(), dateZone);
+            PrEPSavedFollowUp.Snapshot saved = PrEPSavedFollowUp.read(visits.getReadableDatabase(), baseEntityId, today);
+            requiredFrom = nextHivTestDay(saved.firstStartDay, saved.latestTestDay);
         } catch (RuntimeException e) {
-            Timber.w("Could not verify previous PrEP dispensing (%s)", e.getClass().getSimpleName());
-            return;
-        }
-        LocalDate requiredFrom = supply.requiredFrom();
-        if (requiredFrom == null && supply != PrEPScreeningPriorSupply.Result.MISSING_DURATION) {
+            Timber.w("Could not verify previous PrEP HIV testing (%s)", e.getClass().getSimpleName());
             return;
         }
 
-        boolean required = requiredFrom == null || !new LocalDate(now.getTime(), dateZone).isBefore(requiredFrom);
+        boolean required = requiredFrom == null || !today.isBefore(requiredFrom);
         firstHivTestRequired = false;
         form.getJSONObject("global").put("prep_hiv_first_test_required", false);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
@@ -207,15 +198,29 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
             // Native Form supplies the same localized required feedback throughout the window and later.
             testing.getJSONObject("v_required").put("value", required);
         }
-        if (requiredFrom != null) {
-            form.getJSONObject("global").put("prep_hiv_follow_up_timing", required ? "required" : "optional");
-            if (!required) {
-                JSONObject note = getFieldJSONObject(fields, "prep_hiv_follow_up_optional");
-                if (note != null) {
-                    note.put("text", note.getString("text").replace("{date}", requiredFrom.toString("dd-MM-yyyy")));
-                }
+        form.getJSONObject("global").put("prep_hiv_follow_up_timing", required ? "required" : "optional");
+        if (!required) {
+            JSONObject note = getFieldJSONObject(fields, "prep_hiv_follow_up_optional");
+            if (note != null) {
+                note.put("text", note.getString("text").replace("{date}", requiredFrom.toString("dd-MM-yyyy")));
             }
         }
+    }
+
+    static LocalDate nextHivTestDay(LocalDate started, LocalDate lastTest) {
+        if (started != null && (lastTest == null || !lastTest.isAfter(started))) {
+            return started.plusDays(30);
+        }
+        return lastTest == null ? null : lastTest.plusDays(90);
+    }
+
+    public static boolean declinedRequiredTest(JSONObject prepared, String testing) {
+        JSONObject global = prepared.optJSONObject("global");
+        return global != null && global.optBoolean("prep_part18_ordinary_screening")
+                && (global.optBoolean("prep_hiv_first_test_required")
+                        || "required".equals(global.optString("prep_hiv_follow_up_timing")))
+                && ("not_tested".equals(testing) || "refused_testing".equals(testing)
+                        || "refused_results".equals(testing));
     }
 
     private boolean setHivScreeningFacts(JSONObject global) throws JSONException {

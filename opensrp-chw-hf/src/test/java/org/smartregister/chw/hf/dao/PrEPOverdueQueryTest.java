@@ -2,7 +2,7 @@ package org.smartregister.chw.hf.dao;
 
 import android.app.Application;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.LocalDate;
 import org.junit.After;
@@ -31,8 +31,8 @@ public class PrEPOverdueQueryTest {
     private SQLiteDatabase db;
 
     @Before
-    public void createProjections() {
-        db = SQLiteDatabase.create(null);
+    public void createProjections() throws Exception {
+        db = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
         db.execSQL("CREATE TABLE ec_prep_register (base_entity_id TEXT PRIMARY KEY, is_closed INTEGER,"
                 + " agreed_to_use_prep TEXT, next_visit_date TEXT)");
         db.execSQL("CREATE TABLE ec_prep_followup (base_entity_id TEXT PRIMARY KEY, entity_id TEXT,"
@@ -62,7 +62,7 @@ public class PrEPOverdueQueryTest {
 
         assertEquals(Arrays.asList("prep-only"), reportIds(CLINIC_DAY.minusMonths(1)));
         assertEquals(Arrays.asList("january"), reportIds(CLINIC_DAY));
-        try (Cursor row = db.rawQuery(PrEPOverdueQuery.forReport(CLINIC_DAY.minusMonths(1), CLINIC_DAY), null)) {
+        try (Cursor row = db.rawQuery(reportQuery(CLINIC_DAY.minusMonths(1), CLINIC_DAY), null)) {
             assertTrue(row.moveToFirst());
             assertNull(row.getString(row.getColumnIndexOrThrow("uic_id")));
             assertEquals("prep-only Fixture", row.getString(row.getColumnIndexOrThrow("names")));
@@ -73,7 +73,7 @@ public class PrEPOverdueQueryTest {
             assertEquals("30", row.getString(row.getColumnIndexOrThrow("days_dispenses_last_visit")));
             assertFalse(row.moveToNext());
         }
-        try (Cursor row = db.rawQuery(PrEPOverdueQuery.forReport(CLINIC_DAY, CLINIC_DAY), null)) {
+        try (Cursor row = db.rawQuery(reportQuery(CLINIC_DAY, CLINIC_DAY), null)) {
             assertTrue(row.moveToFirst());
             assertEquals("UIC-SYNTHETIC", row.getString(row.getColumnIndexOrThrow("uic_id")));
         }
@@ -160,6 +160,129 @@ public class PrEPOverdueQueryTest {
         assertEquals(Arrays.asList("earlier-return"), reportIds(CLINIC_DAY));
     }
 
+    @Test
+    public void acceptedStopAndRestartSupersedeProjectionBeforeProcess() throws Exception {
+        enroll("restart");
+        save("restart", 1, "05-12-2026", "31-12-2026", "initiated", null, "30");
+        createEventSources();
+        local("restart", "stop", "20-12-2026", 0, "discontinued_quit", null, null, null, null);
+        assertEquals("initiated", state("restart", CLINIC_DAY, "status"));
+        assertEquals(Arrays.asList("restart"), reportIds(CLINIC_DAY.minusMonths(1)));
+
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = 'stop'");
+        assertEquals("discontinued_quit", state("restart", CLINIC_DAY, "status"));
+        assertNull(state("restart", CLINIC_DAY, "appointment_day"));
+        assertTrue(reportIds(CLINIC_DAY.minusMonths(1)).isEmpty());
+
+        local("restart", "restart", "31-12-2026", 1, "re_start", "15-01-2027", null, null,
+                PrEPSavedFollowUp.INITIATION);
+        assertEquals("re_start", state("restart", CLINIC_DAY, "status"));
+        assertEquals("2027-01-15", state("restart", CLINIC_DAY, "appointment_day"));
+        assertEquals(Arrays.asList("restart"), ids(reportQuery(CLINIC_DAY, CLINIC_DAY.withDayOfMonth(16)),
+                "base_entity_id"));
+    }
+
+    @Test
+    public void acceptedDeclineKeepsPriorAppointmentButTracksHivTestDue() throws Exception {
+        enroll("declined");
+        save("declined", 1, "05-12-2026", "10-01-2027", "initiated", null, "30");
+        createEventSources();
+        local("declined", "refusal", "30-12-2026", 1, null, "05-01-2027", "refused_results", null,
+                PrEPSavedFollowUp.OTHER_SERVICES);
+        db.execSQL("UPDATE visits SET visit_json = json_set(visit_json, ?, 'yes') WHERE visit_id = 'refusal'",
+                new Object[]{"$.details." + PrEPSavedFollowUp.REQUIRED_TEST_DECLINED});
+        assertEquals("1", state("declined", CLINIC_DAY, "test_due"));
+        assertEquals("2027-01-10", state("declined", CLINIC_DAY, "appointment_day"));
+        assertTrue(ids(reportQuery(CLINIC_DAY, CLINIC_DAY.withDayOfMonth(12)), "base_entity_id").isEmpty());
+
+        local("declined", "test", "02-01-2027", 1, null, null, "tested_received_results", "negative", null);
+        assertEquals("0", state("declined", CLINIC_DAY, "test_due"));
+    }
+
+    @Test
+    public void downloadReadsOnlyConfirmedPrepResultsAndReplacesOldRevision() throws Exception {
+        enroll("downloaded");
+        save("downloaded", 1, "01-12-2026", "01-01-2027", "continuing", null, "31");
+        createEventSources();
+        wire("MARP Biomedical Services", "marp", payload("downloaded", "marp", "29-12-2026",
+                null, null, "tested_received_results", "positive", null));
+        assertEquals("0", state("downloaded", CLINIC_DAY, "hiv_positive"));
+        wire("PrEP Follow-up Visit", "positive", payload("downloaded", "positive", "29-12-2026",
+                null, null, "tested_received_results", "positive", null));
+        assertEquals("1", state("downloaded", CLINIC_DAY, "hiv_positive"));
+        assertTrue(reportIds(CLINIC_DAY).isEmpty());
+
+        org.json.JSONObject corrected = payload("downloaded", "negative", "29-12-2026",
+                "continuing", null, "tested_received_results", "negative", null);
+        corrected.getJSONObject("details").put("kituoniPrepSupersededSubmissions", "[\"positive\"]");
+        wire("PrEP Follow-up Visit", "negative", corrected);
+        assertEquals("0", state("downloaded", CLINIC_DAY, "hiv_positive"));
+        assertEquals(Arrays.asList("downloaded"), reportIds(CLINIC_DAY));
+    }
+
+    private void createEventSources() {
+        db.execSQL("CREATE TABLE visits (visit_id, base_entity_id, form_submission_id, visit_type,"
+                + " visit_json, visit_date, created_at, updated_at, processed)");
+        db.execSQL("CREATE TABLE prep_visit_state (visit_id, submitted)");
+        db.execSQL("CREATE TABLE event (baseEntityId, formSubmissionId, eventType, json, eventDate)");
+    }
+
+    private void local(String id, String submission, String day, int submitted, String status, String appointment,
+                       String testing, String result, String owner) throws Exception {
+        db.execSQL("INSERT INTO visits VALUES (?,?,?,'PrEP Follow-up Visit',?,0,0,0,0)",
+                new Object[]{submission, id, submission,
+                        payload(id, submission, day, status, appointment, testing, result, owner).toString()});
+        db.execSQL("INSERT INTO prep_visit_state VALUES (?,?)", new Object[]{submission, submitted});
+    }
+
+    private void wire(String type, String submission, org.json.JSONObject payload) {
+        db.execSQL("INSERT INTO event VALUES (?,?,?,?,'2026-12-29T05:00:00+00:00')",
+                new Object[]{"downloaded", submission, type, payload.toString()});
+    }
+
+    private org.json.JSONObject payload(String id, String submission, String day, String status, String appointment,
+                                       String testing, String result, String owner) throws Exception {
+        org.json.JSONObject event = new org.json.JSONObject();
+        event.put("baseEntityId", id).put("formSubmissionId", submission).put("eventType", "PrEP Follow-up Visit");
+        org.json.JSONArray values = new org.json.JSONArray();
+        add(values, "kvp_visit_date", day);
+        add(values, "prep_status", status);
+        add(values, "next_visit_date", appointment);
+        add(values, "prep_hiv_testing", testing);
+        add(values, "prep_hiv_result", result);
+        return event.put("obs", values).put("details", new org.json.JSONObject().put(PrEPSavedFollowUp.APPOINTMENT_OWNER, owner));
+    }
+
+    private static void add(org.json.JSONArray values, String key, String answer) throws Exception {
+        if (answer != null) {
+            values.put(new org.json.JSONObject().put("formSubmissionField", key).put("fieldCode", key)
+                    .put("values", new org.json.JSONArray().put(answer)));
+        }
+    }
+
+    private String state(String id, LocalDate day, String column) {
+        String query = "SELECT " + column + " FROM (" + PrEPSavedFollowUp.select(day, true, true, true)
+                + ") WHERE entity_id = ?";
+        try (Cursor row = db.rawQuery(query, new String[]{id})) {
+            assertTrue(row.moveToFirst());
+            return row.getString(0);
+        }
+    }
+
+    private String reportQuery(LocalDate month, LocalDate day) {
+        return PrEPOverdueQuery.forReport(month, day, PrEPSavedFollowUp.select(db, day));
+    }
+
+    private List<String> ids(String query, String column) {
+        List<String> ids = new ArrayList<>();
+        try (Cursor rows = db.rawQuery(query, null)) {
+            while (rows.moveToNext()) {
+                ids.add(rows.getString(rows.getColumnIndexOrThrow(column)));
+            }
+        }
+        return ids;
+    }
+
     private void enroll(String id) {
         // This stale register date is deliberately different from the saved follow-up.
         db.execSQL("INSERT INTO ec_prep_register VALUES (?, 0, 'yes', '01-11-2026')", new Object[]{id});
@@ -173,12 +296,6 @@ public class PrEPOverdueQueryTest {
     }
 
     private List<String> reportIds(LocalDate month) {
-        List<String> ids = new ArrayList<>();
-        try (Cursor rows = db.rawQuery(PrEPOverdueQuery.forReport(month, CLINIC_DAY), null)) {
-            while (rows.moveToNext()) {
-                ids.add(rows.getString(rows.getColumnIndexOrThrow("base_entity_id")));
-            }
-        }
-        return ids;
+        return ids(reportQuery(month, CLINIC_DAY), "base_entity_id");
     }
 }

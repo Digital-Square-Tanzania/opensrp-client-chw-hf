@@ -27,7 +27,9 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInjectionSiteSideEffects;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.Visit;
@@ -141,6 +143,15 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
 
             try {
                 String prepStatus = HfKvpDao.getPrepStatus(baseEntityId);
+                if (!historyEdit && RETURNING_CLIENT.equalsIgnoreCase(prepVisitStatus)) {
+                    PrEPSavedFollowUp.Snapshot previous = PrEPSavedFollowUp.read(
+                            KvpLibrary.getInstance().visitRepository().getReadableDatabase(), baseEntityId,
+                            PrEPScreeningHivHistory.clinicDay());
+                    if (previous.status != null) {
+                        prepStatus = NOT_INITIATED.equals(previous.status) && previous.previouslyStarted
+                                ? DISCONTINUED_QUIT : previous.status;
+                    }
+                }
                 if (prepStatus != null) {
                     global.put(STATUS, prepStatus);
                 } else {
@@ -158,7 +169,8 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
                 JSONObject prepStatusNotDiscontinuedObject = JsonFormUtils.getFieldJSONObject(fields, PRIMARY_STATUS);
                 if (VISITED_ANOTHER_FACILITY.equals(prepVisitStatus)) {
                     prepareAnotherFacilityStatus(prepStatusNotDiscontinuedObject, global);
-                } else if (prepVisitStatus != null && prepVisitStatus.equalsIgnoreCase("new_client")) {
+                } else if (PrEPPreviousStart.NEW_CLIENT.equalsIgnoreCase(prepVisitStatus)) {
+                    global.put(STATUS, "");
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(4);
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(2);
                     prepStatusNotDiscontinuedObject.getJSONArray("options").remove(1);
@@ -307,43 +319,22 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         String savedAlternate = savedAnswer(ALTERNATE_STATUS);
         boolean primaryAnswer = saved != null && saved.equals(savedPrimary) && savedAlternate == null;
         boolean savedFirstDecision = primaryAnswer && (INITIATED.equals(saved) || NOT_INITIATED.equals(saved));
-        boolean savedFollowUp = primaryAnswer
-                && (CONTINUING.equals(saved) || RE_START.equals(saved) || DISCONTINUED_QUIT.equals(saved));
-        boolean firstDecision = false;
-
-        if (historyEdit) {
-            // Keep the exact selected visit's control and choice even after later visits.
-            if (savedFirstDecision || savedFollowUp) {
-                global.put(STATUS, "");
-                firstDecision = savedFirstDecision;
-            } else if (RE_START.equals(saved) && RE_START.equals(savedAlternate) && savedPrimary == null) {
-                global.put(STATUS, DISCONTINUED_QUIT);
-            }
-        } else {
-            boolean unanswered = saved == null && savedPrimary == null && savedAlternate == null;
-            if (unanswered || savedFirstDecision || savedFollowUp) {
-                PrEPPreviousStart.ReturningHistory history = PrEPPreviousStart.returningHistory(
-                        KvpLibrary.getInstance().visitRepository(), baseEntityId, visitId, submissionId, openedDay, saved);
-                firstDecision = history == PrEPPreviousStart.ReturningHistory.SOLE_NEW_NOT_INITIATED
-                        && (unanswered || savedFirstDecision);
-                // A current draft can project Quit to the register before Submit. The draft still
-                // owns its saved primary selector when an earlier start is independently verified.
-                boolean savedStopAfterStart = DISCONTINUED_QUIT.equals(saved)
-                        && history == PrEPPreviousStart.ReturningHistory.STARTED;
-                if (firstDecision || savedStopAfterStart
-                        || (history == PrEPPreviousStart.ReturningHistory.STOPPED_AFTER_START
-                        && (unanswered || savedFollowUp))) {
-                    // Only the selector relevance rules read this global. Keep stored status
-                    // and the existing status calculation and observation mappings intact.
-                    global.put(STATUS, "");
-                }
-            }
+        boolean firstDecision = savedFirstDecision;
+        boolean restart = (RE_START.equals(savedAlternate) || NOT_INITIATED.equals(savedAlternate))
+                && savedAlternate.equals(saved) && savedPrimary == null;
+        String previous = global.optString(STATUS);
+        if (saved == null && !historyEdit) {
+            firstDecision = NOT_INITIATED.equals(previous);
+            restart = DISCONTINUED_QUIT.equals(previous);
         }
-
+        // Keep the original selector when reopening a saved card, including legacy primary Re-start.
+        global.put(STATUS, restart ? DISCONTINUED_QUIT : "");
         JSONArray options = primary.getJSONArray("options");
         for (int i = options.length() - 1; i >= 0; i--) {
             String key = options.getJSONObject(i).getString("key");
-            if (firstDecision != (INITIATED.equals(key) || NOT_INITIATED.equals(key))) {
+            boolean visible = firstDecision ? INITIATED.equals(key) || NOT_INITIATED.equals(key)
+                    : CONTINUING.equals(key) || DISCONTINUED_QUIT.equals(key);
+            if (!visible && !(primaryAnswer && key.equals(saved))) {
                 options.remove(i);
             }
         }

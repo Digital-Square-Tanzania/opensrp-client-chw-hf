@@ -144,7 +144,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
 
     @Override
     public void startForm(BaseKvpVisitAction action) {
-        if (saving) {
+        if (saving || !action.isEnabled()) {
             return;
         }
         pendingPreparedForm = null;

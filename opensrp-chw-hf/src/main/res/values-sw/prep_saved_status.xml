@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_saved_initiated">Ameanzishwa</string>
+    <string name="prep_saved_continuing">Anaendelea</string>
+    <string name="prep_saved_restarted">Ameanza tena</string>
+    <string name="prep_saved_discontinued">Ameacha</string>
+    <string name="prep_saved_not_initiated">Hajaanzishwa</string>
+    <string name="prep_hiv_required_not_needed">Hakihitajiki – kipimo cha VVU kinahitajika</string>
+</resources>
