@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
@@ -31,7 +31,7 @@ public final class PrEPCreatinineLoss {
     static final String LOST = "prep_crcl_confirmed_lost";
     static final String REPLACE = "prep_crcl_replacement_collected";
     static final String DAY = "prep_crcl_replacement_day";
-    static final String ROUTE = "prep_crcl_loss_or_replacement_v1";
+    public static final String ROUTE = "prep_crcl_loss_or_replacement_v1";
     private static final String OPERATIONS = "prep_creatinine_loss_operation";
     private static final String NONE = "none";
 

@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
@@ -113,7 +113,7 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
         }
     }
 
-    static boolean marked(org.smartregister.domain.Event event) {
+    public static boolean marked(org.smartregister.domain.Event event) {
         return PrEPCreatinineMutation.detail(event, TRACK) != null;
     }
 

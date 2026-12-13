@@ -34,8 +34,8 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningKidneyTreat
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
-import org.smartregister.chw.hf.sync.PrEPCreatinineCapture;
-import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.util.Constants;

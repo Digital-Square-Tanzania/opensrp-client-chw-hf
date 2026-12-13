@@ -5,7 +5,7 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import org.apache.commons.lang3.StringUtils;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpOtherServicesActionHelper;
-import org.smartregister.chw.hf.sync.MarpOtherServicesHistory;
+import org.smartregister.chw.hf.sync.utils.MarpOtherServicesHistory;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;

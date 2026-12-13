@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import android.app.Application;
 import android.database.Cursor;
@@ -50,10 +50,10 @@ import static org.junit.Assume.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.robolectric.shadows.ShadowLooper.idleMainLooper;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.COLLECTION_DAY;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.DOCUMENTED;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.OUTCOME;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineRegistration.LINK_VISIT;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTION_DAY;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.DOCUMENTED;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.OUTCOME;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineRegistration.LINK_VISIT;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND_CRCL_TEST_RESULTS;
 import static org.smartregister.chw.kvp.util.PrEPVisitsUtil.TEST_RESULTS_EVENT;

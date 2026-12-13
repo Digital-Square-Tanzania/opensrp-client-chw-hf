@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import android.content.ContentValues;
 import android.database.Cursor;
@@ -316,12 +316,12 @@ public final class PrEPCreatinineRegistration {
         throw new IllegalStateException("The original dated creatinine result cannot be verified for this replacement");
     }
 
-    static boolean targetsPending(Event event) {
+    public static boolean targetsPending(Event event) {
         return PrEPCreatinineMutation.detail(event, PrEPCreatinineCapture.TARGET) != null;
     }
 
     /** Runs before the legacy companion projector, inside its local processing receipt. */
-    static boolean apply(SQLiteDatabase db, Event companion) throws JSONException {
+    public static boolean apply(SQLiteDatabase db, Event companion) throws JSONException {
         if (!TEST_RESULTS_EVENT.equals(companion.getEventType())
                 && !PrEPCreatinineMutation.EVENT_TYPE.equals(companion.getEventType())) {
             return false;
@@ -365,18 +365,18 @@ public final class PrEPCreatinineRegistration {
         }
     }
 
-    static boolean isCreatinine(Event event) {
+    public static boolean isCreatinine(Event event) {
         return PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(event.getEntityType())
                 && "crcl".equals(answer(event, "test_type"));
     }
 
-    static void deferCollection(SQLiteDatabase db, Event event) {
+    public static void deferCollection(SQLiteDatabase db, Event event) {
         db.execSQL("CREATE TABLE IF NOT EXISTS " + DEFERRED + " (submission_id TEXT PRIMARY KEY NOT NULL)");
         db.execSQL("INSERT OR IGNORE INTO " + DEFERRED + " (submission_id) VALUES (?)",
                 new Object[]{event.getFormSubmissionId()});
     }
 
-    static List<String> deferredCollections(SQLiteDatabase db) {
+    public static List<String> deferredCollections(SQLiteDatabase db) {
         if (!hasDeferredTable(db)) {
             return Collections.emptyList();
         }
@@ -389,7 +389,7 @@ public final class PrEPCreatinineRegistration {
         return pending;
     }
 
-    static boolean clearDeferredCollection(SQLiteDatabase db, Event event) {
+    public static boolean clearDeferredCollection(SQLiteDatabase db, Event event) {
         return hasDeferredTable(db)
                 && db.delete(DEFERRED, "submission_id = ?", new String[]{event.getFormSubmissionId()}) == 1;
     }
@@ -402,7 +402,7 @@ public final class PrEPCreatinineRegistration {
     }
 
     /** Older companions lack a ledger marker. An active untracked row still reserves the pending slot. */
-    static boolean shouldProjectLegacy(SQLiteDatabase db, Event event) {
+    public static boolean shouldProjectLegacy(SQLiteDatabase db, Event event) {
         if (isKnownSpecimen(db, event)) {
             if (!isOriginalProjection(db, event)) {
                 throw new IllegalStateException("The creatinine operation requires a verified lineage marker");
@@ -470,12 +470,12 @@ public final class PrEPCreatinineRegistration {
                     org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND_CRCL_TEST_RESULTS);
     }
 
-    static boolean isLinked(Event event) {
+    public static boolean isLinked(Event event) {
         return PrEPCreatinineMutation.detail(event, LINK_VISIT) != null
                 || PrEPCreatinineMutation.detail(event, LINK_SUBMISSION) != null;
     }
 
-    static boolean applyDownloaded(SQLiteDatabase db, Event companion, PrEPCreatinineMutation.Decoder decode)
+    public static boolean applyDownloaded(SQLiteDatabase db, Event companion, PrEPCreatinineMutation.Decoder decode)
             throws JSONException {
         return applyDownloaded(db, companion, decode, false);
     }
