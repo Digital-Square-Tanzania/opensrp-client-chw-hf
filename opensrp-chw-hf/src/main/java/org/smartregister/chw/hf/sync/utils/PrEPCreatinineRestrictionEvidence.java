@@ -325,7 +325,9 @@ public final class PrEPCreatinineRestrictionEvidence {
         }
         boolean currentQualifies = hasCurrent && !low && collected != null
                 && day.isBefore(LocalDate.parse(collected).plusMonths(6));
-        if (!reuseFlow && Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(diabetes, glucose,
+        // Match the saved serum decision. The older direct CrCl flow still uses this restriction.
+        if ((!serumScreening || "lab".equals(method)) && !reuseFlow
+                && Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(diabetes, glucose,
                 global.optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE)))
                 && !currentQualifies && !history.optBoolean("qualifying")
                 && !history.optBoolean("incomplete") && !unresolved) {

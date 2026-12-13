@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep the live PrEP Screening notice consistent with the saved serum creatinine decision when a high glucose reading is present (Facility #349, #352 and #386, UCSW-539).
+
 - Require a saved supply status before using a projection-only PrEP appointment for Due, Overdue and Missed Appointments (Facility #359, UCSW-539).
 
 - Reopen saved diabetes and blood pressure answers in PrEP Screening Edit and display the recorded systolic and diastolic values in selected Visit History (Facility #389, UCSW-538).
