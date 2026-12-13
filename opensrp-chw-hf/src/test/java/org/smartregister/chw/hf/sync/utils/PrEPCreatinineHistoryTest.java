@@ -127,11 +127,11 @@ public class PrEPCreatinineHistoryTest {
         long before = totalChanges();
         for (String language : List.of("en", "sw")) {
             SelectedHistoryActivity history = render(language, mg, umol);
-            String serum = "sw".equals(language) ? "Kiwango cha serum creatinine" : "Serum creatinine value";
+            String serum = "sw".equals(language) ? "Majibu ya Serum creatinine" : "Serum creatinine result";
             assertTrue(text(history, umol).contains(serum + "\n88.4 µmol/L"));
             assertTrue(text(history, mg).contains(serum + "\n1.0 mg/dL"));
-            assertTrue(text(history, umol).contains("60 mL/min"));
-            assertTrue(text(history, mg).contains("60 mL/min"));
+            assertTrue(text(history, umol), text(history, umol).contains("60.00 mL/min"));
+            assertTrue(text(history, mg), text(history, mg).contains("60.00 mL/min"));
             assertFalse(text(history, umol).contains("88.4 mL/min"));
             assertFalse(text(history, mg).contains("1.0 mL/min"));
         }
@@ -178,7 +178,7 @@ public class PrEPCreatinineHistoryTest {
         SelectedHistoryActivity history = render("en", selected);
 
         String row = text(history, selected);
-        assertTrue(row, row.contains("Tested for Serum Creatinine (CrCL):\nYes"));
+        assertTrue(row, row.contains("Tested for Serum Creatinine (CrCL)\nYes"));
         assertFalse(row, row.contains("60 mL/min") || row.contains("29-11-2026"));
         assertEquals(differentInstant.getTime(), historyVisit(history, selected).getDate().getTime());
         assertEquals(originalWrites, totalChanges());
@@ -207,7 +207,7 @@ public class PrEPCreatinineHistoryTest {
 
         for (Visit visit : List.of(missing, ambiguous, unmeasured)) {
             String actual = text(history, visit);
-            assertTrue(actual.contains("Tested for Serum Creatinine (CrCL):\nYes"));
+            assertTrue(actual.contains("Tested for Serum Creatinine (CrCL)\nYes"));
             assertFalse(actual.contains("Creatinine result") || actual.contains("collection date"));
         }
         assertTrue(text(history, legacy).contains("Creatinine Clearance (CrCL) results:"));

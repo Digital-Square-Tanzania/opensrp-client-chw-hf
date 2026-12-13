@@ -102,6 +102,7 @@ public class PrEPHistoryOrderingTest {
     @Test
     public void rendersLatestFirstWithExactEditAndKeepsOlderSummariesReadOnly() throws Exception {
         Visit november = visit("november", Instant.parse("2026-11-30T08:00:00Z").toEpochMilli(), "01-12-2026");
+        november.setFormSubmissionId(null);
         Visit december8 = visit("december-8", DECEMBER - 2 * 86_400_000L, "07-01-2027");
         Visit december9 = visit("december-9", DECEMBER - 86_400_000L, "13-12-2026");
         Visit december10 = visit("december-10", DECEMBER, "20-12-2026");
@@ -176,7 +177,7 @@ public class PrEPHistoryOrderingTest {
                 visible.add(field.getText().toString());
             }
         }
-        assertEquals(List.of("Next Appointment Date:\n" + appointment + "\n"), visible);
+        assertEquals(List.of("PrEP Other Services", "Next Appointment Date:\n" + appointment + "\n"), visible);
     }
 
     private static Object swapLibrary(Class<?> type, Object value) throws Exception {

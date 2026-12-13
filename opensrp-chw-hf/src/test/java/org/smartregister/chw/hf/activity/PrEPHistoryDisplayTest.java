@@ -1,6 +1,7 @@
 package org.smartregister.chw.hf.activity;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -17,7 +18,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.joda.time.DateTime;
+import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -35,6 +38,7 @@ import org.smartregister.chw.anc.util.NCUtils;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
 import org.smartregister.domain.Event;
 import org.smartregister.domain.Obs;
 import org.smartregister.repository.AllSharedPreferences;
@@ -42,6 +46,8 @@ import org.smartregister.repository.AllSharedPreferences;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.TimeZone;
 
 @RunWith(RobolectricTestRunner.class)
@@ -63,6 +69,8 @@ public class PrEPHistoryDisplayTest {
         AncLibrary anc = mock(AncLibrary.class);
         when(anc.visitRepository()).thenReturn(visits);
         when(anc.visitDetailsRepository()).thenReturn(details);
+        when(anc.getSourceDateFormat()).thenReturn("dd-MM-yyyy");
+        when(anc.getSaveDateFormat()).thenReturn("yyyy-MM-dd");
         setLibrary(AncLibrary.class, anc);
 
         KvpLibrary kvp = mock(KvpLibrary.class);
@@ -93,8 +101,128 @@ public class PrEPHistoryDisplayTest {
         verifyHistory("sw", "en", "Hudhurio la Ufuatiliaji la PrEP", "Alhamisi, 10 Desemba 2026", "Ameacha",
                 List.of("Hali ya PrEP katika hudhurio\nHajaanzishwa", "Mahali\nKituo cha kutolea huduma za afya",
                         "Ugonjwa wa figo\nHana ugonjwa wa figo", "Amefanyiwa kipimo cha kreatinini katika damu (CrCl)\nHapana",
-                        "Dalili za maambukizi mapya ya VVU\nHapana", "Amefanyiwa kipimo cha HCV\nNdiyo",
+                        "Dalili za maambukizi mapya ya VVU\nHapana", "Amefanyiwa kipimo cha HCV\nNdio",
                         "Amefanyiwa kipimo cha HBV\nHapana", "Je, mteja anatumia dawa zinazoathiri figo?\nHapana"));
+    }
+
+    @Test
+    @Config(qualifiers = "sw")
+    public void groupsTheSelectedEnglishVisitInFormOrder() throws Exception {
+        verifyGroups("en", "PrEP Visit Type", "PrEP Screening", "PrEP Initiation", "PrEP Other Services",
+                "Diabetes screening", "Client weight (kg)", "Nephrotoxic", "No", "None");
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    public void groupsTheSelectedKiswahiliVisitInFormOrder() throws Exception {
+        verifyGroups("sw", "Aina ya Hudhurio la PrEP", "Uchunguzi wa ustahili wa dawa kinga",
+                "Kuanzisha dawa kinga (PrEP)", "Huduma nyingine za PrEP",
+                "Uchunguzi wa Kisukari", "Uzito wa mteja (kg)", "dawa zinazoathiri figo", "Hapana", "Hakuna");
+    }
+
+    private void verifyGroups(String language, String visitType, String screening, String initiation,
+                              String otherServices, String diabetes, String weight, String nephrotoxic, String no, String none)
+            throws Exception {
+        Visit partial = seed("older", VISIT_TIME, observation("condoms_given", "yes"),
+                observation("prep_preferred_type", "oral_prep"), observation("visit_type", "new_client"),
+                observation("reasons_not_initiating_prep", "other"),
+                observation("other_reason_not_initiating_prep", "Synthetic reason"),
+                observation(STATUS, "not_initiated"), observation("place", "community_outreach"));
+        Visit full = seed("selected", VISIT_TIME, observation("services_and_referral", "none"),
+                observation("next_visit_date", "2027-01-11"), observation("condoms_given", "no"),
+                observation("number_of_male_condoms_issued", "1234"),
+                observation("prep_preferred_type", "oral_prep"), observation(STATUS, "initiated"),
+                observation("client_weight", "65"), observation("nephrotoxic_drugs", "no"),
+                observation("prep_hiv_new_test", "no"),
+                observation("diabetes_glucose_known", "555"),
+                observation("diabetes_screening", "not_screened"), observation("hbv_test_date", "2026-12-10"),
+                observation("visit_type", "new_client"), observation("place", "facility"));
+        full.setJson(new JSONObject(full.getJson()).put("details", new JSONObject()
+                .put("prep_other_services_rule", "condoms").put("kituoniPrepAppointmentOwner", "initiation")).toString());
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(partial, full));
+
+        Application application = RuntimeEnvironment.getApplication();
+        new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(application)).saveLanguagePreference(language);
+        PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+        LinearLayout cards = history.renderView(history.loaded)
+                .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+        List<String> fullRows = details(cards.getChildAt(0));
+        List<String> partialRows = details(cards.getChildAt(1));
+        System.out.println(language + " full " + fullRows + " partial " + partialRows);
+        assertEquals(List.of(visitType, screening, initiation, otherServices),
+                fullRows.stream().filter(row -> !row.contains("\n")).collect(Collectors.toList()));
+        assertEquals(List.of(visitType, initiation),
+                partialRows.stream().filter(row -> !row.contains("\n")).collect(Collectors.toList()));
+        assertTrue(fullRows.toString(), position(fullRows, diabetes) < position(fullRows, weight));
+        assertTrue(position(fullRows, weight) < position(fullRows, nephrotoxic));
+        assertTrue(position(fullRows, "2027-01-11") < fullRows.indexOf(otherServices));
+        assertTrue(fullRows.stream().anyMatch(row -> row.endsWith("\n" + no)));
+        assertTrue(fullRows.stream().anyMatch(row -> row.endsWith("\n" + none)));
+        assertTrue(fullRows.stream().noneMatch(row -> row.contains("1234") || row.contains("555")
+                || row.contains("2026-12-10")));
+        assertTrue(partialRows.stream().anyMatch(row -> row.endsWith("\nSynthetic reason")));
+        assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
+        assertEquals("selected", history.lastLaunch.getStringExtra(PrEPVisitActivity.VISIT_ID));
+        assertEquals("submission-selected", history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    public void opensActualSavedCheckboxesAndKeepsAnEditedSubmissionSeparate() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AllSharedPreferences preferences = new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app));
+        preferences.saveLanguagePreference("en");
+        JSONArray fields = PrEPHistoryAnswers.forms(app).get("prep_other_services");
+        JSONArray returned = new JSONArray();
+        for (int i = 0; i < fields.length(); i++) {
+            JSONObject field = fields.getJSONObject(i);
+            if ("condoms_given".equals(field.optString("key"))) {
+                returned.put(field.put("value", "no"));
+            } else if ("services_and_referral".equals(field.optString("key"))) {
+                field.put("value", "none");
+                JSONArray options = field.getJSONArray("options");
+                for (int option = 0; option < options.length(); option++) {
+                    JSONObject choice = options.getJSONObject(option);
+                    choice.put("value", "none".equals(choice.optString("key")));
+                }
+                returned.put(field);
+            }
+        }
+        JSONObject form = new JSONObject().put("encounter_type", "PrEP Other Services")
+                .put("metadata", new JSONObject().put("encounter_location", "synthetic"))
+                .put("step1", new JSONObject().put("fields", returned));
+        org.smartregister.clientandeventmodel.Event encoded = KvpJsonFormUtils.processVisitJsonForm(
+                preferences, CLIENT, PrEP_FOLLOWUP_VISIT, Map.of("prep_other_services", form.toString()), "ec_prep_followup");
+        assertNotNull(encoded);
+        Visit original = seed("selected", VISIT_TIME, observation("condoms_given", "yes"),
+                observation("services_and_referral", "other"),
+                observation("services_and_referral_other", "Stale previous answer"));
+        JSONObject written = new JSONObject(new com.google.gson.Gson().toJson(encoded))
+                .put("formSubmissionId", "submission-edited").put("details", new JSONObject()
+                        .put("prep_other_services_rule", "condoms").put("kituoniPrepAppointmentOwner", "legacy_supply"));
+        written.getJSONArray("obs").put(new JSONObject().put("formSubmissionField", "next_visit_date")
+                .put("fieldCode", "next_visit_date").put("values", new JSONArray().put("2027-01-12")));
+        original.setJson(written.toString());
+        original.setFormSubmissionId("submission-edited");
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(original));
+
+        PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+        LinearLayout cards = history.renderView(history.loaded)
+                .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+        List<String> rows = details(cards.getChildAt(0));
+        assertEquals(written.getJSONArray("obs").toString(), List.of("PrEP Other Services", "Was the client given condoms?\nNo",
+                "Referrals provided\nNone", "Next visit date\n2027-01-12"), rows);
+        assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
+        assertEquals("submission-edited", history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
+    }
+
+    private static int position(List<String> rows, String text) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).contains(text)) {
+                return i;
+            }
+        }
+        throw new AssertionError("Missing " + text + " in " + rows);
     }
 
     private void verifyHistory(String appLanguage, String androidLanguage, String visitTitle, String clinicDate,
@@ -115,18 +243,7 @@ public class PrEPHistoryDisplayTest {
         String selectedEvent = selected.getJson();
         when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(selected, older));
 
-        PrEPPreferenceHistoryTest.HistoryActivity history =
-                Robolectric.buildActivity(PrEPPreferenceHistoryTest.HistoryActivity.class).get();
-        MemberObject member = new MemberObject();
-        member.setBaseEntityId(CLIENT);
-        PrEPMedicalHistoryActivity.startMe(history, member);
-        history.initializePresenter();
-        long deadline = System.nanoTime() + 5_000_000_000L;
-        while (history.loaded == null && System.nanoTime() < deadline) {
-            idleMainLooper();
-            Thread.sleep(10);
-        }
-        assertNotNull("History presenter returned no visits", history.loaded);
+        PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
         assertEquals(appLanguage, history.getResources().getConfiguration().getLocales().get(0).getLanguage());
         LinearLayout rows = history.renderView(history.loaded)
                 .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
@@ -159,10 +276,29 @@ public class PrEPHistoryDisplayTest {
 
         assertTrue(olderDetails.toString(), olderDetails.stream().anyMatch(row -> row.endsWith("\n" + adjacentStatus)));
         assertTrue(rendered.toString(), rendered.containsAll(expectedRows));
-        assertTrue(rendered.toString(), rendered.contains("HCV results:\nPositive"));
-        assertTrue(rendered.toString(), rendered.contains("HBV results:\nNegative"));
+        String hcvResult = "sw".equals(appLanguage) ? "Majibu ya kipimo cha HCV\nChanya" : "HCV results\nPositive";
+        assertTrue(rendered.toString(), rendered.contains(hcvResult));
+        // This historical HCV result had no result-received flag. The conflicting HBV result is stale.
+        assertFalse(rendered.toString(), rendered.stream().anyMatch(row -> row.contains("HBV results")
+                || row.contains("Majibu ya kipimo cha HBV")));
         assertTrue(header, header.startsWith(visitTitle + " " + clinicDate));
         assertTrue(header, header.contains(":15:43") && header.endsWith("EAT"));
+    }
+
+    private PrEPPreferenceHistoryTest.HistoryActivity openHistory() throws InterruptedException {
+        PrEPPreferenceHistoryTest.HistoryActivity history =
+                Robolectric.buildActivity(PrEPPreferenceHistoryTest.HistoryActivity.class).get();
+        MemberObject member = new MemberObject();
+        member.setBaseEntityId(CLIENT);
+        PrEPMedicalHistoryActivity.startMe(history, member);
+        history.initializePresenter();
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (history.loaded == null && System.nanoTime() < deadline) {
+            idleMainLooper();
+            Thread.sleep(10);
+        }
+        assertNotNull("History presenter returned no visits", history.loaded);
+        return history;
     }
 
     private Visit seed(String id, DateTime time, Obs... observations) throws JSONException {
