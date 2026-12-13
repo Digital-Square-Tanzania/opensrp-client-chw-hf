@@ -137,7 +137,7 @@ public class HfWebAppInterface {
                     return ReportUtils.KvpMonthlyReport.computeReport(ReportUtils.getReportDate());
                 case KVP_MISSEDAP_REPORT:
                     ReportUtils.setPrintJobName("kvp_monthly_missed_appointments_report-" + ReportUtils.getReportPeriod() + ".pdf");
-                    return ReportUtils.KvpMissedApReport.computeReport(ReportUtils.getReportDate());
+                    return ReportUtils.KvpMissedApReport.computeReport(ReportUtils.getReportDate(), mContext);
                 default:
                     return "";
 

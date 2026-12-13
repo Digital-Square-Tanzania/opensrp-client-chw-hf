@@ -648,10 +648,15 @@ public class KvpHepatitisTestResultsFragmentTest {
             assertEquals("CrCl 60.00 mL/min\n" + serumLabel + " 1.0 mg/dL",
                     fixture.row.testResult.getText().toString());
 
-            fixture.bind("category", PrepTestResults.CRCL, "less_than_60", LATE_EAT_WALL_TIME, "1", "legacy");
-            assertCollectionDate(fixture, null);
-            assertEquals("less_than_60", fixture.row.testResult.getText().toString());
-            assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
+            Map<String, String> thresholds = Map.of("less_than_60", "< 60 ml/min", "greater_than_60", "> 60 ml/min");
+            for (Map.Entry<String, String> threshold : thresholds.entrySet()) {
+                Map<String, String> saved = fixture.bind("category", PrepTestResults.CRCL, threshold.getKey(),
+                        LATE_EAT_WALL_TIME, "1", "legacy");
+                assertCollectionDate(fixture, null);
+                assertEquals(threshold.getValue(), fixture.row.testResult.getText().toString());
+                assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
+                assertEquals(threshold.getKey(), saved.get(DBConstants.KEY.HEP_TEST_RESULTS));
+            }
         }
     }
 

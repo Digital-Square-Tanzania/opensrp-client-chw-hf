@@ -212,6 +212,12 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         holder.testDate.setText(details);
 
         String display = projectedResult;
+        // Legacy result forms stored a category key. Their threshold captions are the same in both languages.
+        if ("less_than_60".equals(projectedResult)) {
+            display = "< 60 ml/min";
+        } else if ("greater_than_60".equals(projectedResult)) {
+            display = "> 60 ml/min";
+        }
         if (waiting) {
             display = localized.getString(R.string.prep_creatinine_waiting_for_result);
         } else if (exact != null && exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {

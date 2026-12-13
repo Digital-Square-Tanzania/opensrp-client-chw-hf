@@ -123,6 +123,34 @@ public class MarpVisitHistoryTest {
     }
 
     @Test
+    public void localizesSavedCervicalScreeningWithoutChangingTheVmmcAnswerOrSavedBytes() throws Exception {
+        JSONObject field = form("kvp_cervical_cancer_screening").getJSONObject("step1")
+                .getJSONArray("fields").getJSONObject(0);
+        Event event = new Event();
+        JsonFormUtils.addObservation(event, field.put("value", "not_screened"));
+        Map<String, List<VisitDetail>> visit = new LinkedHashMap<>(NCUtils.eventsObsToDetails(
+                event.getObs(), "synthetic-cervical-screening", "synthetic-client"));
+        visit.put("vmcc_provided", recorded("not_provided"));
+        visit.put("client_status", recorded("new_visit"));
+        VisitDetail cervical = visit.get("cervical_cancer_screening").get(0);
+        String original = cervical.getJsonDetails();
+        String eventBytes = new com.google.gson.Gson().toJson(event);
+        assertEquals("not_provided", new JSONObject(original).getJSONArray("values").getString(0));
+        for (String device : List.of("en", "sw")) {
+            RuntimeEnvironment.setQualifiers(device);
+            Map<String, List<String>> english = rows(visit, Locale.ROOT);
+            Map<String, List<String>> swahili = rows(visit, new Locale("sw"));
+            assertEquals(List.of("Not provided"), english.get("Cervical cancer screening"));
+            assertEquals(List.of("Haijatolewa"), swahili.get("Uchunguzi wa Saratani ya shingo ya kizazi"));
+            assertEquals(List.of("Hajapewa"), swahili.get("Huduma ya tohara"));
+            assertEquals(List.of("New"), english.get("Visit Type"));
+            assertEquals(List.of("Mpya"), swahili.get("Aina ya hudhurio"));
+        }
+        assertEquals(original, cervical.getJsonDetails());
+        assertEquals(eventBytes, new com.google.gson.Gson().toJson(event));
+    }
+
+    @Test
     public void recognizesHistoricalLabelsAndKeepsMissingAnswersAndFreeTextDistinct() throws Exception {
         Map<String, List<VisitDetail>> visit = Map.of(
                 "testing_site", flattened("Health Facility"),

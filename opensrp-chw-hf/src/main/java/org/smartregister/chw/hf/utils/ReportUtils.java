@@ -402,9 +402,9 @@ public class ReportUtils {
     }
 
     public static class KvpMissedApReport {
-        public static String computeReport(Date now) {
+        public static String computeReport(Date now, Context context) {
             String report = "";
-            KvpMissedApReportObject kvpMissedApReportObject = new KvpMissedApReportObject(now);
+            KvpMissedApReportObject kvpMissedApReportObject = new KvpMissedApReportObject(now, context);
             try {
                 report = kvpMissedApReportObject.getIndicatorDataAsGson(kvpMissedApReportObject.getIndicatorData());
             } catch (Exception e) {

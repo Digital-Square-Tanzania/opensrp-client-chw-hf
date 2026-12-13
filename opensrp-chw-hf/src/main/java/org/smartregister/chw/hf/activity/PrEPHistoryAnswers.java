@@ -99,18 +99,22 @@ final class PrEPHistoryAnswers {
     static Map<String, JSONArray> forms(Context context) {
         Map<String, JSONArray> forms = new LinkedHashMap<>();
         for (String name : FORMS) {
-            // These are the packaged assets used by the four facility cards.
-            try (InputStream input = context.getAssets().open("json.form/" + name + ".json")) {
-                JSONObject form = new JSONObject(IOUtils.toString(input, StandardCharsets.UTF_8));
-                JSONArray fields = KvpJsonFormUtils.kvpFormFields(form);
-                if (fields != null) {
-                    forms.put(name, fields);
-                }
-            } catch (IOException | JSONException e) {
-                Timber.w(e);
+            JSONObject form = readForm(context, name);
+            JSONArray fields = form == null ? null : KvpJsonFormUtils.kvpFormFields(form);
+            if (fields != null) {
+                forms.put(name, fields);
             }
         }
         return forms;
+    }
+
+    static JSONObject readForm(Context context, String name) {
+        try (InputStream input = context.getAssets().open("json.form/" + name + ".json")) {
+            return new JSONObject(IOUtils.toString(input, StandardCharsets.UTF_8));
+        } catch (IOException | JSONException e) {
+            Timber.w(e);
+            return null;
+        }
     }
 
     static boolean isQuestion(JSONObject field) {
@@ -210,17 +214,7 @@ final class PrEPHistoryAnswers {
             return values;
         }
         List<String> labels = new ArrayList<>();
-        Map<String, String> choices = new LinkedHashMap<>();
-        for (int i = 0; i < options.length(); i++) {
-            JSONObject option = options.optJSONObject(i);
-            if (option != null) {
-                String label = translate(option.optString("text"), bundle);
-                choices.put(option.optString("key"), label);
-                if (StringUtils.isNotBlank(option.optString("openmrs_entity_id"))) {
-                    choices.put(option.optString("openmrs_entity_id"), label);
-                }
-            }
-        }
+        Map<String, String> choices = choiceCaptions(options, bundle);
         for (String value : values) {
             String label = choices.get(value);
             if (label == null && choices.containsValue(value)) {
@@ -237,6 +231,21 @@ final class PrEPHistoryAnswers {
             }
         }
         return labels;
+    }
+
+    static Map<String, String> choiceCaptions(JSONArray options, ResourceBundle bundle) {
+        Map<String, String> choices = new LinkedHashMap<>();
+        for (int i = 0; i < options.length(); i++) {
+            JSONObject option = options.optJSONObject(i);
+            if (option != null) {
+                String label = translate(option.optString("text"), bundle);
+                choices.put(option.optString("key"), label);
+                if (StringUtils.isNotBlank(option.optString("openmrs_entity_id"))) {
+                    choices.put(option.optString("openmrs_entity_id"), label);
+                }
+            }
+        }
+        return choices;
     }
 
     private String savedDisplayText(String field, String code) {

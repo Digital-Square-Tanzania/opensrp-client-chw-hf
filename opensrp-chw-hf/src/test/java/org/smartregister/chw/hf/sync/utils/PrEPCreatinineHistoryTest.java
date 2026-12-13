@@ -213,6 +213,9 @@ public class PrEPCreatinineHistoryTest {
         assertTrue(text(history, legacy).contains("Creatinine Clearance (CrCL) results:"));
         assertTrue(text(history, legacy).contains("< 60 ml/min, Do not offer PrEP"));
         assertFalse(text(history, legacy).contains("collection date"));
+        String localizedLegacy = text(render("sw", legacy), legacy);
+        assertTrue(localizedLegacy, localizedLegacy.contains("\n< 60 ml/min\n"));
+        assertFalse(localizedLegacy, localizedLegacy.contains("Do not offer PrEP"));
         assertEquals(originalWrites, totalChanges());
     }
 

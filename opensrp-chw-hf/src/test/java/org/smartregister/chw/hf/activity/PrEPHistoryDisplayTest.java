@@ -35,6 +35,7 @@ import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.repository.VisitDetailsRepository;
 import org.smartregister.chw.anc.repository.VisitRepository;
 import org.smartregister.chw.anc.util.NCUtils;
+import org.smartregister.chw.anc.util.VisitUtils;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -258,6 +259,95 @@ public class PrEPHistoryDisplayTest {
                 "Referrals provided\nNone", "Next visit date\n12-01-2027"), rows);
         assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
         assertEquals("submission-edited", history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
+    }
+
+    @Test
+    public void reopensSameDayLegacyServiceAnswersInTheAppLanguageWithoutWriting() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        Visit earlier = seed("same-day-earlier", VISIT_TIME.minusMinutes(10),
+                observation("cervical_cancer_screening", "screened"));
+        Visit later = seed("same-day-later", VISIT_TIME,
+                observation("cervical_cancer_screening", "not_provided"),
+                observation("vmcc_provided", "not_provided"),
+                observation("client_status", "new_visit"),
+                observation("other_kvp_category", "most-at-risk_women_(whr)"),
+                observation("other_services_referrals_provided", "legal_services")
+                        .withValues(new ArrayList<>(List.of("legal_services", "psychosocial"))),
+                observation("other_other_services_referrals_provided", "negative, some_key-vAGYW"));
+        String earlierEvent = earlier.getJson();
+        String laterEvent = later.getJson();
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(earlier, later));
+
+        for (String appLanguage : List.of("en", "sw")) {
+            boolean swahili = "sw".equals(appLanguage);
+            RuntimeEnvironment.setQualifiers(swahili ? "en" : "sw");
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app))
+                    .saveLanguagePreference(appLanguage);
+            PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+            LinearLayout cards = history.renderView(history.loaded)
+                    .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+            List<String> selected = details(cards.getChildAt(0));
+            List<String> adjacent = details(cards.getChildAt(1));
+            assertTrue(selected.toString(), selected.contains(swahili
+                    ? "Uchunguzi wa Saratani ya shingo ya kizazi\nHaijatolewa" : "Cervical cancer screening\nNot provided"));
+            assertTrue(adjacent.toString(), adjacent.contains(swahili
+                    ? "Uchunguzi wa Saratani ya shingo ya kizazi\nAmechunguzwa" : "Cervical cancer screening\nScreened"));
+            assertTrue(selected.toString(), selected.contains(swahili ? "Huduma ya tohara\nHajapewa" : "VMMC service\nNot provided"));
+            assertTrue(selected.toString(), selected.contains(swahili ? "Aina ya hudhurio\nMpya" : "Visit Type\nNew"));
+            assertTrue(selected.toString(), selected.stream().anyMatch(row -> row.endsWith("\nnegative, some_key-vAGYW")));
+            assertTrue(selected.toString(), selected.contains(swahili
+                    ? "Rufaa zilizotolewa\nHuduma za msaada wa kisheria\nAfya ya akili na msaada wa kisaikolojia"
+                    : "Referrals\nLegal services\nPsychosocial"));
+            assertTrue(selected.toString(), selected.stream().anyMatch(row -> row.endsWith(swahili
+                    ? "\nWanawake walio katika hatari zaidi(WHR)" : "\nWomen at High Risk (WHR)")));
+            assertEquals(earlierEvent, history.loaded.get(0).getJson());
+            assertEquals(laterEvent, history.loaded.get(1).getJson());
+            assertEquals("not_provided", history.loaded.get(1).getVisitDetails()
+                    .get("cervical_cancer_screening").get(0).getDetails());
+            assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
+            assertEquals(later.getFormSubmissionId(), history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
+        }
+        assertEquals(earlierEvent, earlier.getJson());
+        assertEquals(laterEvent, later.getJson());
+    }
+
+    @Test
+    public void legacyChildCardUsesItsFieldCaptionsAndKeepsProviderText() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        Visit parent = seed("parent", VISIT_TIME, observation("visit_type", "new_client"));
+        Visit child = seed("child", VISIT_TIME,
+                observation("cervical_cancer_screening", "not_provided"),
+                observation("visit_type", "visited_another_facility"),
+                observation("other_prep_side_effects", "negative, custom-key"),
+                observation("prep_status", "re_start"),
+                observation("next_visit_date", "2027-01-11"));
+        child.setParentVisitID(parent.getVisitId());
+        child.setVisitDetails(VisitUtils.getVisitGroups(details.getVisits(child.getVisitId())));
+        // The legacy card can have a date-only projection independently of the event timestamp.
+        child.getVisitDetails().get("next_visit_date").get(0).setDetails("2027-01-11");
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(parent));
+        String original = child.getJson();
+        for (String appLanguage : List.of("en", "sw")) {
+            boolean swahili = "sw".equals(appLanguage);
+            RuntimeEnvironment.setQualifiers(swahili ? "en" : "sw");
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app))
+                    .saveLanguagePreference(appLanguage);
+            PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+            LinearLayout cards = history.renderView(List.of(parent, child))
+                    .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+            List<String> rows = details(cards.getChildAt(0));
+            assertTrue(rows.toString(), rows.stream().anyMatch(row -> row.endsWith(
+                    swahili ? "\nHaijatolewa" : "\nNot provided")));
+            assertTrue(rows.toString(), rows.stream().anyMatch(row -> row.endsWith(swahili
+                    ? "\nAlitembelea kituo kingine (refill/outreach/transit)"
+                    : "\nVisited a different facility (refill/outreach/transit)")));
+            assertTrue(rows.toString(), rows.stream().anyMatch(row -> row.endsWith(
+                    swahili ? "\nAmeanza tena" : "\nRe-start")));
+            assertTrue(rows.toString(), rows.stream().anyMatch(row -> row.endsWith("\nnegative, custom-key")));
+            assertTrue(rows.toString(), rows.stream().anyMatch(row -> row.endsWith("\n11-01-2027")));
+            assertEquals(original, child.getJson());
+            assertEquals("not_provided", child.getVisitDetails().get("cervical_cancer_screening").get(0).getDetails());
+        }
     }
 
     private static int position(List<String> rows, String text) {
