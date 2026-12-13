@@ -512,6 +512,8 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
             showAppointmentMessage("prep_stock_out_referral_required");
         } else if (outcome == SaveOutcome.STOCK_OUT_DATE_REQUIRED) {
             showAppointmentMessage("next_visit_date_future");
+        } else if (outcome == SaveOutcome.HIV_TEST_DATE_FUTURE) {
+            displayToast(getString(R.string.prep_hiv_actual_test_date_future));
         } else if (outcome == SaveOutcome.CREATININE_PENDING_EXISTS) {
             displayToast(getString(R.string.prep_creatinine_pending_exists));
         } else if (outcome == SaveOutcome.CREATININE_DAY_OCCUPIED) {

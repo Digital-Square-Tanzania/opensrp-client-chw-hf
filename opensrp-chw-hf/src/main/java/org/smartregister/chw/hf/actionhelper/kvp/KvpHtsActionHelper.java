@@ -14,6 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpHts.FollowUp;
 import org.smartregister.chw.hf.utils.MarpHtsSuggestion;
@@ -91,6 +92,9 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             localizeChoice(results, "refused_results", R.string.refused_results);
             localizeChoice(results, "known_positive", R.string.marp_hts_known_positive);
 
+            JSONObject date = JsonFormUtils.getFieldJSONObject(fields, MarpHts.TEST_DATE);
+            date.put("hint", context.getString(R.string.marp_hts_actual_test_date));
+            date.put("max_date", PrEPScreeningHivHistory.clinicDay().toString("dd-MM-yyyy"));
             localizeCtcFields(fields);
             return jsonObject.toString();
         } catch (JSONException e) {
@@ -253,6 +257,12 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             }
             JSONObject ctcServices = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
             JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
+            JSONObject date = JsonFormUtils.getFieldJSONObject(fields, MarpHts.TEST_DATE);
+            if (date != null && (!"yes".equals(testedHiv) || !MarpHts.isReceivedTestResult(hiv_status)
+                    || PrEPScreeningHivHistory.parseFormDate(date.optString(VALUE)) == null
+                    || PrEPScreeningHivHistory.isFutureDate(date.optString(VALUE), PrEPScreeningHivHistory.clinicDay()))) {
+                date.remove(VALUE);
+            }
             if (!MarpHts.isPositiveResult(hiv_status)) {
                 ctcServices.remove(VALUE);
             }

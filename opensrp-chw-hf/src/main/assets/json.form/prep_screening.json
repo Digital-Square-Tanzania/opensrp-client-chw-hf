@@ -51,9 +51,9 @@
     "prep_hiv_existing_test_date": "",
     "prep_hiv_marp_suggestion": false,
     "prep_hiv_marp_suggested_result": "",
-    "prep_hiv_marp_documented_date": "",
+    "prep_hiv_editable_actual_date": false,
+    "prep_hiv_saved_source": false,
     "prep_hiv_historical_edit": false,
-    "prep_hiv_historical_saved_result": "",
     "prep_part17_initial_screening": false,
     "prep_diabetes_mode": "ordinary",
     "prep_diabetes_evidence": "unverified",
@@ -353,22 +353,25 @@
         }
       },
       {
-        "key": "prep_hiv_new_test",
+        "key": "prep_hiv_result_source",
         "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_hiv_result_source",
         "type": "native_radio",
         "label": "{{prep_hiv_new_test}}",
         "text_color": "#000000",
-        "value": "no",
         "options": [
           {
-            "key": "no",
-            "text": "{{prep_hiv_keep_marp_result}}"
+            "key": "marp",
+            "text": "{{prep_hiv_keep_marp_result}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "marp"
           },
           {
-            "key": "yes",
-            "text": "{{prep_hiv_record_new_test}}"
+            "key": "new_test",
+            "text": "{{prep_hiv_record_new_test}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "new_test"
           }
         ],
         "v_required": {

@@ -40,7 +40,10 @@ import org.robolectric.ParameterizedRobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPLenStockOut;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 
 import java.time.LocalDate;
@@ -224,6 +227,59 @@ public class PrEPOralDispensingFormTest {
             assertEquals("len", field(returned, DRUG).getString("value"));
             assertEquals("", field(returned, "prep_oral_pills_left").optString("value"));
         }
+    }
+
+    @Test
+    public void issue363LenAvailabilityReadsBothHistoricalStockOutCodes() throws Exception {
+        String stock = "prep_len_stock_out";
+        String noSupply = "prep_len_no_medicine_supplied";
+        String prompt = copy("Is LEN available today?", "Je, LEN inapatikana leo?");
+        for (String stored : List.of("", "no", "yes")) {
+            JSONObject prepared = ordinary("continuing");
+            Event historical = new Event();
+            historical.addObs(new Obs().withFormSubmissionField("prep_status")
+                    .withValue("continuing"));
+            if (!stored.isEmpty()) {
+                historical.addObs(new Obs().withFormSubmissionField(stock)
+                        .withValue(stored));
+            }
+            PrEPLenStockOut.prepare(prepared, true, historical);
+            try (var mounted = open(prepared)) {
+                KvpJsonWizardFormActivity form = mounted.get();
+                select(form, PRIMARY, "continuing");
+                chooseDate(form, "original_prep_initiation_date_for_continuing_clients", LocalDate.now().minusMonths(8));
+                next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                assertTrue(visibleText(form, prompt));
+                RadioButton available = widget(form, RadioButton.class, stock, "no");
+                RadioButton unavailable = widget(form, RadioButton.class, stock, "yes");
+                assertEquals(copy("Yes", "Ndiyo"), available.getText().toString());
+                assertEquals(copy("No", "Hapana"), unavailable.getText().toString());
+                assertEquals("no".equals(stored), available.isChecked());
+                assertEquals("yes".equals(stored), unavailable.isChecked());
+                assertEquals("yes".equals(stored), widget(form, RadioButton.class, noSupply, "yes").isShown());
+
+                select(form, stock, "yes");
+                assertTrue(widget(form, RadioButton.class, noSupply, "yes").isShown());
+                assertFalse(widget(form, RadioButton.class, DRUG, "len").isShown());
+                assertRejected(form, noSupply, copy("Confirm whether PrEP medicine was supplied",
+                        "Thibitisha kama dawa ya PrEP ilitolewa"));
+                select(form, noSupply, "yes");
+                assertEquals("yes", field(form.getmJSONObject(), stock).getString("value"));
+
+                select(form, stock, "no");
+                assertFalse(widget(form, RadioButton.class, noSupply, "yes").isShown());
+                assertTrue(widget(form, RadioButton.class, DRUG, "len").isShown());
+                assertEquals("no", field(form.getmJSONObject(), stock).getString("value"));
+            }
+        }
+    }
+
+    private static boolean visibleText(KvpJsonWizardFormActivity form, String text) {
+        List<View> views = new ArrayList<>();
+        addViews(form.findViewById(android.R.id.content), views);
+        return views.stream().anyMatch(view -> view instanceof TextView && view.isShown()
+                && text.contentEquals(((TextView) view).getText()));
     }
 
     private JSONObject issue370ContinuingForm() throws Exception {

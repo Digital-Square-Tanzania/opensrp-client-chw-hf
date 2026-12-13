@@ -7,4 +7,5 @@
     <string name="prep_eligibility_reason_hiv_result_not_negative">HIV test result is not Negative</string>
     <string name="prep_eligibility_reason_weight_below_minimum">weight below 35 kg</string>
     <string name="prep_eligibility_reason_acute_hiv_symptoms">symptoms of acute HIV infection</string>
+    <string name="prep_hiv_actual_test_date_future">The HIV test date cannot be in the future</string>
 </resources>

@@ -8,4 +8,5 @@
     <string name="prep_eligibility_reason_weight_below_minimum">uzito chini ya kilo 35</string>
     <string name="prep_eligibility_reason_acute_hiv_symptoms">dalili za maambukizi mapya ya VVU</string>
     <string name="prep_weight_35_or_above">Ana uzito wa kilo 35 au zaidi:</string>
+    <string name="prep_hiv_actual_test_date_future">Tarehe ya kupima VVU haiwezi kuwa ya baadaye</string>
 </resources>

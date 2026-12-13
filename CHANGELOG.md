@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Carry a documented same-day MARP HIV test date into editable PrEP Screening, reject future dates, and ask about LEN availability while preserving stored stock-out codes (Facility #363, UCSW-528).
+
 - Choose the oral PrEP next visit in Initiation using a localized four-day calendar and weekday display (Facility #371, UCSW-526).
 
 - Carry confirmed pills left into the four-day oral PrEP appointment window and save the applicable fewer-pills reason (Facility #370, UCSW-525).

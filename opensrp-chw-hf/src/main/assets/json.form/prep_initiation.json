@@ -629,16 +629,16 @@
         "label": "{{prep_len_stock_out}}",
         "options": [
           {
-            "key": "yes",
+            "key": "no",
             "text": "{{prep_len_stock_out_yes}}",
             "openmrs_entity": "concept",
-            "openmrs_entity_id": "yes"
+            "openmrs_entity_id": "no"
           },
           {
-            "key": "no",
+            "key": "yes",
             "text": "{{prep_len_stock_out_no}}",
             "openmrs_entity": "concept",
-            "openmrs_entity_id": "no"
+            "openmrs_entity_id": "yes"
           }
         ],
         "relevance": {

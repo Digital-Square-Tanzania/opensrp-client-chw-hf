@@ -46,6 +46,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityWarningBinding;
@@ -369,10 +370,17 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     @Override
     public void addFormDataView(View view) {
         super.addFormDataView(view);
-        if (!(view instanceof MaterialEditText) || !isPrEPScreeningSerumForm()) {
+        if (!(view instanceof MaterialEditText)) {
             return;
         }
         Object address = view.getTag(R.id.address);
+        if ((STEP1 + ":" + PrEPScreeningHivHistory.ACTUAL_TEST_DATE).equals(address)
+                && "PrEP Screening".equals(getmJSONObject().optString("encounter_type"))) {
+            bindHivTestDay((MaterialEditText) view);
+        }
+        if (!isPrEPScreeningSerumForm()) {
+            return;
+        }
         if ((STEP1 + ":" + COLLECTION_DAY).equals(address)) {
             bindCollectionDay((MaterialEditText) view);
         } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("umol_l")).equals(address)) {
@@ -380,6 +388,18 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("mg_dl")).equals(address)) {
             bindSerumReading((MaterialEditText) view, "mg_dl");
         }
+    }
+
+    private void bindHivTestDay(MaterialEditText date) {
+        date.addValidator(new METValidator(getString(org.smartregister.chw.hf.R.string.prep_hiv_actual_test_date_future)) {
+            @Override
+            public boolean isValid(@NonNull CharSequence text, boolean isEmpty) {
+                LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay();
+                return !date.isShown() || (!PrEPScreeningHivHistory.isFutureDate(text.toString(), clinicDay)
+                        && !PrEPScreeningHivHistory.isFutureDate(
+                                (String) date.getTag(R.id.locale_independent_value), clinicDay));
+            }
+        });
     }
 
     private void bindCollectionDay(MaterialEditText date) {

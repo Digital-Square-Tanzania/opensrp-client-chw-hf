@@ -244,6 +244,23 @@
         }
       },
       {
+        "key": "hiv_test_date",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hiv_test_date",
+        "type": "date_picker",
+        "hint": "Actual HIV test date",
+        "expanded": false,
+        "max_date": "today",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "kvp_hts_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "prompt_for_hiv_negative",
         "type": "toaster_notes",
         "text": "{{marp_hts_prep_enrollment_note}}",

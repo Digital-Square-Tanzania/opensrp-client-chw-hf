@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 
 public final class MarpHts {
     public static final String ENCOUNTER_TYPE = "KVP HTS";
+    public static final String TEST_DATE = "hiv_test_date";
     public static final String CTC_SERVICES = "ctc_services";
     public static final String CTC_NUMBER = "ctc_number";
     public static final String CTC_ENROLLED = "ctc_enrolled";
@@ -24,6 +25,10 @@ public final class MarpHts {
 
     public enum FollowUp {
         STANDARD, CTC_ENROLLMENT, CTC_NUMBER, KIT_ONLY
+    }
+
+    public static boolean isReceivedTestResult(String result) {
+        return "negative".equals(result) || "positive".equals(result) || "inconclusive".equals(result);
     }
 
     public static boolean isPositiveResult(String result) {

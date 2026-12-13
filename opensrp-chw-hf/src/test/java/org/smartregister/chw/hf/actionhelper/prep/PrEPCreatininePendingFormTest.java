@@ -18,6 +18,7 @@ import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
 import android.app.Activity;
 import android.app.Application;
+import android.database.Cursor;
 import android.content.Intent;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -1175,6 +1176,133 @@ public class PrEPCreatininePendingFormTest {
         checkRestrictedScreeningReopen("sw",
                 "PrEP ya sindano tu (si ya vidonge):\nanatumia dawa zinazoathiri figo",
                 "Hastahili: dalili za maambukizi mapya ya VVU");
+    }
+
+    @Test
+    public void issue363CarriesAndPostsTheDocumentedHivDateInEnglish() throws Exception {
+        assertIssue363HivDate("en", false);
+    }
+
+    @Test
+    public void issue363RetainsTheProvidersHivDateInKiswahili() throws Exception {
+        assertIssue363HivDate("sw", true);
+    }
+
+    private void assertIssue363HivDate(String language, boolean override) throws Exception {
+        addSavedFollowUpColumns();
+        String label = override ? "Tarehe halisi ya kupima VVU" : "Actual HIV test date";
+        String error = override ? "Tarehe ya kupima VVU haiwezi kuwa ya baadaye"
+                : "The HIV test date cannot be in the future";
+        clock(Instant.now().toString());
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay();
+        String today = clinicDay.toString("dd-MM-yyyy");
+        String yesterday = clinicDay.minusDays(1).toString("dd-MM-yyyy");
+        String tomorrow = clinicDay.plusDays(1).toString("dd-MM-yyyy");
+        Date now = new Date(DateTimeUtils.currentTimeMillis());
+        Date older = Date.from(now.toInstant().minusSeconds(86400L));
+        String biomedical = Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT;
+        saveIssue363MarpCard("old-synced-today", biomedical, older, now, CLIENT, yesterday,
+                obs("tested_hiv", "yes"), obs("hiv_status", "negative"), obs("hiv_test_date", yesterday));
+        saveIssue363MarpCard("other-client", biomedical, now, now, "unrelated", today,
+                obs("tested_hiv", "yes"), obs("hiv_status", "positive"), obs("hiv_test_date", today));
+        Visit draft = draft("prep-issue-363", "new_client", false);
+        try (Screening noMatch = launch(draft, "new_client", language)) {
+            KvpJsonWizardFormActivity form = noMatch.form();
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isShown());
+            select(form, "prep_hiv_testing", "tested_received_results");
+            select(form, "prep_hiv_result", "negative");
+            assertEquals("", widget(form, EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+        }
+
+        saveIssue363MarpCard("undated-copy", biomedical, now, Date.from(now.toInstant().minusSeconds(2)), CLIENT, today,
+                obs("tested_hiv", "yes"), obs("hiv_status", "negative"));
+        try (Screening incomplete = launch(draft, "new_client", language)) {
+            EditText date = widget(incomplete.form(), EditText.class, "prep_hiv_actual_test_date", null);
+            assertTrue(date.isShown());
+            assertEquals("", date.getText().toString());
+            assertTrue(widget(incomplete.form(), RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
+        }
+
+        saveIssue363MarpCard("corrected", biomedical, now, now, CLIENT, today,
+                obs("tested_hiv", "yes"), obs("hiv_status", "positive"), obs("hiv_test_date", today));
+        for (String type : List.of(Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
+                Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)) {
+            saveIssue363MarpCard(type, type, now, now, CLIENT, today, obs("synthetic_card_answer", "yes"));
+        }
+        Visit saved;
+        String expected = override ? yesterday : today;
+        try (Screening screening = launch(draft, "new_client", language)) {
+            KvpJsonWizardFormActivity form = screening.form();
+            EditText date = widget(form, EditText.class, "prep_hiv_actual_test_date", null);
+            assertTrue(date.isShown());
+            assertEquals(label + " *", date.getHint().toString());
+            assertEquals(today, date.getText().toString());
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result", "positive").isChecked());
+            fillScreeningForHivTest(form);
+            select(form, "prep_hiv_result", "positive");
+            select(form, "prep_ctc_enrolled", "no");
+
+            long changes = totalChanges();
+            date.setText(tomorrow);
+            date.setTag(com.vijay.jsonwizard.R.id.locale_independent_value, tomorrow);
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_hiv_actual_test_date", error);
+            assertEquals(changes, totalChanges());
+            assertEquals(draft.getFormSubmissionId(), screening.submission());
+
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date",
+                    java.time.LocalDate.parse((override ? clinicDay.minusDays(1) : clinicDay).toString()));
+            saved = screening.save();
+            assertEquals(expected, answer(saved, "prep_hiv_test_date"));
+            assertEquals("marp", answer(saved, "prep_hiv_result_source"));
+            assertNull(answer(saved, "prep_hiv_actual_test_date"));
+            assertEquals("no", answer(saved, "prep_ctc_enrolled"));
+        }
+        saveIssue363MarpCard("subsequent-marp-change", biomedical, now,
+                Date.from(now.toInstant().plusSeconds(1)), CLIENT, today, obs("tested_hiv", "no"));
+        try (Screening reopened = launch(saved, "new_client", language)) {
+            assertEquals(expected, widget(reopened.form(), EditText.class, "prep_hiv_actual_test_date", null)
+                    .getText().toString());
+            assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
+        }
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
+        Visit posted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        processGlucoseFixture(posted);
+        Visit processed = visits.getPrEPVisit(CLIENT, posted.getVisitId(), posted.getFormSubmissionId());
+        assertTrue(processed.getProcessed());
+        assertEquals(expected, answer(processed, "prep_hiv_test_date"));
+        assertEquals("marp", answer(processed, "prep_hiv_result_source"));
+        try (Cursor cursor = db.rawQuery("SELECT json FROM event WHERE formSubmissionId = ?",
+                new String[]{processed.getFormSubmissionId()})) {
+            assertTrue(cursor.moveToFirst());
+            Event queued = GSON.fromJson(cursor.getString(0), Event.class);
+            assertEquals(List.of(expected), queued.getObs().stream()
+                    .filter(obs -> "prep_hiv_test_date".equals(obs.getFormSubmissionField()))
+                    .findFirst().orElseThrow().getValues());
+            assertEquals(List.of("marp"), queued.getObs().stream()
+                    .filter(obs -> "prep_hiv_result_source".equals(obs.getFormSubmissionField()))
+                    .findFirst().orElseThrow().getValues());
+        }
+    }
+
+    private void saveIssue363MarpCard(String id, String type, Date service, Date edited, String client, String day,
+                                      Obs... answers) throws Exception {
+        Event event = new Event();
+        event.setBaseEntityId(client);
+        event.setEventType(type);
+        event.setFormSubmissionId(id + "-submission");
+        event.setEventDate(service);
+        event.setDateEdited(edited);
+        event.addObs(obs("kvp_visit_date", day));
+        for (Obs observation : answers) {
+            event.addObs(observation);
+        }
+        Visit visit = NCUtil.eventToVisit(event, id);
+        visit.setDate(service);
+        visit.setProcessed(true);
+        visits.addVisit(visit);
+        visit.getVisitDetails().values().forEach(rows -> rows.forEach(details::addVisitDetails));
     }
 
     @Test
@@ -3833,6 +3961,13 @@ public class PrEPCreatininePendingFormTest {
     private static void finishEligibleAnswers(KvpJsonWizardFormActivity form) {
         select(form, "prep_hiv_testing", "tested_received_results");
         select(form, "prep_hiv_result", "negative");
+        EditText testDate = widget(form, EditText.class, "prep_hiv_actual_test_date", null);
+        if (testDate.isShown() && testDate.getText().length() == 0) {
+            String today = PrEPScreeningHivHistory.clinicDay().toString("dd-MM-yyyy");
+            testDate.setText(today);
+            testDate.setTag(com.vijay.jsonwizard.R.id.locale_independent_value, today);
+            idle();
+        }
         if (widget(form, RadioButton.class, "tested_hbv", "no").isShown()) select(form, "tested_hbv", "no");
         if (widget(form, RadioButton.class, "tested_hcv", "no").isShown()) select(form, "tested_hcv", "no");
         widget(form, EditText.class, "client_weight", null).setText("60");
@@ -3931,6 +4066,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private Visit draft(String id, String type, Obs... additional) throws Exception {
+        return draft(id, type, true, additional);
+    }
+
+    private Visit draft(String id, String type, boolean screened, Obs... additional) throws Exception {
         Date instant = new Date(DateTimeUtils.currentTimeMillis());
         Event event = new Event();
         event.setBaseEntityId(CLIENT);
@@ -3939,7 +4078,9 @@ public class PrEPCreatininePendingFormTest {
         event.setFormSubmissionId(id + "-submission");
         event.addObs(obs("place", "facility"));
         event.addObs(obs("visit_type", type));
-        event.addObs(obs("should_initiate", "yes"));
+        if (screened) {
+            event.addObs(obs("should_initiate", "yes"));
+        }
         for (Obs observation : additional) {
             event.addObs(observation);
         }
