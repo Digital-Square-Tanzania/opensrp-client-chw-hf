@@ -178,8 +178,13 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                     if (exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
                         holder.testResult.setText(R.string.prep_creatinine_lab_confirmed_lost);
                     } else if (exact.result != null) {
-                        holder.testResult.setText(getString(R.string.prep_creatinine_clearance_label,
-                                exact.result.displayedClearance()));
+                        String value = getString(R.string.prep_creatinine_clearance_label,
+                                exact.result.displayedClearance());
+                        String dateLabel = exact.resultDateLabel();
+                        if (dateLabel != null) {
+                            value += "\n" + getString(R.string.prep_creatinine_result_date, dateLabel);
+                        }
+                        holder.testResult.setText(value);
                     }
                 }
             }

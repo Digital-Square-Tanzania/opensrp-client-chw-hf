@@ -8,7 +8,6 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
 import org.joda.time.LocalDate;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -44,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -100,21 +100,22 @@ public class PrEPCreatinineCollectionDayTest {
         assertOccupied("2026-11-29");
         var lost = PrEPCreatinineSpecimens.markLost(db, register(CLIENT, "second", "2026-11-30", true).selection);
         PrEPCreatinineSpecimens.collectReplacement(db, lost.selection, "next", "next-submission",
-                "next-crcl", "2026-12-01", true);
+                "next-crcl", "2026-12-01", false);
         assertOccupied("2026-11-30");
         assertOccupied("2026-12-01");
         assertEquals(5, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
         assertEquals("2026-11-30", PrEPCreatinineSpecimens.revision(db, lost.selection).collectionDay);
         register("other-client", "different", "2026-11-29", true);
-        register(CLIENT, "free", "2026-12-02", true);
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> register(CLIENT, "free", "2026-12-02", true));
     }
 
     @Test
     public void firstDocumentaryProofCanRevealHistoricalOverlapWithoutBlockingReplay() {
         var prior = register(CLIENT, "proved", "2026-12-01", true);
-        var unknown = register(CLIENT, "unknown", null, true);
+        var unknown = historicalPending(CLIENT, "unknown", null);
         var completed = PrEPCreatinineSpecimens.recordResult(db, unknown.selection, "2026-12-01", "lab", "72");
-        register(CLIENT, "imported", "2026-12-01", false);
+        historicalPending(CLIENT, "imported", "2026-12-01");
         assertNull(PrEPCreatinineSpecimens.revision(db, unknown.selection).collectionDay);
         assertEquals("2026-12-01", completed.collectionDay);
         assertEquals(prior.selection.revision, register(CLIENT, "proved", "2026-12-01", true).selection.revision);
@@ -151,49 +152,186 @@ public class PrEPCreatinineCollectionDayTest {
     }
 
     @Test
+    public void distinctDayIsBlockedAtSaveSubmitEnqueueAndRegistrationUntilResolution() throws Exception {
+        JSONObject prepared = new JSONObject().put("global", new JSONObject().put("prep_crcl_numeric", true));
+        Visit draft = seedVisit("next", capture("next-submission", "03-12-2026"), false);
+        assertNotNull(PrEPCreatinineRegistration.prepareCompanion(db, draft, new Event()));
+        var original = register(CLIENT, "first", "2026-12-01", true);
+        Event stale = capture("next-submission", "03-12-2026");
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> PrEPCreatinineCapture.prepareSave(stale, prepared, new HashSet<>(), TODAY, db));
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> PrEPCreatinineCapture.validateSubmitted(db, stale, TODAY));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                    () -> PrEPCreatinineRegistration.prepareCompanion(db, draft, new Event()));
+        }
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> register(CLIENT, "next", TODAY.toString(), false));
+        assertEquals(original.selection.revision, register(CLIENT, "first", "2026-12-01", false).selection.revision);
+        PrEPCreatinineSpecimens.recordResult(db, original.selection, null, "lab", "65");
+        assertNotNull(PrEPCreatinineRegistration.prepareCompanion(db, draft, new Event()));
+        var next = register(CLIENT, "next", TODAY.toString(), true);
+        assertEquals(original.selection.revision, register(CLIENT, "first", "2026-12-01", false).selection.revision);
+        assertEquals(next.selection.revision, PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).selection.revision);
+    }
+
+    @Test
+    public void downloadedRegistrationBlocksDistinctDayAndRetriesWithoutReopeningOriginal() throws Exception {
+        sqlite.execSQL("CREATE TABLE ec_prep_hepatitis_and_crcl_test_results (base_entity_id TEXT,"
+                + " entity_id TEXT, form_submission_id TEXT, test_type TEXT, test_date TEXT, test_results TEXT, is_closed INTEGER)");
+        var existing = register(CLIENT, "active", "2026-12-01", true);
+        Event primary = capture("device-submission", "03-12-2026");
+        primary.addDetails(PrEPCreatinineRegistration.LINK_VISIT, "device");
+        storeEvent(primary, "Synced");
+        var download = queuedEvent(PrEPCreatinineRegistration.derivedCompanion(primary.getFormSubmissionId()),
+                TEST_RESULTS_EVENT);
+        download.addDetails(PrEPCreatinineRegistration.LINK_VISIT, "device");
+        download.addDetails("prep_crcl_capture_submission_v1", primary.getFormSubmissionId());
+        download.setEntityType("ec_prep_hepatitis_and_crcl_test_results");
+        addDomain(download, "visit_id", "device-crcl");
+        addDomain(download, "test_type", "crcl");
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> PrEPCreatinineRegistration.applyDownloaded(db, download, null));
+        assertEquals(existing.selection.revision, PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).selection.revision);
+        PrEPCreatinineRegistration.deferCollection(db, download);
+        PrEPCreatinineRegistration.deferCollection(db, download);
+        assertEquals(List.of(download.getFormSubmissionId()), PrEPCreatinineRegistration.deferredCollections(db));
+        PrEPCreatinineSpecimens.recordResult(db, existing.selection, null, "lab", "65");
+        assertFalse(PrEPCreatinineRegistration.applyDownloaded(db, download, null));
+        assertFalse(PrEPCreatinineRegistration.applyDownloaded(db, download, null));
+        assertEquals(1, PrEPCreatinineSpecimens.pending(db, CLIENT).size());
+        assertEquals("device-crcl", PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).selection.specimenId);
+        assertTrue(PrEPCreatinineRegistration.clearDeferredCollection(db, download));
+        assertTrue(PrEPCreatinineRegistration.deferredCollections(db).isEmpty());
+    }
+
+    @Test
+    public void unlinkedLegacyWaitBlocksNewProjectionButAllowsExactReplay() {
+        sqlite.execSQL("CREATE TABLE ec_prep_hepatitis_and_crcl_test_results (base_entity_id TEXT,"
+                + " entity_id TEXT, form_submission_id TEXT, test_type TEXT, test_date TEXT, test_results TEXT, is_closed INTEGER)");
+        sqlite.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results VALUES (?, ?, ?, 'crcl', ?, NULL, 0)",
+                new Object[]{"legacy-crcl", CLIENT, "legacy-companion", "01-12-2026"});
+        var replay = queuedEvent("legacy-companion", TEST_RESULTS_EVENT);
+        replay.setEntityType("ec_prep_hepatitis_and_crcl_test_results");
+        addDomain(replay, "visit_id", "legacy-crcl");
+        addDomain(replay, "test_type", "crcl");
+        addDomain(replay, "test_date", "01-12-2026");
+        assertFalse(PrEPCreatinineRegistration.shouldProjectLegacy(db, replay));
+
+        var another = queuedEvent("new-unlinked-companion", TEST_RESULTS_EVENT);
+        another.setEntityType("ec_prep_hepatitis_and_crcl_test_results");
+        addDomain(another, "visit_id", "second-crcl");
+        addDomain(another, "test_type", "crcl");
+        addDomain(another, "test_date", "03-12-2026");
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> PrEPCreatinineRegistration.shouldProjectLegacy(db, another));
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.PENDING_EXISTS,
+                () -> register(CLIENT, "next", TODAY.toString(), true));
+        assertEquals(1, count("SELECT count(*) FROM ec_prep_hepatitis_and_crcl_test_results"));
+
+        sqlite.execSQL("UPDATE ec_prep_hepatitis_and_crcl_test_results SET test_results = 'less_than_60'");
+        var row = org.smartregister.chw.hf.dao.PrepTestResults.find(db, CLIENT, "legacy-crcl", "crcl");
+        Event correction = new Event();
+        correction.setEventType(row.eventType());
+        correction.setEntityType("ec_prep_hepatitis_and_crcl_test_results");
+        var linked = row.linkResult(correction, "greater_than_60");
+        var oldEdit = GSON.fromJson(GSON.toJson(linked), org.smartregister.domain.Event.class);
+        assertTrue(PrEPCreatinineRegistration.shouldProjectLegacy(db, oldEdit));
+        sqlite.execSQL("UPDATE ec_prep_hepatitis_and_crcl_test_results SET form_submission_id = 'newer-category'");
+        assertThrows(IllegalStateException.class, () -> PrEPCreatinineRegistration.shouldProjectLegacy(db, oldEdit));
+    }
+
+    @Test
+    public void explicitLossWithoutReplacementCannotBeRebuiltAsALaterReplacement() throws Exception {
+        var original = register(CLIENT, "only", "2026-12-01", true);
+        storeEvent(event("only-submission", EARLIER), "Synced");
+        String revision = original.selection.revision;
+        assertTrue(PrEPCreatinineLoss.apply(db, CLIENT, "loss", "loss-submission", TODAY,
+                revision, null, null, true));
+        assertTrue(PrEPCreatinineLoss.apply(db, CLIENT, "loss", "loss-submission", TODAY,
+                revision, null, null, true));
+        assertThrows(IllegalStateException.class, () -> PrEPCreatinineLoss.apply(db, CLIENT, "loss", "different-submission",
+                TODAY, revision, revision, "03-12-2026", true));
+        assertThrows(IllegalStateException.class, () -> PrEPCreatinineLoss.apply(db, CLIENT, "loss", "loss-submission",
+                TODAY, revision, revision, "03-12-2026", true));
+        var lost = PrEPCreatinineSpecimens.find(db, CLIENT, "only", "only-submission", "only-crcl");
+        assertThrows(IllegalStateException.class, () -> PrEPCreatinineLoss.apply(db, CLIENT, "old-client-replacement",
+                "old-client-submission", TODAY.plusDays(1), null, lost.selection.revision, "04-12-2026"));
+        assertTrue(PrEPCreatinineSpecimens.pending(db, CLIENT).isEmpty());
+        assertNotNull(register(CLIENT, "fresh", TODAY.toString(), true));
+    }
+
+    private static void addDomain(org.smartregister.domain.Event event, String key, String value) {
+        event.addObs(GSON.fromJson(GSON.toJson(new Obs("concept", "text", key, "", List.of(value),
+                List.of(), null, key)), org.smartregister.domain.Obs.class));
+    }
+
+    @Test
+    public void explicitSameDayReplacementAllowsOnlyTheOriginalToShareItsDay() throws Exception {
+        var original = register(CLIENT, "same-day", TODAY.toString(), true);
+        storeEvent(event("same-day-submission", NOW), "Synced");
+        var occupied = historicalPending(CLIENT, "other-collection", TODAY.toString());
+        PrEPCreatinineSpecimens.recordResult(db, occupied.selection, null, "lab", "65");
+        String revision = original.selection.revision;
+        assertRefusal(PrEPCreatinineCollectionDay.Reason.OCCUPIED,
+                () -> PrEPCreatinineLoss.apply(db, CLIENT, "replacement", "replacement-submission", TODAY,
+                        revision, revision, "03-12-2026", true));
+        assertEquals(PrEPCreatinineSpecimens.Status.PENDING, PrEPCreatinineSpecimens.pending(db, CLIENT).get(0).status);
+
+        String alternate = "separate-client";
+        var otherSource = register(alternate, "same-day-only", TODAY.toString(), true);
+        Event primary = event("same-day-only-submission", NOW);
+        primary.setBaseEntityId(alternate);
+        storeEvent(primary, "Synced");
+        String exact = otherSource.selection.revision;
+        assertFalse(PrEPCreatinineLoss.apply(db, alternate, "new-collection", "replacement-submission", TODAY,
+                exact, exact, "03-12-2026", true));
+        assertFalse(PrEPCreatinineLoss.apply(db, alternate, "new-collection", "replacement-submission", TODAY,
+                exact, exact, "03-12-2026", true));
+        var pending = PrEPCreatinineSpecimens.pending(db, alternate);
+        assertEquals(1, pending.size());
+        assertEquals(TODAY.toString(), pending.get(0).collectionDay);
+        assertEquals(otherSource.selection.specimenId, pending.get(0).replacesSpecimen);
+    }
+
+    @Test
     public void lossOnlyAndBothReplacementRoutesKeepExactCollectionAndChronology() throws Exception {
         var original = register(CLIENT, "original", "2026-12-02", true);
         storeEvent(event("original-submission", EARLIER), "Synced");
-        var occupied = register(CLIENT, "other", "2026-12-03", true);
+        var occupied = historicalPending(CLIENT, "other", "2026-12-03");
+        PrEPCreatinineSpecimens.recordResult(db, occupied.selection, null, "lab", "65");
         String revision = original.selection.revision;
         Event combined = event("combined-submission", NOW);
         add(combined, PrEPCreatinineLoss.LOST, revision);
         add(combined, PrEPCreatinineLoss.REPLACE, revision);
         add(combined, PrEPCreatinineLoss.DAY, "01-12-2026");
-        JSONArray fields = new JSONArray();
-        for (String key : List.of(PrEPCreatinineLoss.LOST, PrEPCreatinineLoss.REPLACE)) {
-            fields.put(new JSONObject().put("key", key)
-                    .put("options", new JSONArray().put(new JSONObject().put("key", revision))));
-        }
-        JSONObject form = new JSONObject().put("step1", new JSONObject().put("fields", fields));
-        assertRefusal(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL,
-                () -> PrEPCreatinineLoss.prepareSave(combined, form, new HashSet<>(), db, TODAY));
         assertRefusal(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL,
                 () -> PrEPCreatinineLoss.validateSubmitted(db, combined, TODAY));
         assertRefusal(PrEPCreatinineCollectionDay.Reason.REPLACEMENT_BEFORE_ORIGINAL,
                 () -> PrEPCreatinineLoss.apply(db, CLIENT, "combined", "combined-submission", TODAY,
-                        revision, revision, "01-12-2026", true));
+                        revision, revision, "01-12-2026"));
         assertRefusal(PrEPCreatinineCollectionDay.Reason.OCCUPIED,
                 () -> PrEPCreatinineLoss.apply(db, CLIENT, "combined", "combined-submission", TODAY,
-                        revision, revision, "03-12-2026", true));
-        assertEquals(2, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
+                        revision, revision, "03-12-2026"));
+        assertEquals(3, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
         assertTrue(PrEPCreatinineLoss.apply(db, CLIENT, "loss", "loss-submission", TODAY,
-                revision, null, null, true));
+                revision, null, null));
         var lost = PrEPCreatinineSpecimens.find(db, CLIENT, "original", "original-submission", "original-crcl");
         assertEquals(PrEPCreatinineSpecimens.Status.LOST, lost.status);
         assertRefusal(PrEPCreatinineCollectionDay.Reason.OCCUPIED,
                 () -> PrEPCreatinineLoss.apply(db, CLIENT, "replacement", "new-submission", TODAY,
-                        null, lost.selection.revision, "03-12-2026", true));
+                        null, lost.selection.revision, "03-12-2026"));
         LocalDate later = TODAY.plusDays(1);
         assertFalse(PrEPCreatinineLoss.apply(db, CLIENT, "replacement", "new-submission", later,
-                null, lost.selection.revision, "04-12-2026", true));
+                null, lost.selection.revision, "04-12-2026"));
         var replacement = PrEPCreatinineSpecimens.find(db, CLIENT, "replacement", "new-submission", "replacement-crcl");
         assertEquals("2026-12-04", replacement.collectionDay);
         assertEquals(lost.selection.specimenId, replacement.replacesSpecimen);
         assertEquals("2026-12-03", PrEPCreatinineSpecimens.revision(db, occupied.selection).collectionDay);
         assertFalse(PrEPCreatinineLoss.apply(db, CLIENT, "replacement", "new-submission", later,
-                null, lost.selection.revision, "04-12-2026", true));
-        assertEquals(4, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
+                null, lost.selection.revision, "04-12-2026"));
+        assertEquals(5, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
     }
 
     @Test
@@ -202,10 +340,10 @@ public class PrEPCreatinineCollectionDayTest {
         storeEvent(event("original-submission", EARLIER), "Synced");
         String revision = original.selection.revision;
         assertFalse(PrEPCreatinineLoss.apply(db, CLIENT, "combined", "combined-submission", TODAY,
-                revision, revision, "03-12-2026", true));
-        register(CLIENT, "imported-overlap", "2026-12-03", false);
+                revision, revision, "03-12-2026"));
+        historicalPending(CLIENT, "imported-overlap", "2026-12-03");
         assertFalse(PrEPCreatinineLoss.apply(db, CLIENT, "combined", "combined-submission", TODAY,
-                revision, revision, "03-12-2026", true));
+                revision, revision, "03-12-2026"));
         var replacement = PrEPCreatinineSpecimens.find(db, CLIENT, "combined", "combined-submission", "combined-crcl");
         assertEquals("2026-12-03", replacement.collectionDay);
         assertEquals("original-crcl", replacement.replacesSpecimen);
@@ -534,7 +672,7 @@ public class PrEPCreatinineCollectionDayTest {
 
     private void storeEvent(Event event, String status) throws Exception {
         sqlite.execSQL("INSERT INTO event VALUES (?, ?, ?, ?, ?)",
-                new Object[]{event.getFormSubmissionId(), CLIENT, event.getEventType(), status,
+                new Object[]{event.getFormSubmissionId(), event.getBaseEntityId(), event.getEventType(), status,
                         new JSONObject(GSON.toJson(event)).put("eventDate", event.getEventDate().toInstant().toString()).toString()});
     }
 
@@ -579,6 +717,15 @@ public class PrEPCreatinineCollectionDayTest {
 
     private PrEPCreatinineSpecimens.State register(String client, String id, String day, boolean local) {
         return PrEPCreatinineSpecimens.register(db, client, id, id + "-submission", id + "-crcl", day, local);
+    }
+
+    private PrEPCreatinineSpecimens.State historicalPending(String client, String id, String day) {
+        var selection = PrEPCreatinineSpecimens.original(client, id, id + "-submission", id + "-crcl");
+        sqlite.execSQL("INSERT INTO prep_creatinine_specimen_revision (client_id, source_visit, source_submission,"
+                        + " specimen_id, revision, status, collection_day, collection_proof) VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?)",
+                new Object[]{client, id, selection.sourceSubmissionId, selection.specimenId, selection.revision, day,
+                        day == null ? null : "EXPLICITLY_RECORDED"});
+        return PrEPCreatinineSpecimens.revision(db, selection);
     }
 
     private void assertOccupied(String day) {

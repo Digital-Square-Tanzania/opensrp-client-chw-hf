@@ -332,8 +332,17 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     rebuildActions(replacement, now, zone);
                 }
             } catch (PrEPCreatinineCollectionDay e) {
-                SaveOutcome outcome = e.reason == PrEPCreatinineCollectionDay.Reason.OCCUPIED
-                        ? SaveOutcome.CREATININE_DAY_OCCUPIED : SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL;
+                SaveOutcome outcome;
+                switch (e.reason) {
+                    case PENDING_EXISTS:
+                        outcome = SaveOutcome.CREATININE_PENDING_EXISTS;
+                        break;
+                    case OCCUPIED:
+                        outcome = SaveOutcome.CREATININE_DAY_OCCUPIED;
+                        break;
+                    default:
+                        outcome = SaveOutcome.CREATININE_REPLACEMENT_BEFORE_ORIGINAL;
+                }
                 appExecutors.mainThread().execute(() -> callback.complete(outcome, visitId, expectedSubmissionId));
                 return;
             } catch (InjectableOnly e) {
@@ -850,8 +859,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 return launch;
             }
             PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved, context);
-            PrEPCreatinineLoss.prepare(launch, repository.getReadableDatabase(), clientId,
-                    PrEPScreeningHivHistory.clinicDay(now.getTime()), context);
             JSONObject global = launch.getJSONObject("global");
             global.put("prep_part18_ordinary_screening",
                     selected != null && PrEPVisitsUtil.usesCondomCompletion(selected)
@@ -1293,6 +1300,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 savedCard.getObs().removeIf(obs ->
                         PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(obs.getFormSubmissionField()));
                 if (historyEdit) {
+                    PrEPCreatinineCapture.preserveHistory(savedCard, cardFields, event);
                     cardFields.remove(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                 } else {
                     cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
@@ -1312,9 +1320,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPScreeningHypertension.discardInactiveTreatment(savedCard, prepared, cardFields);
                 PrEPCreatinineFollowUp.verifySave(savedCard, prepared, visitRepository(),
                         visitId, now.getTime());
-                PrEPCreatinineLoss.prepareSave(savedCard, new JSONObject(card.preparedForm), cardFields,
-                        visitRepository().getReadableDatabase(), clinicDay);
-                PrEPCreatinineCapture.prepareSave(savedCard, new JSONObject(card.preparedForm),
+                PrEPCreatinineCapture.prepareSave(savedCard, prepared,
                         cardFields, clinicDay, visitRepository().getReadableDatabase());
                 PrEPScreeningKidneyTreatment.prepareSave(savedCard, new JSONObject(card.preparedForm), new JSONObject(card.savedForm),
                         cardFields, visitRepository(), memberObject.getBaseEntityId(), previous, now.getTime());
@@ -1496,6 +1502,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (!recoveringCollection) {
                 PrEPCreatinineCapture.validateSubmitted(db, event, clinicDay);
             }
+            PrEPCreatinineCapture.requireReviewedLegacyDisposition(event);
             PrEPCreatinineLoss.validateSubmitted(db, event, clinicDay);
             if (PrEPLenStockOut.claimsNoSupply(event) && savedSupply != null && !savedSupply.hasSavedDate()) {
                 throw new SuppliedAppointmentRequired(savedSupply);
@@ -1788,7 +1795,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, FAILED,
         SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
         STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED,
-        CREATININE_DAY_OCCUPIED, CREATININE_REPLACEMENT_BEFORE_ORIGINAL
+        CREATININE_PENDING_EXISTS, CREATININE_DAY_OCCUPIED, CREATININE_REPLACEMENT_BEFORE_ORIGINAL
     }
 
     private static final class InjectableOnly extends Exception {

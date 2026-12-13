@@ -253,6 +253,7 @@ public final class PrepCreatinineResults {
         public final String client, row, visit, source, revision;
         public final String projectionSubmission, projectedDate, projectedResult, specimenIdentifier;
         public final LocalDate collectionDay;
+        public final LocalDate resultDay;
         public final CollectionProvenance collectionProvenance;
         public final SpecimenStatus status;
         public final String previousRevision;
@@ -269,6 +270,14 @@ public final class PrepCreatinineResults {
         public Selection(PrepTestResults.Row projection, String visit, String source, String specimenIdentifier,
                          LocalDate collectionDay, CollectionProvenance collectionProvenance, SpecimenStatus status,
                          Result result, String revision, String previousRevision, boolean revisionAllowed) {
+            this(projection, visit, source, specimenIdentifier, collectionDay, collectionProvenance, status,
+                    result, revision, previousRevision, revisionAllowed, null);
+        }
+
+        public Selection(PrepTestResults.Row projection, String visit, String source, String specimenIdentifier,
+                         LocalDate collectionDay, CollectionProvenance collectionProvenance, SpecimenStatus status,
+                         Result result, String revision, String previousRevision, boolean revisionAllowed,
+                         LocalDate resultDay) {
             if (!projection.isCreatinine() || projection.marpLink != null
                     || StringUtils.isAnyBlank(projection.clientId, projection.rowId, projection.submissionId, visit, source, revision)
                     || (collectionDay == null) != (collectionProvenance == null)
@@ -286,6 +295,7 @@ public final class PrepCreatinineResults {
             this.source = source;
             this.specimenIdentifier = specimenIdentifier;
             this.collectionDay = collectionDay;
+            this.resultDay = resultDay;
             this.collectionProvenance = collectionProvenance;
             this.status = status;
             this.result = result;
@@ -306,6 +316,10 @@ public final class PrepCreatinineResults {
             return collectionDay == null ? unknown : FORM_DATE.print(collectionDay);
         }
 
+        public String resultDateLabel() {
+            return resultDay == null ? null : FORM_DATE.print(resultDay);
+        }
+
         public String identifierLabel(String unknown) {
             return StringUtils.defaultIfBlank(specimenIdentifier, unknown);
         }
@@ -322,6 +336,7 @@ public final class PrepCreatinineResults {
                     && Objects.equals(projectedDate, other.projectedDate)
                     && Objects.equals(projectedResult, other.projectedResult)
                     && Objects.equals(collectionDay, other.collectionDay)
+                    && Objects.equals(resultDay, other.resultDay)
                     && Objects.equals(collectionProvenance, other.collectionProvenance)
                     && Objects.equals(result, other.result);
         }

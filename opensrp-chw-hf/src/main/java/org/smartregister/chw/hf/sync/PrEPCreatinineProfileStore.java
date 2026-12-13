@@ -62,7 +62,8 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
             return new PrepCreatinineResults.Selection(row, origin.sourceVisitId, origin.sourceSubmissionId,
                     null, state.collectionDay == null ? null : LocalDate.parse(state.collectionDay),
                     state.collectionProof, status, state.resultSource == null ? null : state.resultSource.input,
-                    origin.revision, state.previousRevision, status == SpecimenStatus.COMPLETED);
+                    origin.revision, state.previousRevision, status == SpecimenStatus.COMPLETED,
+                    PrEPCreatinineRegistration.recordedResultDay(db, state));
         }
         PrepPendingCreatinine.RecordedWait wait = PrepPendingCreatinine.read(db, row);
         if (wait == null) {
@@ -90,7 +91,7 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
                     chosen.visit, chosen.source, chosen.row, chosen.revision);
             if (PrEPCreatinineSpecimens.revision(db, selected) == null) {
                 // Only the verified legacy wait above can adopt a ledger identity here.
-                PrEPCreatinineSpecimens.register(db, chosen.client, chosen.visit, chosen.source, chosen.row, null);
+                PrEPCreatinineSpecimens.registerFromProjection(db, selected, null, true);
             }
             Event event = resultEvent(selected, chosen.projectionSubmission, submission, now);
             PrEPCreatinineSpecimens.State committed = applyResult(db, selected, event.getFormSubmissionId(),
@@ -147,11 +148,10 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
                     selected.clientId, PrEP_FOLLOWUP_VISIT);
             if ("yes".equals(PrEPCreatinineRegistration.answer(primary, PrEPCreatinineCapture.CAPTURE))
                     && decode != null) {
-                PrEPCreatinineMutation.recoverLinkedRegistration(db, client, selected.sourceSubmissionId, decode);
+                PrEPCreatinineMutation.recoverLinkedRegistration(db, client, selected.sourceSubmissionId, decode, true);
             } else {
                 verifyOriginalWait(db, selected, original);
-                PrEPCreatinineSpecimens.register(db, client, selected.sourceVisitId, selected.sourceSubmissionId,
-                        rowId, null);
+                PrEPCreatinineSpecimens.registerFromProjection(db, selected, null, true);
             }
         }
         long recorded = payload.getLong("recorded");
