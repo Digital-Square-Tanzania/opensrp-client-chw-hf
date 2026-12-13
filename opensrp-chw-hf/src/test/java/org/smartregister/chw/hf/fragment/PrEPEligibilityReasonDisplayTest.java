@@ -38,7 +38,7 @@ public class PrEPEligibilityReasonDisplayTest {
                 "age below 15 years",
                 "HIV test is required at this visit and there is no result",
                 "HIV test result is not Negative",
-                "weight 35 kg or less",
+                "weight below 35 kg",
                 "symptoms of acute HIV infection");
     }
 
@@ -48,21 +48,21 @@ public class PrEPEligibilityReasonDisplayTest {
                 "umri chini ya miaka 15",
                 "kipimo cha VVU ni lazima katika hudhurio hili na hakuna majibu",
                 "majibu ya kipimo cha VVU si Hasi",
-                "uzito wa kg 35 au chini",
+                "uzito chini ya kilo 35",
                 "dalili za maambukizi mapya ya VVU");
     }
 
     @Test
     public void clearsRemovedReasonsInEnglish() {
         assertReasonRemoval(Locale.ENGLISH,
-                "Not eligible: weight 35 kg or less; symptoms of acute HIV infection",
+                "Not eligible: weight below 35 kg; symptoms of acute HIV infection",
                 "Not eligible: symptoms of acute HIV infection");
     }
 
     @Test
     public void clearsRemovedReasonsInKiswahili() {
         assertReasonRemoval(Locale.forLanguageTag("sw"),
-                "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU",
+                "Hastahili: uzito chini ya kilo 35; dalili za maambukizi mapya ya VVU",
                 "Hastahili: dalili za maambukizi mapya ya VVU");
     }
 

@@ -39,6 +39,11 @@ public final class PrEPScreeningWeightCriterion {
         if (kilograms.compareTo(ENTRY_MINIMUM_KG) < 0 || kilograms.compareTo(ENTRY_MAXIMUM_KG) > 0) {
             return Result.UNAVAILABLE_OR_INVALID;
         }
-        return kilograms.compareTo(ELIGIBILITY_BOUNDARY_KG) > 0 ? Result.PASSES_WEIGHT : Result.FAILS_WEIGHT;
+        return kilograms.compareTo(ELIGIBILITY_BOUNDARY_KG) >= 0 ? Result.PASSES_WEIGHT : Result.FAILS_WEIGHT;
+    }
+
+    static boolean isAtEligibilityMinimum(String measuredWeight) {
+        return measuredWeight != null && DECIMAL.matcher(measuredWeight).matches()
+                && new BigDecimal(measuredWeight).compareTo(ELIGIBILITY_BOUNDARY_KG) == 0;
     }
 }

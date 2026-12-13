@@ -38,7 +38,7 @@ public class PrEPInitiationSubmitGuardTest {
         addAnswer("prep_hiv_testing", "tested_received_results");
         addAnswer("prep_hiv_result", "negative");
         addAnswer("acute_hiv", "no");
-        addAnswer("client_weight", "60.0");
+        addAnswer("client_weight", "35.0");
         weight().setPreProcessedType("prep_initial_screening_disposition");
         weight().setPreProcessedJson(ELIGIBLE);
         stage();
@@ -80,7 +80,7 @@ public class PrEPInitiationSubmitGuardTest {
     @Test
     public void canonicalMarkerConflictingWithTheSavedWeightDoesNotInterceptSubmit() {
         event.getObs().removeIf(obs -> "client_weight".equals(obs.getFieldCode()));
-        addAnswer("client_weight", "35.0");
+        addAnswer("client_weight", "34.9");
         weight().setPreProcessedType("prep_initial_screening_disposition");
         weight().setPreProcessedJson(ELIGIBLE);
         stage();
@@ -89,7 +89,7 @@ public class PrEPInitiationSubmitGuardTest {
 
     @Test
     public void onlyTheExactSavedIneligibleScreeningQualifiesForTheAppointment() {
-        replaceAnswer("client_weight", "35.0");
+        replaceAnswer("client_weight", "34.9");
         addAnswer("should_initiate", "yes");
         weight().setPreProcessedType("prep_initial_screening_disposition");
         stage();

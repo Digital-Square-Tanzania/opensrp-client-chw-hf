@@ -320,7 +320,11 @@ public final class PrEPInitialScreeningReasons {
                 throw new IllegalStateException("Could not verify age on the original PrEP visit date");
             }
             boolean under15 = Years.yearsBetween(birthDate, serviceDay).getYears() < 15;
-            if (original == null || completedDisposition(under15, original) != Disposition.INELIGIBLE) {
+            Disposition originalDisposition = original == null ? null : completedDisposition(under15, original);
+            // The verified predecessor may have been saved when exactly 35 kg failed Screening.
+            boolean historicalWeightFailure = originalDisposition == Disposition.ELIGIBLE
+                    && PrEPScreeningWeightCriterion.isAtEligibilityMinimum(original.get(WEIGHT));
+            if (originalDisposition != Disposition.INELIGIBLE && !historicalWeightFailure) {
                 throw new IllegalStateException("The original PrEP Screening outcome is inconsistent");
             }
             disposition = completedDisposition(under15, answers);

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Treat 35 kg as meeting the PrEP Screening weight criterion and clarify the underweight message in English and Kiswahili (Facility #345–346, UCSW-513).
+
 - Warn next to verified PrEP creatinine clearance below 60 mL/min and require a new injectable route choice when a saved Oral selection becomes ineligible (Facility #352, UCSW-511).
 
 - Show the selected PrEP creatinine specimen’s original serum units, clearance, status and verified dates in localized Test Results cards (Facility #350, UCSW-502).

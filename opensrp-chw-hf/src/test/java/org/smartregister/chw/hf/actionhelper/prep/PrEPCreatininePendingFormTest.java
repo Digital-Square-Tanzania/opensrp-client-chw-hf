@@ -1151,42 +1151,60 @@ public class PrEPCreatininePendingFormTest {
     private void verifyMeasuredScreeningHandoff(String language) throws Exception {
         String weight = PrEPScreeningWeightCriterion.FIELD;
         String legacyWeight = PrEPScreeningWeightCriterion.LEGACY_FIELD;
+        String boundary = "sw".equals(language) ? "35.0" : "35";
+        String requestTest = "sw".equals(language)
+                ? "Omba kipimo cha serum creatinine kwa mteja huyu ili kulinda figo"
+                : "Request a serum creatinine test for this client to protect the kidneys";
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
-        Visit initial = draft("measured-screening", "returning_client", obs(weight, "35.01"),
+        Visit initial = draft("measured-screening", "returning_client", obs(weight, "35.0"),
                 obs(legacyWeight, "no"), obs("prep_status", "discontinued_quit"), obs("condoms_given", "no"));
         Visit below;
         try (Screening screening = launch(initial, "returning_client", language)) {
             var form = screening.form();
-            answerRenalPrerequisites(form);
+            EditText input = widget(form, EditText.class, weight, null);
+            assertEquals("35.0", input.getText().toString());
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            assertTrue(widget(form, RadioButton.class, "prep_known_kidney_disease", "no").isShown());
+            select(form, "prep_known_kidney_disease", "no");
+            select(form, "nephrotoxic_drugs", "no");
             for (String field : List.of("tested_hbv", "tested_hcv", "tested_crcl")) {
                 if (widget(form, RadioButton.class, field, "no").isShown()) {
                     chooseGlucoseFixture(form, field, "no");
                 }
             }
             finishEligibleAnswers(form);
-            EditText input = widget(form, EditText.class, weight, null);
-            input.setText("35.01");
+            for (String passing : List.of("35", "35.0", "35.1")) {
+                input.setText(passing);
+                settleGlucoseRules(form);
+                assertEquals(passing, "yes", field(form.getmJSONObject(), "should_initiate").getString("value"));
+                assertTrue(passing, visibleText(form, requestTest));
+            }
+            input.setText(boundary);
             settleGlucoseRules(form);
-            assertEquals("yes", field(form.getmJSONObject(), "should_initiate").getString("value"));
-            input.setText("35.0");
+            chooseGlucoseFixture(form, "acute_hiv", "yes");
+            assertEquals("no", field(form.getmJSONObject(), "should_initiate").getString("value"));
+            assertFalse(visibleText(form, requestTest));
+            chooseGlucoseFixture(form, "acute_hiv", "no");
+            input.setText("34.9");
             settleGlucoseRules(form);
             assertEquals("no", field(form.getmJSONObject(), "should_initiate").getString("value"));
-            input.setText("10");
-            settleGlucoseRules(form);
+            assertFalse(visibleText(form, requestTest));
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "no").isShown());
             below = screening.save();
         }
-        assertEquals("10", answer(below, weight));
+        assertEquals("34.9", answer(below, weight));
         assertEquals("no", answer(below, "should_initiate"));
         assertNull(answer(below, legacyWeight));
         assertTrue(details.getPrEPVisitDetails(below.getVisitId()).stream()
                 .noneMatch(row -> legacyWeight.equals(row.getVisitKey())));
 
-        Visit above;
+        Visit atMinimum;
         try (Screening screening = launch(below, "returning_client", language)) {
             var form = screening.form();
             EditText input = widget(form, EditText.class, weight, null);
-            assertEquals("10", input.getText().toString());
+            assertEquals("34.9", input.getText().toString());
             var fragment = (com.vijay.jsonwizard.fragments.JsonFormFragment)
                     form.getSupportFragmentManager().findFragmentById(com.vijay.jsonwizard.R.id.container);
             for (String invalid : List.of("", "9", "301", "3..5")) {
@@ -1199,16 +1217,18 @@ public class PrEPCreatininePendingFormTest {
                         .anyMatch(key -> key.endsWith(":" + weight)));
                 assertEquals(below.getFormSubmissionId(), screening.submission());
             }
-            input.setText("300");
+            input.setText(boundary);
             settleGlucoseRules(form);
             chooseGlucoseFixture(form, "acute_hiv", "no");
-            above = screening.save();
+            atMinimum = screening.save();
         }
-        assertEquals("300", answer(above, weight));
-        assertEquals("yes", answer(above, "should_initiate"));
-        assertNull(answer(above, legacyWeight));
-        try (Screening screening = launch(above, "returning_client", language)) {
-            assertEquals("300", widget(screening.form(), EditText.class, weight, null).getText().toString());
+        assertEquals(boundary, answer(atMinimum, weight));
+        assertEquals("yes", answer(atMinimum, "should_initiate"));
+        assertNull(answer(atMinimum, legacyWeight));
+        try (Screening screening = launch(atMinimum, "returning_client", language)) {
+            assertEquals(boundary, widget(screening.form(), EditText.class, weight, null).getText().toString());
+            settleGlucoseRules(screening.form());
+            assertTrue(visibleText(screening.form(), requestTest));
             screening.cancel();
             var visitType = mock(BaseKvpVisitAction.class);
             when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
@@ -1218,13 +1238,13 @@ public class PrEPCreatininePendingFormTest {
             assertTrue(screening.host.error, screening.host.closedAfterSubmit);
         }
         Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
-        assertEquals(above.getVisitId(), submitted.getVisitId());
-        assertNotEquals(above.getFormSubmissionId(), submitted.getFormSubmissionId());
+        assertEquals(atMinimum.getVisitId(), submitted.getVisitId());
+        assertNotEquals(atMinimum.getFormSubmissionId(), submitted.getFormSubmissionId());
         assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
         processGlucoseFixture(submitted);
         Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
         assertTrue(processed.getProcessed());
-        assertEquals("300", answer(processed, weight));
+        assertEquals(boundary, answer(processed, weight));
         assertEquals("yes", answer(processed, "should_initiate"));
         assertNull(answer(processed, legacyWeight));
     }
@@ -1712,6 +1732,7 @@ public class PrEPCreatininePendingFormTest {
         var prior = savedIssue349Result("issue-352-low", today.minusMonths(2), "umol_l", "150");
         try (Screening screening = openIssue348Screening(language, "no")) {
             var form = screening.form();
+            widget(form, EditText.class, "client_weight", null).setText("35.0");
             select(form, "nephrotoxic_drugs", "no");
             assertFalse(visibleText(form, warning));
             select(form, "prep_crcl_clinician_requested", "no");
@@ -1732,6 +1753,7 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(raw.isShown());
             assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
             Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "should_initiate"));
             assertEquals(prior.selection.revision, answer(saved, "prep_crcl_reused_result_revision"));
             assertNull(answer(saved, "prep_crcl_serum_mg_dl"));
             try (var reopened = launch(saved, "returning_client", language)) {
@@ -1763,6 +1785,7 @@ public class PrEPCreatininePendingFormTest {
         Visit waiting;
         try (Screening screening = openIssue348Screening(language, "no")) {
             var form = screening.form();
+            widget(form, EditText.class, "client_weight", null).setText("35");
             select(form, "nephrotoxic_drugs", "no");
             select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
@@ -1782,7 +1805,7 @@ public class PrEPCreatininePendingFormTest {
             var form = screening.form();
             select(form, GIVEN, "yes");
             select(form, "prep_crcl_serum_unit", "umol_l");
-            widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("75.8");
+            widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("44.2");
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(visibleText(form, "111 mL/min"));
             assertTrue(visibleText(form, eligible));
@@ -1798,7 +1821,7 @@ public class PrEPCreatininePendingFormTest {
             reading.setText("2001");
             PrEPScreeningPresentationTest.settle(form);
             assertFalse(visibleText(form, warning));
-            reading.setText("179");
+            reading.setText("104.4");
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(visibleText(form, "47 mL/min"));
             assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
@@ -1852,7 +1875,7 @@ public class PrEPCreatininePendingFormTest {
         try (var screening = launch(injectable, "returning_client", language)) {
             var form = screening.form();
             assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
-            widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("140.22");
+            widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("81.795");
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(visibleText(form, "60 mL/min"));
             assertFalse(visibleText(form, warning));
@@ -2605,6 +2628,9 @@ public class PrEPCreatininePendingFormTest {
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(widget(form, View.class, "prep_crcl_request_test", null).isShown());
             widget(form, EditText.class, "client_weight", null).setText("35");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(widget(form, View.class, "prep_crcl_request_test", null).isShown());
+            widget(form, EditText.class, "client_weight", null).setText("34.9");
             PrEPScreeningPresentationTest.settle(form);
             assertFalse(widget(form, View.class, "prep_crcl_request_test", null).isShown());
             widget(form, EditText.class, "client_weight", null).setText(kilograms);
@@ -3460,6 +3486,44 @@ public class PrEPCreatininePendingFormTest {
     @Test
     public void selectedHistorySaveRevalidatesDispositionAfterWeightChange() throws Exception {
         checkSelectedHistoryHivCorrection("weight", false, true);
+    }
+
+    @Test
+    public void correctingVerifiedHistoryAcceptsWeightsSavedUnderTheOldBoundary() throws Exception {
+        Event original = new Event();
+        original.setBaseEntityId(CLIENT);
+        original.setEventType(PrEP_FOLLOWUP_VISIT);
+        original.setFormSubmissionId("old-weight-boundary");
+        original.setEventDate(new Date(DateTimeUtils.currentTimeMillis()));
+        original.addObs(obs("visit_type", "new_client"));
+        original.addObs(obs("prep_hiv_testing", "tested_received_results"));
+        original.addObs(obs("prep_hiv_result", "negative"));
+        original.addObs(obs("acute_hiv", "no"));
+        original.addObs(obs("client_weight", "35.0"));
+        original.addObs(obs("should_initiate", "no"));
+        Visit previous = NCUtil.eventToVisit(original, "weight-history");
+        previous.setProcessed(true);
+        previous.setPreProcessedJson("");
+        var historicalWeight = previous.getVisitDetails().get("client_weight").get(0);
+        historicalWeight.setPreProcessedType("prep_initial_screening_disposition");
+        historicalWeight.setPreProcessedJson("{\"outcome\":\"INELIGIBLE\"}");
+        assertEquals(PrEPInitialScreeningReasons.Disposition.INELIGIBLE,
+                PrEPInitialScreeningReasons.completedHistoryDisposition(previous, previous.getVisitDetails()));
+
+        Event corrected = GSON.fromJson(previous.getJson(), Event.class);
+        corrected.setFormSubmissionId("corrected-weight-boundary");
+        corrected.getObs().removeIf(observation -> "should_initiate".equals(observation.getFormSubmissionField()));
+        corrected.addObs(obs("should_initiate", "yes"));
+        Visit replacement = NCUtil.eventToVisit(corrected, previous.getVisitId());
+        PrEPInitialScreeningReasons.recordCorrectedHistoryDisposition(visits, previous, replacement, corrected);
+
+        assertEquals(PrEPInitialScreeningReasons.Disposition.ELIGIBLE,
+                PrEPInitialScreeningReasons.savedDisposition(replacement, replacement.getVisitDetails()));
+        assertEquals("35.0", answer(replacement, "client_weight"));
+        assertEquals("35.0", answer(previous, "client_weight"));
+        assertEquals("no", answer(previous, "should_initiate"));
+        assertEquals(PrEPInitialScreeningReasons.Disposition.INELIGIBLE,
+                PrEPInitialScreeningReasons.completedHistoryDisposition(previous, previous.getVisitDetails()));
     }
 
     private void checkSelectedHistoryHivCorrection(String scenario, boolean changeSymptoms, boolean changeWeight)

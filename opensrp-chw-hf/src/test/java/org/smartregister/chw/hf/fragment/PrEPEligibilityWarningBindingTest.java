@@ -75,8 +75,8 @@ public class PrEPEligibilityWarningBindingTest {
             fixture.drain();
             boolean swahili = language.equals("sw");
             assertNote(page.warning, View.VISIBLE, swahili
-                    ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
-                    : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection");
+                    ? "Hastahili: uzito chini ya kilo 35; dalili za maambukizi mapya ya VVU"
+                    : "Not eligible: weight below 35 kg; symptoms of acute HIV infection");
             assertEquals(View.GONE, page.acute.getVisibility());
             assertEquals(View.GONE, page.eligible.getVisibility());
 
@@ -155,8 +155,8 @@ public class PrEPEligibilityWarningBindingTest {
             Page oldPage = fixture.mount();
             fixture.drain();
             String previousMessage = "sw".equals(language)
-                    ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
-                    : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection";
+                    ? "Hastahili: uzito chini ya kilo 35; dalili za maambukizi mapya ya VVU"
+                    : "Not eligible: weight below 35 kg; symptoms of acute HIV infection";
             assertNote(oldPage.warning, View.VISIBLE, previousMessage);
 
             fixture.write(SYNTHETIC_REASONS, "zero");

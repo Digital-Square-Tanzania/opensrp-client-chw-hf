@@ -10,15 +10,15 @@ import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeig
 
 public class PrEPScreeningWeightCriterionTest {
     @Test
-    public void validWeightsThroughThirtyFiveFailOnlyTheWeightCriterion() {
-        for (String weight : new String[]{"10", "010.0", "20", "30", "34.9", "34.999999999999999999", "35", "35.0", "35.000"}) {
+    public void validWeightsBelowThirtyFiveFailOnlyTheWeightCriterion() {
+        for (String weight : new String[]{"10", "010.0", "20", "30", "34.9", "34.999999999999999999"}) {
             assertEquals(weight, FAILS_WEIGHT, evaluate(weight));
         }
     }
 
     @Test
-    public void validWeightsStrictlyAboveThirtyFivePassTheWeightCriterion() {
-        for (String weight : new String[]{"35.000000000000000001", "35.1", "65", "250", "300", "300.000"}) {
+    public void validWeightsAtOrAboveThirtyFivePassTheWeightCriterion() {
+        for (String weight : new String[]{"35", "35.0", "35.000", "35.000000000000000001", "35.1", "65", "250", "300", "300.000"}) {
             assertEquals(weight, PASSES_WEIGHT, evaluate(weight));
         }
     }

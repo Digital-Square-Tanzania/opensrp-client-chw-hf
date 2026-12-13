@@ -339,13 +339,13 @@ public class PrEPScreeningPresentationTest {
                 assertEquals(sw ? "Uzito wa mteja (kg)" : "Client weight (kg)", weight.getString("hint"));
                 assertEquals(required, weight.getJSONObject("v_required").getString("err"));
                 answerOrdinaryEligibility(activity);
-                for (String valid : List.of("10", "30", "35.0", "35.01", "65", "300", "35.0")) {
+                for (String valid : List.of("10", "30", "34.9", "35", "35.0", "35.1", "65", "300", "35.0")) {
                     enter(activity, "client_weight", valid);
                     assertEquals(valid, weight.getString("value"));
                     if ("65".equals(valid)) {
                         assertTrue(row(activity, "kidney_disease").isShown());
                     }
-                    boolean passes = List.of("35.01", "65", "300").contains(valid);
+                    boolean passes = List.of("35", "35.0", "35.1", "65", "300").contains(valid);
                     assertEquals(valid, passes ? "yes" : "no", field(activity, "should_initiate").getString("value"));
                     assertEquals(valid, passes, row(activity, "acute_hiv").isShown());
                     assertEquals(valid, passes, row(activity, "prompt_for_prep_eligibility").isShown());
@@ -433,10 +433,10 @@ public class PrEPScreeningPresentationTest {
                 settle(activity);
                 assertInfoNotice(activity, guidance);
 
-                enter(activity, "client_weight", "35.0");
+                enter(activity, "client_weight", "34.9");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
-                enter(activity, "client_weight", "35.01");
+                enter(activity, "client_weight", "35.0");
                 select(activity, "acute_hiv", "no");
                 select(activity, "prep_hiv_result", "positive");
                 settle(activity);
@@ -473,13 +473,17 @@ public class PrEPScreeningPresentationTest {
                 settle(activity);
                 assertInfoNotice(activity, guidance);
 
-                enter(activity, "client_weight", "35");
+                enter(activity, "client_weight", "34.9");
                 select(activity, "acute_hiv", "yes");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
-                        ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
-                        : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection");
-                enter(activity, "client_weight", "60");
+                        ? "Hastahili: uzito chini ya kilo 35; dalili za maambukizi mapya ya VVU"
+                        : "Not eligible: weight below 35 kg; symptoms of acute HIV infection");
+                enter(activity, "client_weight", "35");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
+                        ? "Hastahili: dalili za maambukizi mapya ya VVU"
+                        : "Not eligible: symptoms of acute HIV infection");
                 select(activity, "acute_hiv", "no");
                 settle(activity);
                 assertInfoNotice(activity, guidance);
