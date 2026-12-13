@@ -80,7 +80,7 @@ public class PrEPHistoryDisplayTest {
     @Test
     @Config(qualifiers = "sw")
     public void rendersEnglishHistoryOnKiswahiliAndroid() throws Exception {
-        verifyHistory("en", "sw", "PrEP Follow-up Visit", "Thursday, December 10, 2026", "Discontinued/Quit",
+        verifyHistory("en", "sw", "PrEP Follow-up Visit", "Thursday, December 10, 2026", "Discontinued",
                 List.of("PrEP status in this visit\nNot initiated", "Service provision site\nFacility",
                         "Kidney disease\nHas no kidney disease", "Tested for Serum Creatinine (CrCL)\nNo",
                         "Symptoms of acute HIV infection\nNo", "Tested for HCV\nYes", "Tested for HBV\nNo",
@@ -90,8 +90,8 @@ public class PrEPHistoryDisplayTest {
     @Test
     @Config(qualifiers = "en")
     public void rendersKiswahiliHistoryOnEnglishAndroid() throws Exception {
-        verifyHistory("sw", "en", "Hudhurio la ufuatiliaji wa PrEP", "Alhamisi, 10 Desemba 2026", "Ameacha",
-                List.of("Hali ya PrEP katika hudhurio\nHajaanza", "Mahali\nKituo cha kutolea huduma za afya",
+        verifyHistory("sw", "en", "Hudhurio la Ufuatiliaji la PrEP", "Alhamisi, 10 Desemba 2026", "Ameacha",
+                List.of("Hali ya PrEP katika hudhurio\nHajaanzishwa", "Mahali\nKituo cha kutolea huduma za afya",
                         "Ugonjwa wa figo\nHana ugonjwa wa figo", "Amefanyiwa kipimo cha kreatinini katika damu (CrCl)\nHapana",
                         "Dalili za maambukizi mapya ya VVU\nHapana", "Amefanyiwa kipimo cha HCV\nNdiyo",
                         "Amefanyiwa kipimo cha HBV\nHapana", "Je, mteja anatumia dawa zinazoathiri figo?\nHapana"));

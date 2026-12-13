@@ -29,6 +29,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
@@ -463,6 +464,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         }
 
         private JSONObject getProjectedObservation(Visit visit, String field) throws JSONException {
+            return getProjectedObservation(visit, field, false);
+        }
+
+        private JSONObject getProjectedObservation(Visit visit, String field, boolean rejectDuplicates) throws JSONException {
             // Sync projection can omit detail JSON while retaining the source event on the same visit row.
             if (StringUtils.isBlank(visit.getJson())) {
                 return null;
@@ -481,12 +486,63 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 if (observation != null && (field.equals(observation.opt("formSubmissionField"))
                         || field.equals(observation.opt("fieldCode")))) {
                     if (match != null) {
+                        if (rejectDuplicates) {
+                            throw new JSONException("Duplicate saved observation for " + field);
+                        }
                         return null;
                     }
                     match = observation;
                 }
             }
             return match;
+        }
+
+        private String savedVisitTitleKey(Visit visit) {
+            if (isClientPrEPVisit(visit)) {
+                try {
+                    String status = savedTitleAnswer(visit, PrEPPreviousStart.STATUS);
+                    if (status == null) {
+                        // Older records may retain only one of the two Initiation radio fields.
+                        String primary = savedTitleAnswer(visit, PrEPPreviousStart.PRIMARY_STATUS);
+                        String alternate = savedTitleAnswer(visit, PrEPPreviousStart.ALTERNATE_STATUS);
+                        if (primary != null && alternate == null) {
+                            status = primary;
+                        } else if (primary == null && (PrEPPreviousStart.RE_START.equals(alternate)
+                                || PrEPPreviousStart.NOT_INITIATED.equals(alternate))) {
+                            status = alternate;
+                        }
+                    }
+                    if (PrEPPreviousStart.RE_START.equals(status)) {
+                        return "restart_visit";
+                    }
+                    if ((PrEPPreviousStart.INITIATED.equals(status) || PrEPPreviousStart.NOT_INITIATED.equals(status))
+                            && PrEPPreviousStart.NEW_CLIENT.equals(savedTitleAnswer(visit, VISIT_TYPE))) {
+                        return "initial_visit";
+                    }
+                } catch (JSONException e) {
+                    Timber.w(e);
+                }
+            }
+            // Retain the existing heading when the saved visit cannot establish Initial or Re-start.
+            return "follow_up_visit";
+        }
+
+        private String savedTitleAnswer(Visit visit, String field) throws JSONException {
+            // The selected event takes precedence. Only an absent field can fall back to a legacy selector.
+            if (StringUtils.isNotBlank(visit.getJson())) {
+                JSONObject observation = getProjectedObservation(visit, field, true);
+                return observation == null ? null : StringUtils.defaultString(singleObservationValue(observation, field));
+            }
+            List<VisitDetail> details = visit.getVisitDetails() == null ? null : visit.getVisitDetails().get(field);
+            if (details == null || details.isEmpty()) {
+                return null;
+            }
+            if (details.size() != 1 || !isSelectedDetail(visit, field, details.get(0))) {
+                return "";
+            }
+            VisitDetail detail = details.get(0);
+            return StringUtils.isBlank(detail.getJsonDetails()) ? StringUtils.trimToEmpty(detail.getDetails())
+                    : StringUtils.defaultString(getSavedAnswer(visit, field));
         }
 
         private void addLiteralRow(Context context, LinearLayout layout, int title, String value) {
@@ -536,7 +592,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
 
                     Visit selected = visits.get(x);
                     if (Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())) {
-                        String visitTitle = history.getString("follow_up_visit");
+                        String visitTitle = history.getString(savedVisitTitleKey(selected));
                         tvTitle.setText(selected.getDate() == null ? visitTitle
                                 : visitTitle + " " + visitDateFormat.format(selected.getDate()));
                     } else {

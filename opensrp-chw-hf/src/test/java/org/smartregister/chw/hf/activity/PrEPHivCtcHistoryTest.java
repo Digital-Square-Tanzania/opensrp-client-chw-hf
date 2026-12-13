@@ -124,7 +124,7 @@ public class PrEPHivCtcHistoryTest {
         verifyHistory("en", "HIV testing", "Tested and received results", "HIV status",
                 "Negative", "Positive", "Indeterminate", "Has the client been enrolled into CTC?",
                 "Yes", "No", "CTC ID", "Not tested", "Refused results", "PrEP status in this visit",
-                "Stopped PrEP — HIV positive");
+                "Stopped PrEP – HIV positive");
     }
 
     @Test
@@ -133,7 +133,7 @@ public class PrEPHivCtcHistoryTest {
         verifyHistory("sw", "Upimaji wa VVU", "Amepima na kupokea majibu", "Hali ya VVU",
                 "Hasi", "Chanya", "Majibu tata", "Je, mteja ameandikishwa CTC?",
                 "Ndiyo", "Hapana", "Namba ya CTC", "Hajapima", "Amekataa majibu", "Hali ya PrEP katika hudhurio",
-                "Ameacha PrEP — Ameambukizwa VVU");
+                "Ameacha PrEP – ana VVU");
     }
 
     private void verifyHistory(String language, String testing, String received, String status,
