@@ -341,28 +341,33 @@ public final class PrEPCreatinineRegistration {
                 }
                 return false;
             }
-            String visit = row.getString(0);
-            String submission = row.getString(1);
-            JSONObject visitEvent = new JSONObject(row.getString(2));
-            JSONObject primary = new JSONObject(row.getString(3));
-            if (row.moveToNext()) {
-                throw new IllegalStateException("Ambiguous original creatinine registration");
-            }
-            if (isLinked(companion) && (!visit.equals(companion.getDetails().get(LINK_VISIT))
-                    || !submission.equals(companion.getDetails().get(LINK_SUBMISSION)))) {
-                throw new IllegalStateException("The creatinine companion link disagrees with its local receipt");
-            }
-            if (answer(primary, PrEPCreatinineCapture.CAPTURE) == null
-                    && answer(visitEvent, PrEPCreatinineCapture.CAPTURE) == null && !targetsPending(companion)
-                    && !isLinked(companion)) {
-                return false;
-            }
-            if (!matches(visitEvent, client, submission)) {
-                throw new IllegalStateException("The original creatinine visit changed");
-            }
-            return applyCapture(db, companion, visit, submission, primary,
-                    key -> sameAnswer(db, visit, visitEvent, primary, key), true, null, false);
+            return applyFromReceipt(db, companion, client, row);
         }
+    }
+
+    private static boolean applyFromReceipt(SQLiteDatabase db, Event companion, String client, Cursor row)
+            throws JSONException {
+        String visit = row.getString(0);
+        String submission = row.getString(1);
+        JSONObject visitEvent = new JSONObject(row.getString(2));
+        JSONObject primary = new JSONObject(row.getString(3));
+        if (row.moveToNext()) {
+            throw new IllegalStateException("Ambiguous original creatinine registration");
+        }
+        if (isLinked(companion) && (!visit.equals(companion.getDetails().get(LINK_VISIT))
+                || !submission.equals(companion.getDetails().get(LINK_SUBMISSION)))) {
+            throw new IllegalStateException("The creatinine companion link disagrees with its local receipt");
+        }
+        if (answer(primary, PrEPCreatinineCapture.CAPTURE) == null
+                && answer(visitEvent, PrEPCreatinineCapture.CAPTURE) == null && !targetsPending(companion)
+                && !isLinked(companion)) {
+            return false;
+        }
+        if (!matches(visitEvent, client, submission)) {
+            throw new IllegalStateException("The original creatinine visit changed");
+        }
+        return applyCapture(db, companion, visit, submission, primary,
+                key -> sameAnswer(db, visit, visitEvent, primary, key), true, null, false);
     }
 
     public static boolean isCreatinine(Event event) {
