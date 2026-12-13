@@ -2,6 +2,7 @@ package org.smartregister.chw.hf.interactor;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -9,21 +10,33 @@ import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BEHAVIORAL
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT;
 
 import com.google.gson.Gson;
+import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
 import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.domain.VisitDetail;
+import org.smartregister.chw.kvp.util.Constants;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
+import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.domain.tag.FormTag;
+import org.smartregister.util.JsonFormUtils;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.TimeZone;
 
@@ -133,6 +146,90 @@ public class PrEPOtherServicesIecPrefillTest {
         assertEquals(4, launched.length());
         assertEquals(notice.toString(), launched.getJSONObject(2).toString());
         assertEquals(condoms.toString(), launched.getJSONObject(3).toString());
+    }
+
+    @Test
+    public void showsOneScreeningStyleWarningFirstInBothLanguages() throws Exception {
+        JSONObject screening = readAsset("prep_screening");
+        JSONObject screeningWarning = JsonFormUtils.getFieldJSONObject(
+                KvpJsonFormUtils.kvpFormFields(screening), "prep_hiv_test_required_first");
+        assertWarningInLanguage(screeningWarning, Locale.ENGLISH,
+                "Some answers were filled in from information already recorded. Check them and change if needed.");
+        assertWarningInLanguage(screeningWarning, Locale.forLanguageTag("sw"),
+                "Baadhi ya majibu yamejazwa kutoka kwenye taarifa zilizorekodiwa tayari. Yakague na uyabadilishe ikihitajika.");
+    }
+
+    @Test
+    public void hasNoDisplayedNoticeWhenThereAreNoSuggestions() throws Exception {
+        JSONObject prepared = readAsset("prep_other_services");
+        JSONObject launch = PrEPOtherServicesActionHelper.withMarpSuggestions(prepared, Map.of(), Map.of());
+        assertSame(prepared, PrEPOtherServicesIecPrefill.withSuggestion(launch, project()));
+        assertTrue(launch.has(NOTICE));
+        assertNull(JsonFormUtils.getFieldJSONObject(KvpJsonFormUtils.kvpFormFields(launch), NOTICE));
+    }
+
+    @Test
+    public void warningDoesNotCreateAnAnswerOrChangeSavedObservations() throws Exception {
+        JSONObject prepared = readAsset("prep_other_services");
+        JSONObject launch = withCondomAndIecSuggestions(prepared);
+        JSONArray fields = launch.getJSONObject("step1").getJSONArray("fields");
+        JSONObject warning = fields.getJSONObject(0);
+        assertEquals(NOTICE, warning.getString("key"));
+        assertFalse(warning.has("value"));
+        assertFalse(warning.has("options"));
+        assertFalse(warning.has("openmrs_entity_id"));
+
+        Event withNotice = saveAndReadBack(launch);
+        fields.remove(0);
+        Event withoutNotice = saveAndReadBack(launch);
+        assertEquals(GSON.toJsonTree(withoutNotice.getObs()), GSON.toJsonTree(withNotice.getObs()));
+        assertTrue(withNotice.getObs().stream().anyMatch(answer ->
+                CHANNELS.equals(answer.getFormSubmissionField()) && answer.getValues().equals(List.of("leaflets"))));
+        assertTrue(withNotice.getObs().stream().anyMatch(answer ->
+                "condoms_given".equals(answer.getFormSubmissionField()) && answer.getValues().equals(List.of("no"))));
+    }
+
+    private static void assertWarningInLanguage(JSONObject screeningWarning, Locale locale, String expectedText)
+            throws Exception {
+        JSONObject asset = readAsset("prep_other_services");
+        assertEquals("{{condom_prefill_notice}}", asset.getJSONObject(NOTICE).getString("text"));
+        ResourceBundle bundle = ResourceBundle.getBundle(asset.getString("properties_file_name"), locale);
+        JSONObject prepared = new JSONObject(
+                NativeFormLangUtils.getTranslatedStringWithDBResourceBundle(null, asset.toString(), bundle));
+        JSONObject iecOnly = PrEPOtherServicesIecPrefill.withSuggestion(prepared, project(leafletsRow()));
+        for (JSONObject launch : List.of(iecOnly, withCondomAndIecSuggestions(prepared))) {
+            JSONArray fields = launch.getJSONObject("step1").getJSONArray("fields");
+            JSONObject warning = fields.getJSONObject(0);
+            assertEquals(NOTICE, warning.getString("key"));
+            assertEquals(expectedText, warning.getString("text"));
+            assertEquals(screeningWarning.getString("type"), warning.getString("type"));
+            assertEquals(screeningWarning.getString("toaster_type"), warning.getString("toaster_type"));
+            assertFalse(launch.has(NOTICE));
+            assertEquals(prepared.getJSONObject("step1").getJSONArray("fields").length() + 1, fields.length());
+            for (int i = 1; i < fields.length(); i++) {
+                assertFalse(NOTICE.equals(fields.getJSONObject(i).getString("key")));
+            }
+        }
+    }
+
+    private static JSONObject withCondomAndIecSuggestions(JSONObject prepared) throws JSONException {
+        VisitDetail condoms = new VisitDetail();
+        condoms.setDetails("no");
+        JSONObject suggested = PrEPOtherServicesActionHelper.withMarpSuggestions(
+                prepared, Map.of("condoms_given", List.of(condoms)), Map.of());
+        return PrEPOtherServicesIecPrefill.withSuggestion(suggested, project(leafletsRow()));
+    }
+
+    private static Event saveAndReadBack(JSONObject form) throws JSONException {
+        JSONObject submitted = new JSONObject(form.toString());
+        Event event = JsonFormUtils.createEvent(KvpJsonFormUtils.kvpFormFields(submitted),
+                submitted.getJSONObject("metadata"), new FormTag(), CLIENT,
+                Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT, Constants.TABLES.PrEP_FOLLOWUP);
+        return GSON.fromJson(NCUtil.eventToVisit(event, "synthetic-prep-visit").getJson(), Event.class);
+    }
+
+    private static JSONObject readAsset(String name) throws Exception {
+        return new JSONObject(Files.readString(Path.of("src/main/assets/json.form", name + ".json")));
     }
 
     private static JSONObject preparedForm() throws JSONException {

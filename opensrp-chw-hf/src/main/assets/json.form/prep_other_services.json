@@ -4,7 +4,8 @@
   "properties_file_name": "prep_other_services",
   "prep_condom_prefill_notice": {
     "key": "prep_condom_prefill_notice",
-    "type": "label",
+    "type": "toaster_notes",
+    "toaster_type": "warning",
     "text": "{{condom_prefill_notice}}"
   },
   "entity_id": "",
