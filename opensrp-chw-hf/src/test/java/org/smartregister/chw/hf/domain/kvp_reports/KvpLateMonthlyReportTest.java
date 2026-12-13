@@ -388,6 +388,23 @@ public class KvpLateMonthlyReportTest {
                 new Object[]{id, timestamp});
     }
 
+    @Test
+    public void hivClosureCountsOnePostedClientInItsVisitMonth() throws Exception {
+        client("first-positive", "pwid");
+        sqlite.execSQL("INSERT INTO ec_prep_followup VALUES "
+                + "('first-submission', 'first-positive', '30-12-2026', 'not_initiated', NULL, 'new_client', NULL)");
+        insertEvent("pending-active-closure", "2027-01-03 09:00:00");
+
+        // The existing ordinary quit and the first Screening positive do not feed 14b(i).
+        assertQuitCounts(report(DECEMBER), 1, 0);
+        projectQuit("pending-active-closure", "late", "31-12-2026", "[hiv_positive]");
+        projectQuit("pending-active-closure", "late", "31-12-2026", "[hiv_positive]");
+        projectQuit("same-active-client-copy", "late", "31-12-2026", "[hiv_positive]");
+        assertQuitCounts(report(DECEMBER), 2, 1);
+        assertQuitCounts(report(DECEMBER.plusMonths(1)), 1, 1); // Only its separate January client.
+        assertQuitCounts(report(DECEMBER), 2, 1);
+    }
+
     private void projectQuit(String id, String client, String serviceDay, String reason) {
         sqlite.execSQL("INSERT OR REPLACE INTO ec_prep_followup VALUES (?, ?, ?, 'discontinued_quit', ?, 'returning_client', NULL)",
                 new Object[]{id, client, serviceDay, reason});

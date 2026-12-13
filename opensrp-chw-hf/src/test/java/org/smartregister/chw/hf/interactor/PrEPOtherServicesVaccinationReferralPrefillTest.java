@@ -215,6 +215,15 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
         }
     }
 
+    @Test
+    public void currentEligibilityKeepsMatInOtherWithoutSuggestingPsychosocialOrPep() throws Exception {
+        JSONObject male = PrEPOtherServicesActionHelper.withCurrentServiceOptions(
+                prepared(), "Male", List.of(), Map.of());
+        Visit mat = source(SOURCE, "mat", "rch", "pep", "prep");
+        assertProjection(project("en", "sw", male, mat), Set.of("other"), null, "MAT");
+        assertProjection(project("sw", "en", male, mat), Set.of("other"), null, "Huduma za MAT");
+    }
+
     private static JSONObject field(JSONObject form, String key) throws Exception {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         for (int index = 0; index < fields.length(); index++) {

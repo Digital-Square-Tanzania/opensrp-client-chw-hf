@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Carry referrals from the same completed MARP visit day into PrEP Other Services and filter current education and referral options before applying suggestions. Preserve provider choices and historical codes (Facility #360 and #362, UCSW-495 and UCSW-500).
+
 - Use the agreed English and Kiswahili captions on the active PrEP HIV-positive closure action (Facility #355, UCSW-498).
 
 - Keep PrEP clients due for required HIV testing without booking a refill. Read the confirmed HIV result when determining who can receive further PrEP services (Facility #354–355, UCSW-498).

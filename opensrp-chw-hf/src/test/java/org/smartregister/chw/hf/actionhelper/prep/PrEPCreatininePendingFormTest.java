@@ -36,7 +36,9 @@ import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
+import org.joda.time.DateTime;
 import org.joda.time.DateTimeUtils;
+import org.joda.time.DateTimeZone;
 import org.joda.time.LocalDate;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -113,6 +115,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
@@ -422,6 +425,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void processGlucoseFixture(Visit visit) throws Exception {
+        assertEquals(List.of(visit.getFormSubmissionId()), processPrEPFixture(visit));
+    }
+
+    private List<Object> processPrEPFixture(Visit visit) throws Exception {
         // Use the local manual-Process path with a SQLite queue and a projection boundary recorder.
         Class<?> writerType = Class.forName(PrEPVisitsUtil.class.getName() + "$EventWriter");
         Class<?> processorType = Class.forName(PrEPVisitsUtil.class.getName() + "$PendingProcessor");
@@ -444,7 +451,7 @@ public class PrEPCreatininePendingFormTest {
                 VisitRepository.class, Visit.class, writerType, processorType);
         process.setAccessible(true);
         process.invoke(null, visits, visit, writer, processor);
-        assertEquals(List.of(visit.getFormSubmissionId()), projected);
+        return projected;
     }
 
     private static void chooseGlucoseFixture(KvpJsonWizardFormActivity form, String key, String answer)
@@ -1190,6 +1197,64 @@ public class PrEPCreatininePendingFormTest {
             Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
             assertTrue(processed.getProcessed());
             assertEquals("positive", answer(processed, "prep_hiv_result"));
+        }
+    }
+
+    @Test
+    public void activeConfirmedHivPositiveSavesClosureAndProcessesItsLinkedEvent() throws Exception {
+        addSavedFollowUpColumns();
+        Instant now = Instant.now();
+        Instant previousDay = now.minusSeconds(86400);
+        clock(previousDay.toString());
+        String priorDate = PrEPScreeningHivHistory.clinicDay(previousDay.toEpochMilli()).toString("dd-MM-yyyy");
+        Visit prior = draft("active-prior-supply", "returning_client", obs("prep_status", "continuing"),
+                obs("prep_drug_offered", "tdf_ftc"), obs("prep_pills_number", "30"),
+                obs("prep_days_supplied", "30"), obs("prep_dispensing_date", priorDate));
+        String priorJson = new JSONObject(prior.getJson()).put("eventDate",
+                new DateTime(previousDay.toEpochMilli(), DateTimeZone.UTC).toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ"))
+                .toString();
+        db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
+                new Object[]{priorJson, prior.getVisitId()});
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{prior.getVisitId()});
+
+        clock(now.toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        try (Screening screening = launch(draft("positive-active", "returning_client"), "returning_client", "en")) {
+            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_result", "positive");
+            select(screening.form(), "prep_ctc_enrolled", "no");
+            Visit screened = screening.save();
+            assertEquals("positive", answer(screened, "prep_hiv_result"));
+            assertNull(answer(screened, "prep_status"));
+            assertScreeningOnlyActions(screening, false);
+
+            var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
+            var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
+            var stop = (BaseKvpVisitAction) actions.get("Stopped PrEP – HIV positive");
+            assertNotNull("The active closure action is available after Screening", stop);
+            var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+            var revision = new AtomicReference<String>();
+            interactor.saveDirectHivStop(stop, screened.getVisitId(), screened.getFormSubmissionId(),
+                    (result, visitId, submissionId) -> {
+                        outcome.set(result);
+                        revision.set(submissionId);
+                    });
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+            Visit stopped = visits.getPrEPVisit(CLIENT, screened.getVisitId(), revision.get());
+            assertEquals("discontinued_quit", answer(stopped, "prep_status"));
+            assertEquals("hiv_positive", answer(stopped, "reasons_stopping_prep"));
+            assertEquals("no", answer(stopped, "prep_ctc_enrolled"));
+            assertNull(answer(stopped, "next_visit_date"));
+            assertNull(answer(stopped, "prep_pills_number"));
+
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(stopped));
+            Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+            assertEquals(stopped.getVisitId(), submitted.getVisitId());
+            String primary = submitted.getFormSubmissionId();
+            String closure = UUID.nameUUIDFromBytes(("prep:closure:" + primary)
+                    .getBytes(StandardCharsets.UTF_8)).toString();
+            assertEquals(List.of(primary, closure), processPrEPFixture(submitted));
+            assertTrue(visits.getPrEPVisit(CLIENT, submitted.getVisitId(), primary).getProcessed());
         }
     }
 

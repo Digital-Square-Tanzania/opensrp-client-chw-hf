@@ -2,16 +2,31 @@ package org.smartregister.chw.hf.dao;
 
 import android.app.Application;
 import android.database.Cursor;
+import android.view.View;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
+import org.joda.time.DateTimeUtils;
 import org.joda.time.LocalDate;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.activity.PrEPProfileActivity;
+import org.smartregister.chw.hf.model.PrepRegisterFragmentModel;
+import org.smartregister.chw.hf.presenter.PrEPRegisterFragmentPresenter;
+import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
+import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.contract.KvpRegisterFragmentContract;
+import org.smartregister.chw.kvp.domain.MemberObject;
+import org.smartregister.chw.kvp.repository.VisitRepository;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,6 +38,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, manifest = Config.NONE, application = Application.class)
@@ -229,6 +247,115 @@ public class PrEPOverdueQueryTest {
         assertEquals(Arrays.asList("downloaded"), reportIds(CLINIC_DAY));
     }
 
+    @Test
+    public void confirmedPositiveKeepsProfileAndRegisterInAgreementAcrossPosting() throws Exception {
+        enroll("first");
+        enroll("active");
+        createEventSources();
+        addRegisterColumns();
+        save("active", 1, "05-12-2026", "01-01-2027", "continuing", null, "30");
+        local("first", "first-positive", "29-12-2026", 1, "not_initiated", null,
+                "tested_received_results", "positive", null);
+        local("active", "active-stop", "30-12-2026", 1, "discontinued_quit", null,
+                "tested_received_results", "positive", null);
+        org.json.JSONObject first = payload("first", "first-positive", "29-12-2026", "not_initiated",
+                null, "tested_received_results", "positive", null);
+        org.json.JSONObject active = payload("active", "active-stop", "30-12-2026", "discontinued_quit",
+                null, "tested_received_results", "positive", null);
+        add(active.getJSONArray("obs"), "reasons_stopping_prep", "hiv_positive");
+        db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = 'active-stop'", new Object[]{active.toString()});
+
+        KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
+        KvpLibrary library = mock(KvpLibrary.class);
+        VisitRepository visits = mock(VisitRepository.class);
+        when(visits.getReadableDatabase()).thenReturn(db);
+        when(library.visitRepository()).thenReturn(visits);
+        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", library);
+        DateTimeUtils.setCurrentMillisFixed(Instant.parse("2027-01-02T08:00:00Z").toEpochMilli());
+        try {
+            assertPositiveReadback("first", "not_initiated", "Not initiated", "Hajaanzishwa", true);
+            assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", true);
+            assertTrue(dueIds(CLINIC_DAY.minusDays(1)).isEmpty());
+            assertTrue(ids(PrEPOverdueQuery.select(CLINIC_DAY, PrEPSavedFollowUp.select(db, CLINIC_DAY)),
+                    "entity_id").isEmpty());
+            assertTrue(reportIds(CLINIC_DAY).isEmpty());
+
+            wire("PrEP Follow-up Visit", "first-positive", first);
+            wire("PrEP Follow-up Visit", "active-stop", active);
+            save("first", 2, "29-12-2026", null, "not_initiated", null, null);
+            save("active", 2, "30-12-2026", null, "discontinued_quit", "hiv_positive", null);
+            db.execSQL("UPDATE visits SET processed = 1");
+            db.execSQL("UPDATE ec_prep_register SET is_closed = 1 WHERE base_entity_id = 'active'");
+
+            assertPositiveReadback("first", "not_initiated", "Not initiated", "Hajaanzishwa", true);
+            assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", false);
+            assertTrue(dueIds(CLINIC_DAY.minusDays(1)).isEmpty());
+            assertTrue(ids(PrEPOverdueQuery.select(CLINIC_DAY, PrEPSavedFollowUp.select(db, CLINIC_DAY)),
+                    "entity_id").isEmpty());
+            assertTrue(reportIds(CLINIC_DAY).isEmpty());
+        } finally {
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", previous);
+            DateTimeUtils.setCurrentMillisSystem();
+        }
+    }
+
+    private void addRegisterColumns() {
+        db.execSQL("ALTER TABLE ec_prep_register ADD COLUMN id TEXT");
+        for (String field : List.of("unique_id", "phone_number", "other_phone_number")) {
+            db.execSQL("ALTER TABLE ec_family_member ADD COLUMN " + field + " TEXT");
+        }
+        for (String field : List.of("first_name", "primary_caregiver", "family_head", "village_town")) {
+            db.execSQL("ALTER TABLE ec_family ADD COLUMN " + field + " TEXT");
+        }
+    }
+
+    private void assertPositiveReadback(String id, String status, String english, String kiswahili,
+                                       boolean visibleInRegister) {
+        PrEPSavedFollowUp.Snapshot saved = PrEPSavedFollowUp.read(db, id, CLINIC_DAY);
+        assertEquals(status, saved.status);
+        assertTrue(saved.hivPositive);
+        PrepRegisterFragmentModel model = new PrepRegisterFragmentModel();
+        PrEPRegisterFragmentPresenter presenter = new PrEPRegisterFragmentPresenter(
+                mock(KvpRegisterFragmentContract.View.class), model, null);
+        String query = model.mainSelect(presenter.getMainTable(), presenter.getMainCondition())
+                + " AND ec_prep_register.base_entity_id = ?";
+        try (Cursor rows = db.rawQuery(query, new String[]{id})) {
+            assertEquals(visibleInRegister, rows.moveToFirst());
+            if (visibleInRegister) {
+                assertEquals(status, rows.getString(rows.getColumnIndexOrThrow("prep_status")));
+                assertFalse(rows.moveToNext());
+            }
+        }
+
+        for (String language : List.of("en", "sw")) {
+            RuntimeEnvironment.setQualifiers(language);
+            PrEPProfileActivity profile = Robolectric.buildActivity(PrEPProfileActivity.class).get();
+            MemberObject member = mock(MemberObject.class);
+            when(member.getBaseEntityId()).thenReturn(id);
+            ReflectionHelpers.setField(profile, "memberObject", member);
+            for (String field : List.of("prep_status", "textViewRecordKvp", "textViewContinue", "manualProcessVisit",
+                    "textViewVisitDone", "textViewVisitDoneEdit")) {
+                ReflectionHelpers.setField(profile, field, new TextView(profile));
+            }
+            for (String field : List.of("visitInProgress", "visitDone")) {
+                ReflectionHelpers.setField(profile, field, new RelativeLayout(profile));
+            }
+            ReflectionHelpers.callInstanceMethod(profile, "showInitiatedStatusForPrep",
+                    from(String.class, "prep"), from(String.class, id));
+            TextView badge = ReflectionHelpers.getField(profile, "prep_status");
+            assertEquals(language.equals("en") ? english : kiswahili, badge.getText().toString());
+            PrEPProfileVisitState staleOffer = ReflectionHelpers.callConstructor(PrEPProfileVisitState.class,
+                    from(PrEPProfileVisitState.Action.class, PrEPProfileVisitState.Action.PROVIDE),
+                    from(org.smartregister.chw.kvp.domain.Visit.class, null), from(boolean.class, false),
+                    from(String.class, id), from(LocalDate.class, CLINIC_DAY), from(String.class, "Africa/Dar_es_Salaam"));
+            ReflectionHelpers.callInstanceMethod(profile, "renderPrEPVisitActions",
+                    from(PrEPProfileVisitState.class, staleOffer));
+            TextView provide = ReflectionHelpers.getField(profile, "textViewRecordKvp");
+            assertFalse(provide.isEnabled());
+            assertEquals(View.GONE, provide.getVisibility());
+        }
+    }
+
     private void createEventSources() {
         db.execSQL("CREATE TABLE visits (visit_id, base_entity_id, form_submission_id, visit_type,"
                 + " visit_json, visit_date, created_at, updated_at, processed)");
@@ -246,7 +373,7 @@ public class PrEPOverdueQueryTest {
 
     private void wire(String type, String submission, org.json.JSONObject payload) {
         db.execSQL("INSERT INTO event VALUES (?,?,?,?,'2026-12-29T05:00:00+00:00')",
-                new Object[]{"downloaded", submission, type, payload.toString()});
+                new Object[]{payload.optString("baseEntityId"), submission, type, payload.toString()});
     }
 
     private org.json.JSONObject payload(String id, String submission, String day, String status, String appointment,
