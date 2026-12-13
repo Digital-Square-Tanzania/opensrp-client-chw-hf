@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep PrEP kidney screening available for clients taking medicines that affect the kidneys, and show localized creatinine reminders in Screening and Oral Initiation (Facility #348, UCSW-503).
+
 - Validate PrEP Screening serum creatinine against the selected unit, recheck the reading after a unit change, and show localized errors (Facility #347, UCSW-501).
 
 - Capture known kidney disease and serum creatinine in PrEP Screening, calculate read-only clearance, and show the applicable Oral reminder and recorded laboratory units (Facility #346, UCSW-499).

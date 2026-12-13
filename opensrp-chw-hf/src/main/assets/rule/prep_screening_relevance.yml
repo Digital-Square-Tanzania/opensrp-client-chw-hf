@@ -341,9 +341,9 @@ actions:
 name: step1_tested_crcl
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'
+condition: "(global_prep_crcl_serum_screening ? step1_prep_known_kidney_disease != ''
+                : (step1_nephrotoxic_drugs != '' && step1_nephrotoxic_drugs != 'yes'))
             && global_prep_crcl_pending_mode == ''
-            && (!global_prep_crcl_serum_screening || step1_prep_known_kidney_disease != '')
             && ((global_prep_crcl_ordinary && global_prep_crcl_numeric
                   && (global_prep_crcl_repeat_alert_applicable
                     ? global_prep_crcl_repeat_due
@@ -641,6 +641,16 @@ actions:
 name: step1_prep_crcl_request_test
 description: offer a test to otherwise eligible clients
 priority: 1
-condition: "global_prep_crcl_serum_screening && global_prep_crcl_pending_mode == '' && step1_tested_crcl == 'no' && step1_should_initiate == 'yes'"
+condition: "global_prep_crcl_serum_screening && global_prep_crcl_pending_mode == '' && step1_tested_crcl == 'no'
+            && step1_nephrotoxic_drugs == 'no' && step1_should_initiate == 'yes'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step1_prep_crcl_medicines_check
+description: show the medicines reminder after Not Screened
+priority: 1
+condition: "global_prep_crcl_serum_screening && global_prep_crcl_pending_mode == '' && step1_tested_crcl == 'no'
+            && step1_nephrotoxic_drugs == 'yes'"
 actions:
   - "isRelevant = true"

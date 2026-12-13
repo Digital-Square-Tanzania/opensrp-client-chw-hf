@@ -42,6 +42,9 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.clientandeventmodel.Obs;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -140,6 +143,67 @@ public class PrEPPreferredTypeFormTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void issue348RendersBothBilingualMedicinesRemindersOnlyForOral() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            boolean sw = "sw".equals(language);
+            assertIssue348OralReminder(language, "no", "no", "", "prep_crcl_medicines_check",
+                    sw ? "Mteja anatumia dawa zinazoathiri figo: pima serum creatinine kabla ya kumpa PrEP ya vidonge."
+                            : "Client uses medicines that affect the kidneys: check serum creatinine before giving oral PrEP.");
+            assertIssue348OralReminder(language, "no", "yes", "no", "prep_crcl_medicines_pending",
+                    sw ? "Mteja anatumia dawa zinazoathiri figo na majibu ya creatinine bado yanasubiriwa: fuatilia majibu maabara."
+                            : "Client uses medicines that affect the kidneys and the creatinine result is still pending: follow up the result with the laboratory.");
+            assertIssue348OralReminder(language, "yes", "no", "", "prep_known_kidney_check",
+                    sw ? "Mteja ana ugonjwa wa figo unaojulikana: pima serum creatinine kabla ya kumpa PrEP ya vidonge."
+                            : "Client has known kidney disease: check serum creatinine before giving oral PrEP.");
+            assertIssue348OralReminder(language, "yes", "yes", "no", "prep_known_kidney_pending",
+                    sw ? "Mteja ana ugonjwa wa figo unaojulikana na majibu ya creatinine bado yanasubiriwa: fuatilia majibu maabara."
+                            : "Client has known kidney disease and the creatinine result is still pending: follow up the result with the laboratory.");
+            assertIssue348OralReminder(language, "no", "yes", "yes", "", "");
+        }
+    }
+
+    private void assertIssue348OralReminder(String language, String disease, String tested, String given,
+                                            String expectedKey, String expectedText) throws Exception {
+        var screening = new Event();
+        screening.addObs(screeningAnswer("prep_known_kidney_disease", disease));
+        screening.addObs(screeningAnswer("nephrotoxic_drugs", "yes"));
+        screening.addObs(screeningAnswer("tested_crcl", tested));
+        if (!given.isEmpty()) {
+            screening.addObs(screeningAnswer("crcl_result_given", given));
+        }
+        var form = translatedForm(language);
+        form.getJSONObject("global").put("prep_crcl_oral_reminder", PrEPCreatinineCapture.oralReminder(screening));
+        try (var controller = open(form)) {
+            var activity = controller.get();
+            select(activity, STATUS, "initiated");
+            next(activity);
+            PrEPScreeningPresentationTest.settle(activity);
+            var keys = List.of("prep_crcl_medicines_check", "prep_crcl_medicines_pending",
+                    "prep_known_kidney_check", "prep_known_kidney_pending");
+            select(activity, PREFERENCE, "oral_prep");
+            PrEPScreeningPresentationTest.settle(activity);
+            for (String key : keys) {
+                var reminder = (TextView) widget(activity, View.class, key, null).findViewById(R.id.toaster_notes_text);
+                assertEquals(key, key.equals(expectedKey), reminder.isShown());
+                if (key.equals(expectedKey)) {
+                    assertEquals(expectedText, reminder.getText().toString());
+                }
+            }
+            select(activity, DRUG, "tdf_ftc");
+            assertTrue(widget(activity, RadioButton.class, DRUG, "tdf_ftc").isChecked());
+            select(activity, PREFERENCE, "len_injection");
+            PrEPScreeningPresentationTest.settle(activity);
+            for (String key : keys) {
+                assertFalse(key, widget(activity, View.class, key, null).isShown());
+            }
+        }
+    }
+
+    private static Obs screeningAnswer(String key, String value) {
+        return new Obs("concept", "text", key, "", List.of(value), List.of(), null, key);
     }
 
     @Test

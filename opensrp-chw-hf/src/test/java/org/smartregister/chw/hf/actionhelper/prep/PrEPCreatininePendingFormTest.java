@@ -1519,6 +1519,146 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue348SavesAndReopensNotScreenedAndBindsTheMedicinesReminder() throws Exception {
+        String check = "Client uses medicines that affect the kidneys: check serum creatinine before giving oral PrEP.";
+        try (Screening screening = openIssue348Screening("en", "no")) {
+            var form = screening.form();
+            var fields = form.getmJSONObject().getJSONObject("step1").getJSONArray("fields");
+            int kidneyIndex = 0;
+            while (!"prep_known_kidney_disease".equals(fields.getJSONObject(kidneyIndex).getString("key"))) {
+                kidneyIndex++;
+            }
+            assertEquals("nephrotoxic_drugs", fields.getJSONObject(kidneyIndex + 1).getString("key"));
+            select(form, "nephrotoxic_drugs", "no");
+            select(form, "tested_crcl", "no");
+            assertTrue(widget(form, View.class, "prep_crcl_request_test", null).isShown());
+            select(form, "nephrotoxic_drugs", "yes");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "no").isChecked());
+            assertTrue(visibleText(form, check));
+            assertFalse(widget(form, View.class, "prep_crcl_request_test", null).isShown());
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "nephrotoxic_drugs"));
+            assertEquals("no", answer(saved, "tested_crcl"));
+            try (Screening reopened = launch(saved, "returning_client", "en")) {
+                assertTrue(widget(reopened.form(), RadioButton.class, "nephrotoxic_drugs", "yes").isChecked());
+                assertTrue(widget(reopened.form(), RadioButton.class, "tested_crcl", "no").isChecked());
+                assertTrue(visibleText(reopened.form(), check));
+            }
+            assertIssue348InitiationReminder(screening, "medicines_not_screened");
+        }
+    }
+
+    @Test
+    public void issue348SavesScreenedAndBindsThePendingMedicinesReminderInKiswahili() throws Exception {
+        try (Screening screening = openIssue348Screening("sw", "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "yes");
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+            select(form, "tested_crcl", "no");
+            String check = "Mteja anatumia dawa zinazoathiri figo: pima serum creatinine kabla ya kumpa PrEP ya vidonge.";
+            assertTrue(visibleText(form, check));
+            select(form, "tested_crcl", "yes");
+            assertFalse(visibleText(form, check));
+            select(form, "prep_crcl_collection_documented", "yes");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day",
+                    java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+            select(form, GIVEN, "no");
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "tested_crcl"));
+            assertEquals("no", answer(saved, GIVEN));
+            assertIssue348InitiationReminder(screening, "medicines_pending");
+        }
+    }
+
+    @Test
+    public void issue348PreservesTheExactWaitingSpecimenForAClientOnMedicines() throws Exception {
+        var original = pending("issue-348-original", "2026-12-02");
+        try (Screening screening = openIssue348Screening("en", "yes")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "yes");
+            assertFalse(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+            select(form, DISPOSITION, "waiting");
+            Visit saved = screening.save();
+            assertEquals(original.selection.revision, answer(saved, TARGET));
+            assertEquals("pending", PrEPCreatinineCapture.oralReminder(GSON.fromJson(saved.getJson(), Event.class)));
+            assertNull(preparedCompanion(saved));
+            assertSamePending(original);
+        }
+    }
+
+    @Test
+    public void issue348SavesAndReopensAvailableCreatinineWithMedicinesAndBindsNoReminder() throws Exception {
+        try (Screening screening = openIssue348Screening("en", "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "yes");
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+            select(form, "tested_crcl", "yes");
+            select(form, "prep_crcl_collection_documented", "yes");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day",
+                    java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+            select(form, GIVEN, "yes");
+            select(form, "prep_crcl_serum_unit", "umol_l");
+            var reading = widget(form, EditText.class, "prep_crcl_serum_umol_l", null);
+            reading.setText("2001");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(widget(form, View.class, "prep_crcl_estimated", null).isShown());
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_crcl_serum_umol_l",
+                    "Enter a creatinine result between 27 and 2000 µmol/L");
+            reading.setText("90");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(form, "93 mL/min"));
+            assertFalse(widget(form, EditText.class, "prep_crcl_lab_ml_min", null).isShown());
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "tested_crcl"));
+            assertEquals("yes", answer(saved, GIVEN));
+            assertEquals("umol_l", answer(saved, "prep_crcl_serum_unit"));
+            assertEquals("90", answer(saved, "prep_crcl_serum_umol_l"));
+            try (Screening reopened = launch(saved, "returning_client", "en")) {
+                assertTrue(visibleText(reopened.form(), "93 mL/min"));
+            }
+            assertIssue348InitiationReminder(screening, "");
+        }
+    }
+
+    private Screening openIssue348Screening(String language, String kidneyDisease) throws Exception {
+        // Align the fixture with the real clock used by the repository for same-day Screening details.
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        db.execSQL("UPDATE ec_family_member SET dob = ? WHERE base_entity_id = ?",
+                new Object[]{PrEPScreeningHivHistory.clinicDay().minusYears(26).toString(), CLIENT});
+        Screening screening = launch(draft("issue-348", "returning_client"), "returning_client", language);
+        var form = screening.form();
+        select(form, "diabetes_screening", "not_screened");
+        select(form, "hypertension_screening", "not_screened");
+        finishEligibleAnswers(form);
+        select(form, "prep_known_kidney_disease", kidneyDisease);
+        PrEPScreeningPresentationTest.settle(form);
+        return screening;
+    }
+
+    private void assertIssue348InitiationReminder(Screening screening, String expectedReminder) throws Exception {
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
+        var evaluate = PrEPVisitInteractor.class.getDeclaredMethod("evaluatePrEPInitiation", Map.class, String.class);
+        evaluate.setAccessible(true);
+        evaluate.invoke(interactor, VisitUtils.getVisitGroups(details.getPrEPVisitDetails(screening.visitId)),
+                "returning_client");
+        var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
+        var action = (BaseKvpVisitAction) actions.get(
+                RuntimeEnvironment.getApplication().getString(R.string.prep_initiation));
+        assertNotNull("Initiation action", action);
+        screening.host.open(interactor, action);
+        var shadow = Shadow.<ShadowActivity>extract(screening.host);
+        var request = shadow.getNextStartedActivityForResult();
+        while (request != null && request.requestCode != Constants.REQUEST_CODE_GET_JSON) {
+            request = shadow.getNextStartedActivityForResult();
+        }
+        assertNotNull("Initiation launch", request);
+        var form = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+        assertEquals(expectedReminder, form.getJSONObject("global").getString("prep_crcl_oral_reminder"));
+    }
+
+    @Test
     public void issue346PreservesTheSingleWaitingSpecimen() throws Exception {
         var original = pending("issue-346-original", "2026-12-02");
         try (Screening screening = launch(draft("issue-346-waiting", "returning_client"), "returning_client", "en")) {

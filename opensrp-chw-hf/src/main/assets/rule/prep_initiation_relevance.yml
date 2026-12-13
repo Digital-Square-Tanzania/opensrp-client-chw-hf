@@ -194,3 +194,19 @@ priority: 1
 condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'pending'"
 actions:
   - "isRelevant = true"
+
+---
+name: step2_prep_crcl_medicines_check
+description: show the medicines reminder below the Oral route when creatinine was not tested
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'medicines_not_screened'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_crcl_medicines_pending
+description: show the medicines reminder below the Oral route when the result is pending
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'medicines_pending'"
+actions:
+  - "isRelevant = true"

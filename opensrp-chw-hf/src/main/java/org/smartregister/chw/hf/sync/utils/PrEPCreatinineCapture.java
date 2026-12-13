@@ -184,13 +184,20 @@ public final class PrEPCreatinineCapture {
     }
 
     public static String oralReminder(Event screening) {
-        if (!"yes".equals(answer(screening, KNOWN_KIDNEY_DISEASE))) {
+        String kidney = answer(screening, KNOWN_KIDNEY_DISEASE);
+        boolean knownDisease = "yes".equals(kidney);
+        boolean medicines = "no".equals(kidney) && "yes".equals(answer(screening, "nephrotoxic_drugs"));
+        if (!knownDisease && !medicines) {
             return "";
         }
-        if ("no".equals(answer(screening, TESTED))) {
-            return "not_screened";
+        String tested = answer(screening, TESTED);
+        if ("no".equals(tested)) {
+            return knownDisease ? "not_screened" : "medicines_not_screened";
         }
-        return "yes".equals(answer(screening, TESTED)) && "no".equals(answer(screening, GIVEN)) ? "pending" : "";
+        if ("yes".equals(tested) && "no".equals(answer(screening, GIVEN))) {
+            return knownDisease ? "pending" : "medicines_pending";
+        }
+        return "";
     }
 
     static String serumWeight(String savedWeight, String visitWeight) {
@@ -216,8 +223,8 @@ public final class PrEPCreatinineCapture {
             return revision != null && !revision.isEmpty() && "returned".equals(disposition);
         }
         return (mode == null || mode.isEmpty()) && "yes".equals(tested) && "yes".equals(given)
-                && ("no_disease".equals(kidney) || "treated".equals(kidney) || "yes".equals(kidney) || "no".equals(kidney))
-                && "no".equals(nephrotoxicDrugs);
+                && ("yes".equals(kidney) || "no".equals(kidney)
+                    || ("no_disease".equals(kidney) || "treated".equals(kidney)) && "no".equals(nephrotoxicDrugs));
     }
 
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
@@ -233,11 +240,10 @@ public final class PrEPCreatinineCapture {
         String mode = global.optString(PENDING_MODE);
         boolean single = "single".equals(mode);
         String tested = answer(card, TESTED);
-        String nephrotoxic = answer(card, "nephrotoxic_drugs");
-        boolean captureAllowed = !"yes".equals(nephrotoxic)
-                && (global.optBoolean(SERUM_SCREENING)
-                    || !"not_treated".equals(answer(card, "kidney_disease")));
-        if (global.optBoolean(SERUM_SCREENING)) {
+        boolean serumScreening = global.optBoolean(SERUM_SCREENING);
+        boolean captureAllowed = serumScreening || (!"yes".equals(answer(card, "nephrotoxic_drugs"))
+                && !"not_treated".equals(answer(card, "kidney_disease")));
+        if (serumScreening) {
             // A retained treatment code belongs to the earlier observation.
             changed.remove("kidney_disease");
             card.getObs().removeIf(obs -> "kidney_disease".equals(obs.getFormSubmissionField()));

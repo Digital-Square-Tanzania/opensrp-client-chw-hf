@@ -420,6 +420,32 @@
         }
       },
       {
+        "key": "prep_crcl_medicines_check",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_medicines_check}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_medicines_pending",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_medicines_pending}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "prep_preferred_type_other_specification",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",

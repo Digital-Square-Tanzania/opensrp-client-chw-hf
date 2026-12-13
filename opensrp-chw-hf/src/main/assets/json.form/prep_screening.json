@@ -1159,54 +1159,6 @@
         }
       },
       {
-        "key": "prep_known_kidney_disease",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_known_kidney_disease",
-        "type": "native_radio",
-        "label": "{{prep_known_kidney_disease}}",
-        "options": [
-          {
-            "key": "yes",
-            "text": "{{prep_known_kidney_yes}}",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "yes"
-          },
-          {
-            "key": "no",
-            "text": "{{prep_known_kidney_no}}",
-            "openmrs_entity_parent": "",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "no"
-          }
-        ],
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_crcl_answer_required}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prep_known_kidney_check",
-        "type": "toaster_notes",
-        "text": "{{prep_known_kidney_check}}",
-        "toaster_type": "warning",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        }
-      },
-      {
         "key": "kidney_disease",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1307,6 +1259,41 @@
         }
       },
       {
+        "key": "prep_known_kidney_disease",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_known_kidney_disease",
+        "type": "native_radio",
+        "label": "{{prep_known_kidney_disease}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_known_kidney_yes}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_known_kidney_no}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_crcl_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "nephrotoxic_drugs",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1334,6 +1321,19 @@
           "value": "true",
           "err": "{{prep_hiv_answer_required}}"
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_known_kidney_check",
+        "type": "toaster_notes",
+        "text": "{{prep_known_kidney_check}}",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1867,6 +1867,19 @@
         "key": "prep_crcl_request_test",
         "type": "toaster_notes",
         "text": "{{prep_crcl_request_test}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_medicines_check",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_medicines_check}}",
         "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
