@@ -69,6 +69,8 @@ import timber.log.Timber;
 
 public class HfClientProcessor extends CoreClientProcessor {
 
+    private final ThreadLocal<Event> untrackedCreatinineProjection = new ThreadLocal<>();
+
     private HfClientProcessor(Context context) {
         super(context);
     }
@@ -314,7 +316,6 @@ public class HfClientProcessor extends CoreClientProcessor {
 
     private final ThreadLocal<Event> biomedicalProjection = new ThreadLocal<>();
     private final ThreadLocal<Event> otherServicesHistoryProjection = new ThreadLocal<>();
-    private final ThreadLocal<Event> untrackedCreatinineProjection = new ThreadLocal<>();
 
     private boolean projectOtherServicesHistory(EventClient eventClient, ClientClassification classification) throws Exception {
         Event event = eventClient.getEvent();
