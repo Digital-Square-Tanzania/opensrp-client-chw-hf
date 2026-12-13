@@ -158,8 +158,10 @@ public class PrEPScreeningPresentationTest {
                 assertInfoNotice(activity, "diabetes_normal", language.equals("sw")
                         ? "Amechunguzwa: hana kisukari" : "Screened: no diabetes");
                 assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "11.09");
+                assertWarningNotice(activity, "diabetes_high", prompt);
                 enter(activity, screenedGlucose, "11.1");
-                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertWarningNotice(activity, "diabetes_high", prompt);
                 assertGlucoseReferralBelowInput(activity, screenedGlucose, referral);
 
                 enter(activity, screenedGlucose, "35.1");
@@ -168,17 +170,17 @@ public class PrEPScreeningPresentationTest {
                 assertFalse(referral.isShown());
                 enter(activity, screenedGlucose, "12");
                 assertNull(input.getError());
-                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertWarningNotice(activity, "diabetes_high", prompt);
                 enter(activity, screenedGlucose, "6.4");
                 assertFalse(referral.isShown());
                 enter(activity, screenedGlucose, "12");
-                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertWarningNotice(activity, "diabetes_high", prompt);
 
                 select(activity, "diabetes_screening", "already_has_diabetes");
                 enter(activity, "diabetes_glucose_known", "11.0");
                 assertFalse(row(activity, "diabetes_high").isShown());
                 enter(activity, "diabetes_glucose_known", "11.1");
-                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertWarningNotice(activity, "diabetes_high", prompt);
                 assertGlucoseReferralBelowInput(activity, "diabetes_glucose_known", referral);
                 select(activity, "diabetes_screening", "not_screened");
                 settle(activity);
@@ -206,7 +208,7 @@ public class PrEPScreeningPresentationTest {
                 enter(activity, systolicKey, "150");
                 assertFalse(referral.isShown());
                 enter(activity, diastolicKey, "70");
-                assertProblemNotice(activity, "hypertension_high", prompt);
+                assertWarningNotice(activity, "hypertension_high", prompt);
                 assertBelowDiastolic(activity, diastolic, referral);
 
                 enter(activity, systolicKey, "140");
@@ -216,10 +218,10 @@ public class PrEPScreeningPresentationTest {
                 assertInfoNotice(activity, "hypertension_normal", kiswahili
                         ? "Amechunguzwa: hana shinikizo la juu la damu" : "Screened: no hypertension");
                 enter(activity, systolicKey, "141");
-                assertProblemNotice(activity, "hypertension_high", prompt);
+                assertWarningNotice(activity, "hypertension_high", prompt);
                 enter(activity, systolicKey, "140");
                 enter(activity, diastolicKey, "91");
-                assertProblemNotice(activity, "hypertension_high", prompt);
+                assertWarningNotice(activity, "hypertension_high", prompt);
 
                 enter(activity, systolicKey, "261");
                 assertEquals(kiswahili ? "Weka kipimo cha systolic kati ya 60 na 260 mmHg"
@@ -227,7 +229,7 @@ public class PrEPScreeningPresentationTest {
                 assertFalse(referral.isShown());
                 enter(activity, systolicKey, "150");
                 assertNull(systolic.getError());
-                assertProblemNotice(activity, "hypertension_high", prompt);
+                assertWarningNotice(activity, "hypertension_high", prompt);
                 enter(activity, diastolicKey, "201");
                 assertEquals(kiswahili ? "Weka kipimo cha diastolic kati ya 40 na 200 mmHg"
                         : "Enter a diastolic value between 40 and 200 mmHg", diastolic.getError());
@@ -239,7 +241,7 @@ public class PrEPScreeningPresentationTest {
                 assertFalse(referral.isShown());
                 enter(activity, systolicKey, "120");
                 assertNull(diastolic.getError());
-                assertProblemNotice(activity, "hypertension_high", prompt);
+                assertWarningNotice(activity, "hypertension_high", prompt);
                 enter(activity, diastolicKey, "");
                 assertFalse(referral.isShown());
 
