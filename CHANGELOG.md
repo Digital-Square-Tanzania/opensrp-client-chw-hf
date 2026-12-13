@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Validate Oral TDF/FTC days and pills dispensed, including the weekend or public-holiday confirmation and editable one-pill-per-day default (Facility #369, UCSW-522).
+
 - Save PrEP Not initiated directly from the reasons screen, show a localized error when no reason is selected, and allow visit Submit without Other Services for that decision (Facility #367, UCSW-519).
 
 - Carry same-day MARP pregnancy and hepatitis answers into PrEP Visit Type and Screening. Refresh carried answers after a MARP correction while preserving provider changes and historical codes (Facility #361, UCSW-516).

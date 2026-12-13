@@ -25,12 +25,14 @@ import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 import com.vijay.jsonwizard.utils.Utils;
 import com.vijay.jsonwizard.utils.ValidationStatus;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensingInputs;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
@@ -67,6 +69,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             Arrays.asList("poor_prep_adherence_reason", PrEPInitiationActionHelper.SIDE_EFFECTS);
     private final KvpScreeningJsonFormFragment formFragment;
     private boolean cleanupAndExit = false;
+    private PrEPOralDispensingInputs oralDispensingInputs;
 
     public KvpScreeningJsonFormFragmentPresenter(KvpScreeningJsonFormFragment formFragment, JsonFormInteractor jsonFormInteractor) {
         super(formFragment, jsonFormInteractor);
@@ -92,6 +95,9 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         clearNotScreenedCreatinineDate(api);
         PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
         super.validateAndWriteValues();
+        if (oralDispensingInputs != null) {
+            oralDispensingInputs.validate(formFragment, getInvalidFields(), Utils.getFieldKeyPrefix(mStepName, getStepTitle()));
+        }
     }
 
     @Override
@@ -232,6 +238,12 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
         try {
             mStepDetails = new JSONObject(step.toString());
+            if (isPrEPInitiationChecklistStep()) {
+                // Keep native required and numeric validation. Apply regimen-specific bounds to the mounted inputs.
+                JSONArray fields = mStepDetails.getJSONArray(FIELDS);
+                JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DAYS).remove("v_regex");
+                JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.PILLS).remove(V_MAX);
+            }
             formFragment.getJsonApi().setNextStep(mStepName);
         } catch (JSONException e) {
             Timber.e(e);
@@ -272,6 +284,13 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                                     });
                                 }
                             }
+                            if (isPrEPInitiationChecklistStep()) {
+                                formFragment.getJsonApi().getAppExecutors().mainThread().execute(() -> {
+                                    if (getView() != null && !cleanupAndExit) {
+                                        bindPrEPOralDispensingInputs();
+                                    }
+                                });
+                            }
                             String next = mStepDetails.optString(JsonFormConstants.NEXT);
                             formFragment.getJsonApi().setNextStep(next);
                             refreshPrEPInitiationNavigation();
@@ -280,6 +299,15 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                 });
             }
         });
+    }
+
+    private void bindPrEPOralDispensingInputs() {
+        JSONObject pills = JsonFormUtils.getFieldJSONObject(getView().getStep(mStepName).optJSONArray(FIELDS),
+                PrEPDispensing.PILLS);
+        int otherPillLimit = pills.optJSONObject(V_MAX).optInt(VALUE, 90);
+        Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
+        oralDispensingInputs = new PrEPOralDispensingInputs(formFragment.getJsonApi(), otherPillLimit,
+                ResourceBundle.getBundle("prep_initiation", locale));
     }
 
     private void dismissDialog(ProgressDialog dialog) {
@@ -383,6 +411,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
     @Override
     public void cleanUp() {
         cleanupAndExit = true;
+        oralDispensingInputs = null;
         super.cleanUp();
     }
 
@@ -418,6 +447,9 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         super.onCheckedChanged(button, isChecked);
         String checklistKey = getRequiredChecklistKey();
         Object changedKey = button.getTag(com.vijay.jsonwizard.R.id.key);
+        if (isChecked && oralDispensingInputs != null) {
+            oralDispensingInputs.radioChanged(changedKey, button.getTag(com.vijay.jsonwizard.R.id.childKey));
+        }
         if (isChecked && (PrEPPreviousStart.PRIMARY_STATUS.equals(changedKey)
                 || PrEPPreviousStart.ALTERNATE_STATUS.equals(changedKey))) {
             refreshPrEPInitiationNavigation();

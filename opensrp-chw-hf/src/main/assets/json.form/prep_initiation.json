@@ -46,6 +46,7 @@
     "prep_visit_type": "",
     "prep_supplied_appointment_day": "",
     "prep_exact_legacy_len": "no",
+    "prep_ordinary_side_effects": false,
     "prep_crcl_earlier_results_available": false,
     "prep_crcl_oral_reminder": "",
     "prep_crcl_initiation_low_clearance": false,
@@ -769,33 +770,6 @@
         }
       },
       {
-        "key": "prep_pills_number",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_pills_number",
-        "type": "edit_text",
-        "hint": "{{prep_pills_count_label}}",
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_pills_count_required}}"
-        },
-        "v_numeric": {
-          "value": "true",
-          "err": "{{prep_pills_count_required}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_initiation_relevance.yml"
-            }
-          }
-        },
-        "v_max": {
-          "value": "90",
-          "err": "{{prep_pills_max_90}}"
-        }
-      },
-      {
         "key": "prep_dispensing_date",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -835,6 +809,81 @@
           "value": "0*(?:[1-9][0-9]?|[12][0-9]{2}|3[0-5][0-9]|36[0-5])",
           "err": "{{prep_days_supplied_range}}"
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_oral_weekend_or_holiday",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_oral_weekend_or_holiday",
+        "type": "native_radio",
+        "label": "{{prep_oral_weekend_or_holiday}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_len_stock_out_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_len_stock_out_no}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_oral_confirmation_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_pills_number",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_pills_number",
+        "type": "edit_text",
+        "hint": "{{prep_pills_count_label}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_pills_count_required}}"
+        },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_pills_count_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "v_max": {
+          "value": "90",
+          "err": "{{prep_pills_max_90}}"
+        }
+      },
+      {
+        "key": "prep_oral_pills_help",
+        "type": "label",
+        "text": "{{prep_oral_pills_help}}",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

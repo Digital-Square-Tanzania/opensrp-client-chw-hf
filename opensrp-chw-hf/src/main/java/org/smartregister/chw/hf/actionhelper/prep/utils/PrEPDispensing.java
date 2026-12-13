@@ -131,7 +131,7 @@ public final class PrEPDispensing {
         }
     }
 
-    private static String value(Event event, String key) {
+    static String value(Event event, String key) {
         String value = null;
         if (event != null && event.getObs() != null) {
             for (Obs observation : event.getObs()) {

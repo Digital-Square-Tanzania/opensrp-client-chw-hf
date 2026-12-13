@@ -2619,6 +2619,74 @@ public class PrEPCreatininePendingFormTest {
         assertNull(answer(submitted, "prep_preferred_type"));
     }
 
+    @Test
+    public void issue369SavesAndReopensAnOralExtensionAndManualCountInEnglish() throws Exception {
+        assertOralDispensingDraft("en", true);
+    }
+
+    @Test
+    public void issue369SavesAndReopensAnAutomaticOralCountInKiswahili() throws Exception {
+        assertOralDispensingDraft("sw", false);
+    }
+
+    private void assertOralDispensingDraft(String language, boolean manual) throws Exception {
+        Visit draft = draft("oral-dispensing-" + language, "new_client", obs("client_weight", "60"),
+                obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
+                obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"));
+        Visit saved;
+        String pills = manual ? "190" : "185";
+        try (Screening visit = launch(draft, "new_client", language)) {
+            openInitiation(visit, "new_client");
+            try (var card = mountScreening(visit.host)) {
+                var form = card.get();
+                var clinicDate = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString());
+                PrEPOralDispensingFormTest.startOral(form, "initiated", clinicDate);
+                PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "185");
+                select(form, "prep_oral_weekend_or_holiday", "yes");
+                if (manual) {
+                    PrEPOralDispensingFormTest.change(form, "prep_pills_number", pills);
+                }
+                if (PrEPOralDispensingFormTest.input(form, "next_visit_date").isShown()) {
+                    PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date",
+                            clinicDate.plusDays(Integer.parseInt(pills)));
+                }
+                JSONObject result = PrEPPreferredTypeFormTest.save(form);
+                assertEquals(clinicDate.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")),
+                        PrEPPreferredTypeFormTest.field(result, "prep_dispensing_date").getString("value"));
+                visit.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(visit.host.error);
+            }
+            saved = visits.getPrEPVisit(CLIENT, visit.visitId, visit.submission());
+            assertNotEquals(draft.getFormSubmissionId(), saved.getFormSubmissionId());
+            assertEquals("oral_prep", answer(saved, "prep_preferred_type"));
+            assertEquals("tdf_ftc", answer(saved, "prep_drug_offered"));
+            assertEquals("185", answer(saved, "prep_days_supplied"));
+            assertEquals(pills, answer(saved, "prep_pills_number"));
+            assertEquals("yes", answer(saved, "prep_oral_weekend_or_holiday"));
+            assertEquals(Boolean.toString(manual), GSON.fromJson(saved.getJson(), Event.class).getDetails()
+                    .get("kituoniPrepOralPillsOverridden"));
+        }
+
+        try (Screening reopened = launch(saved, "new_client", language)) {
+            openInitiation(reopened, "new_client");
+            try (var card = mountScreening(reopened.host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                assertTrue(widget(form, RadioButton.class, "prep_preferred_type", "oral_prep").isChecked());
+                assertTrue(widget(form, RadioButton.class, "prep_drug_offered", "tdf_ftc").isChecked());
+                assertTrue(widget(form, RadioButton.class, "prep_oral_weekend_or_holiday", "yes").isChecked());
+                assertEquals("185", PrEPOralDispensingFormTest.input(form, "prep_days_supplied").getText().toString());
+                assertEquals(pills, PrEPOralDispensingFormTest.input(form, "prep_pills_number").getText().toString());
+                PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "180");
+                assertEquals(manual ? pills : "180",
+                        PrEPOralDispensingFormTest.input(form, "prep_pills_number").getText().toString());
+                assertFalse(widget(form, RadioButton.class, "prep_oral_weekend_or_holiday", "yes").isShown());
+            }
+        }
+    }
+
     private ShadowActivity.IntentForResult openIssue348Initiation(Screening screening) throws Exception {
         openInitiation(screening, "returning_client");
         return nextWizard(screening.host);

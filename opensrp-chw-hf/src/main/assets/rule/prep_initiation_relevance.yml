@@ -81,6 +81,27 @@ condition: "(step1_prep_status == 'initiated' || step1_prep_status == 'continuin
 actions:
   - "isRelevant = true"
 ---
+name: step2_prep_oral_weekend_or_holiday
+description: Confirm the oral dispensing extension
+priority: 1
+condition: "global_prep_ordinary_side_effects == true
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.needsConfirmation(org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.count(step2_prep_days_supplied.toString()))"
+actions:
+  - "isRelevant = true"
+---
+name: step2_prep_oral_pills_help
+description: Explain the default oral pill count
+priority: 1
+condition: "global_prep_ordinary_side_effects == true
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'"
+actions:
+  - "isRelevant = true"
+---
 name: step2_reasons_stopping_prep
 description: step2_reasons_stopping_prep
 priority: 1

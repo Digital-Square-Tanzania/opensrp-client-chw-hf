@@ -36,6 +36,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons.Disposition;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPLenStockOut;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPMedicineAdmission;
@@ -1033,6 +1034,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             copy.getJSONObject("global").put("prep_crcl_oral_reminder",
                                     PrEPCreatinineReuse.oralReminder(visitRepository(), selected, exactDraft, now.getTime()));
                         }
+                        PrEPOralDispensing.restoreOverride(copy, exactDraft);
                         PrEPVisitTypePrefill.prepareInitiation(copy, exactDraft);
                         PrEPCreatinineInitiation.prepare(copy, visitRepository(), selected, exactDraft,
                                 now.getTime());
@@ -1474,8 +1476,14 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     } else if (noSupply || PrEPLenStockOut.claimsNoSupply(event)) {
                         PrEPLenStockOut.clearOutcomeProof(cardFields);
                     }
+                    JSONObject prepared = new JSONObject(card.preparedForm);
+                    if (PrEPInitiationActionHelper.isOrdinaryInitiationForm(prepared)) {
+                        PrEPOralDispensing.prepareSave(event == null ? savedCard : event, savedCard,
+                                new JSONObject(card.savedForm));
+                        cardFields.add(PrEPOralDispensing.CONFIRMATION);
+                    }
                     PrEPCreatinineReuse.validateReuse(visitRepository(), previous, event, now.getTime());
-                    PrEPCreatinineInitiation.apply(savedCard, new JSONObject(card.preparedForm), visitRepository(),
+                    PrEPCreatinineInitiation.apply(savedCard, prepared, visitRepository(),
                             previous, now.getTime(), cardFields);
                 }
                 validateInitiationRoute(savedCard, previous, retained, now, zone);
@@ -1513,6 +1521,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
                 if (historyEdit) {
                     cardFields.remove(PrEPDispensing.PILLS);
+                    cardFields.remove(PrEPOralDispensing.CONFIRMATION);
                     cardFields.remove(PrEPLenStockOut.STOCK);
                     cardFields.remove(PrEPLenStockOut.NO_SUPPLY);
                 }
@@ -1725,9 +1734,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             cleared.addAll(Set.of("prep_preferred_type", "prep_preferred_type_other_specification"));
         }
         if (PrEPScreeningInjectableRestriction.hasOralDispensingChoice(event)) {
-            cleared.addAll(Set.of(PrEPDispensing.DRUG, PrEPDispensing.PILLS, PrEPDispensing.DATE, PrEPDispensing.DAYS));
+            cleared.addAll(Set.of(PrEPDispensing.DRUG, PrEPDispensing.PILLS, PrEPDispensing.DATE, PrEPDispensing.DAYS,
+                    PrEPOralDispensing.CONFIRMATION));
             if (event.getDetails() != null) {
                 event.getDetails().remove(PrEPSuppliedAppointment.ELAPSED_ADMISSION);
+                event.getDetails().remove(PrEPOralDispensing.PILLS_OVERRIDDEN);
             }
         }
         if (!cleared.isEmpty()) {
