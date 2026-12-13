@@ -144,16 +144,34 @@ public class PrEPScreeningPresentationTest {
     public void glucoseReferralUsesOnlyTheActiveReadingInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             String prompt = language.equals("sw")
-                    ? "Kiwango cha sukari kwenye damu kiko juu. Mpe mteja rufaa kwa uchunguzi zaidi."
-                    : "Blood glucose is high. Refer the client for further investigation.";
+                    ? "Mteja ana sukari nyingi kwenye damu, mpe rufaa kwa uchunguzi zaidi"
+                    : "The client has Hyperglycemia, refer for further investigation";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "screened");
-                enter(activity, "diabetes_glucose_screened", "11.0");
+                String screenedGlucose = "diabetes_glucose_screened";
+                View referral = row(activity, "diabetes_high");
+                EditText input = widget(activity, EditText.class, screenedGlucose, null);
+                enter(activity, screenedGlucose, "6.4");
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "11.0");
                 assertInfoNotice(activity, "diabetes_normal", language.equals("sw")
                         ? "Amechunguzwa: hana kisukari" : "Screened: no diabetes");
-                assertFalse(row(activity, "diabetes_high").isShown());
-                enter(activity, "diabetes_glucose_screened", "11.1");
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "11.1");
+                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertGlucoseReferralBelowInput(activity, screenedGlucose, referral);
+
+                enter(activity, screenedGlucose, "35.1");
+                assertEquals(language.equals("sw") ? "Weka kiwango cha sukari kati ya 0.6 na 35 mmol/L"
+                        : "Enter a blood glucose between 0.6 and 35 mmol/L", input.getError());
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "12");
+                assertNull(input.getError());
+                assertProblemNotice(activity, "diabetes_high", prompt);
+                enter(activity, screenedGlucose, "6.4");
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "12");
                 assertProblemNotice(activity, "diabetes_high", prompt);
 
                 select(activity, "diabetes_screening", "already_has_diabetes");
@@ -161,6 +179,7 @@ public class PrEPScreeningPresentationTest {
                 assertFalse(row(activity, "diabetes_high").isShown());
                 enter(activity, "diabetes_glucose_known", "11.1");
                 assertProblemNotice(activity, "diabetes_high", prompt);
+                assertGlucoseReferralBelowInput(activity, "diabetes_glucose_known", referral);
                 select(activity, "diabetes_screening", "not_screened");
                 settle(activity);
                 assertFalse(row(activity, "diabetes_high").isShown());
@@ -746,6 +765,23 @@ public class PrEPScreeningPresentationTest {
             }
         }
         return matches;
+    }
+
+    private static void assertGlucoseReferralBelowInput(KvpJsonWizardFormActivity activity, String inputKey,
+                                                         View referral) {
+        ViewGroup page = activity.findViewById(R.id.container);
+        page.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, page.getMeasuredWidth(), page.getMeasuredHeight());
+
+        View input = widget(activity, EditText.class, inputKey, null);
+        int[] inputPosition = new int[2];
+        int[] referralPosition = new int[2];
+        input.getLocationInWindow(inputPosition);
+        referral.getLocationInWindow(referralPosition);
+        assertTrue(referral.getHeight() > 0);
+        assertTrue("The high glucose referral should be below the reading",
+                referralPosition[1] >= inputPosition[1] + input.getHeight());
     }
 
     private static View row(KvpJsonWizardFormActivity activity, String key) {
