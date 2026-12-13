@@ -1845,6 +1845,46 @@ public class PrEPCreatininePendingFormTest {
         }
     }
 
+    @Test
+    public void issue350TypedProfileReadsOnlyTheExactSavedResultDayInBothUnits() throws Exception {
+        // The result day is independently attested by the primary event. The projection date is different.
+        LocalDate resultDay = LocalDate.parse("2026-11-26");
+        var store = new PrEPCreatinineProfileStore(db);
+        for (String unit : List.of("umol_l", "mg_dl")) {
+            String id = "profile-result-" + unit;
+            String raw = "umol_l".equals(unit) ? "150" : "1.7";
+            LocalDate documentedDay = "umol_l".equals(unit) ? resultDay : resultDay.plusDays(1);
+            var state = savedIssue349Result(id, documentedDay, unit, raw);
+            String source = state.selection.sourceSubmissionId;
+            String projection = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + source)
+                    .getBytes(StandardCharsets.UTF_8)).toString();
+            db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results "
+                            + "(entity_id, base_entity_id, form_submission_id, test_date, test_results, test_type)"
+                            + " VALUES (?, ?, ?, ?, 'less_than_60', 'crcl')",
+                    new Object[]{CLIENT, state.selection.specimenId, projection, "2026-11-28T11:00:00Z"});
+            var row = PrepTestResults.find(db, CLIENT, state.selection.specimenId, PrepTestResults.CRCL);
+            assertNotNull(row);
+            var typed = store.read(row);
+            assertEquals(state.selection.revision, typed.revision);
+            assertEquals(unit, typed.result.unit);
+            assertEquals(raw, typed.result.raw);
+            assertEquals("47", typed.result.displayedClearance());
+            assertEquals(documentedDay.toString("dd-MM-yyyy"), typed.resultDateLabel());
+
+            Visit sourceVisit = visits.getPrEPVisit(CLIENT, id, source);
+            Event undated = GSON.fromJson(sourceVisit.getJson(), Event.class);
+            undated.getObs().removeIf(item -> RESULT_DATE.equals(item.getFormSubmissionField()));
+            String undatedJson = new JSONObject(sourceVisit.getJson())
+                    .put("obs", new JSONArray(GSON.toJson(undated.getObs()))).toString();
+            db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = ?", new Object[]{undatedJson, id});
+            db.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?", new Object[]{undatedJson, source});
+            var reopened = store.read(row);
+            assertEquals(state.selection.revision, reopened.revision);
+            assertEquals(raw, reopened.result.raw);
+            assertNull("Do not substitute the projection, visit, or collection date", reopened.resultDateLabel());
+        }
+    }
+
     private PrEPCreatinineSpecimens.State savedIssue349Result(String id, LocalDate day, String unit, String raw, Obs... extra)
             throws Exception {
         long recorded = day.toDateTimeAtStartOfDay(org.joda.time.DateTimeZone.forID("Africa/Dar_es_Salaam"))
