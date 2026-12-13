@@ -57,6 +57,7 @@ import org.smartregister.Context;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.core.utils.CoreConstants;
 import org.smartregister.chw.hf.HealthFacilityApplication;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
@@ -513,12 +514,14 @@ public class KvpHepatitisTestResultsFragmentTest {
                     selections.get(call.<PrepTestResults.Row>getArgument(0).rowId));
             try (Fixture fixture = new Fixture(true)) {
                 fixture.bind(first.row, PrepTestResults.CRCL, null, first.projectedDate, "1", first.projectionSubmission);
-                assertCreatinineRow(fixture, first, "24-11-2026");
+                assertCreatinineRow(fixture, first, "Collection date · 24-11-2026\nSpecimen ID · lab-one");
                 fixture.bind(second.row, PrepTestResults.CRCL, null, second.projectedDate, "1", second.projectionSubmission);
-                assertCreatinineRow(fixture, second, "01-12-2026");
+                assertCreatinineRow(fixture, second, "Collection date · 01-12-2026\nSpecimen ID · lab-two");
                 fixture.bind("screening-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
                 assertEquals("Collection date unverified", fixture.row.testDate.getText().toString());
                 assertEquals(View.VISIBLE, fixture.row.itemView.findViewById(R.id.test_date_title).getVisibility());
+                assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+                assertEquals(1, fixture.row.testType.getMaxLines());
                 assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
             }
         });
@@ -528,19 +531,113 @@ public class KvpHepatitisTestResultsFragmentTest {
         PrepTestResults.Row projection = PrepTestResults.renderedCreatinine(
                 CLIENT_ID, row, "revision-" + row, LATE_EAT_WALL_TIME, null);
         return new PrepCreatinineResults.Selection(projection, "visit-" + row, "source-" + row,
-                specimen, collection, PrepCreatinineResults.CollectionProvenance.PROVIDER_DOCUMENTED,
+                specimen, collection, collection == null ? null
+                        : PrepCreatinineResults.CollectionProvenance.PROVIDER_DOCUMENTED,
                 PrepCreatinineResults.SpecimenStatus.PENDING, null, null, false);
     }
 
-    private static void assertCreatinineRow(Fixture fixture, PrepCreatinineResults.Selection selection, String day) {
-        assertEquals(fixture.row.itemView.getContext().getString(org.smartregister.chw.hf.R.string.prep_creatinine_specimen_label,
-                day, selection.specimenIdentifier), fixture.row.testDate.getText().toString());
-        assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+    private static void assertCreatinineRow(Fixture fixture, PrepCreatinineResults.Selection selection, String details) {
+        assertEquals(details, fixture.row.testDate.getText().toString());
+        assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
+        assertEquals("Waiting for result", fixture.row.testResult.getText().toString());
         assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
         Object tag = fixture.row.recordTestResults.getTag();
         assertSame(selection, ReflectionHelpers.getField(tag, "selection"));
         CommonPersonObjectClient client = ReflectionHelpers.getField(tag, "client");
         assertEquals(selection.row, client.getColumnmaps().get(DBConstants.KEY.ENTITY_ID));
+    }
+
+    @Test
+    @Config(application = SpecimenApplication.class)
+    public void prepCreatinineCardShowsDocumentedDetailsInEnglish() {
+        assertCreatinineCard("en", "Creatinine clearance (CrCl)", "Collection date", "Waiting for result",
+                "Serum creatinine result", "Result date");
+    }
+
+    @Test
+    @Config(application = SpecimenApplication.class)
+    public void prepCreatinineCardShowsDocumentedDetailsInKiswahili() {
+        assertCreatinineCard("sw", "Kiwango cha usafishaji wa creatinine (CrCl)", "Tarehe ya kuchukua sampuli",
+                "Inasubiri majibu", "Majibu ya Serum creatinine", "Tarehe ya majibu");
+    }
+
+    private void assertCreatinineCard(String language, String testName, String collectionLabel, String waitingLabel,
+                                      String serumLabel, String resultDateLabel) {
+        RuntimeEnvironment.setQualifiers("en");
+        selectLanguage(language);
+        SpecimenApplication application = ApplicationProvider.getApplicationContext();
+        LocalDate collected = new LocalDate(2026, 11, 24);
+        PrepCreatinineResults.Selection waiting = creatinineSelection("waiting", collected, null);
+        PrepCreatinineResults.Selection legacyWait = creatinineSelection("legacy-wait", null, null);
+        PrepCreatinineResults.Selection micromoles = serumSelection("umol_l", "150", "serum_cg", collected);
+        PrepCreatinineResults.Selection milligrams = serumSelection("mg_dl", "1.7", "serum_cg", collected);
+        PrepCreatinineResults.Selection legacySerum = serumSelection("mg_dl", "1.0", "serum", collected);
+        Map<String, PrepCreatinineResults.Selection> selections = Map.of(waiting.row, waiting, legacyWait.row, legacyWait,
+                micromoles.row, micromoles, milligrams.row, milligrams, legacySerum.row, legacySerum,
+                "wrong-row", waiting);
+        when(application.store.read(any())).thenAnswer(call ->
+                selections.get(call.<PrepTestResults.Row>getArgument(0).rowId));
+
+        try (Fixture fixture = new Fixture(true)) {
+            bindCreatinine(fixture, waiting);
+            assertEquals(testName, fixture.row.testType.getText().toString());
+            assertTrue(fixture.row.testType.getMaxLines() > 1);
+            assertCollectionDate(fixture, collectionLabel + " · 24-11-2026");
+            assertEquals(waitingLabel, fixture.row.testResult.getText().toString());
+            assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
+
+            bindCreatinine(fixture, legacyWait);
+            assertCollectionDate(fixture, null);
+            assertEquals(waitingLabel, fixture.row.testResult.getText().toString());
+
+            fixture.bind("wrong-row", PrepTestResults.CRCL, null, waiting.projectedDate, "1", waiting.projectionSubmission);
+            assertCollectionDate(fixture, null);
+            assertEquals(waitingLabel, fixture.row.testResult.getText().toString());
+            assertEquals(View.GONE, fixture.row.dueWrapper.getVisibility());
+
+            bindCreatinine(fixture, micromoles);
+            assertCollectionDate(fixture, collectionLabel + " · 24-11-2026");
+            assertEquals("CrCl 47 mL/min\n" + serumLabel + " 150 µmol/L\n" + resultDateLabel + " · 27-11-2026",
+                    fixture.row.testResult.getText().toString());
+            assertSame(micromoles, ReflectionHelpers.getField(fixture.row.recordTestResults.getTag(), "selection"));
+
+            bindCreatinine(fixture, milligrams);
+            assertEquals("CrCl 47 mL/min\n" + serumLabel + " 1.7 mg/dL\n" + resultDateLabel + " · 27-11-2026",
+                    fixture.row.testResult.getText().toString());
+            assertSame(milligrams, ReflectionHelpers.getField(fixture.row.recordTestResults.getTag(), "selection"));
+
+            bindCreatinine(fixture, legacySerum);
+            assertEquals("CrCl 60.00 mL/min\n" + serumLabel + " 1.0 mg/dL",
+                    fixture.row.testResult.getText().toString());
+
+            fixture.bind("category", PrepTestResults.CRCL, "less_than_60", LATE_EAT_WALL_TIME, "1", "legacy");
+            assertCollectionDate(fixture, null);
+            assertEquals("less_than_60", fixture.row.testResult.getText().toString());
+            assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
+        }
+    }
+
+    private static void bindCreatinine(Fixture fixture, PrepCreatinineResults.Selection specimen) {
+        fixture.bind(specimen.row, PrepTestResults.CRCL, specimen.projectedResult,
+                specimen.projectedDate, "1", specimen.projectionSubmission);
+    }
+
+    private static PrepCreatinineResults.Selection serumSelection(String unit, String raw, String method,
+                                                                 LocalDate collection) {
+        boolean legacy = "serum".equals(method);
+        String weight = legacy ? "60" : "61";
+        String age = legacy ? "68" : "28";
+        String sex = legacy ? "male" : "female";
+        String clearance = PrEPScreeningCreatinineResult.canonicalClearance(method, null, age, sex, weight,
+                unit, raw, raw);
+        PrepTestResults.Row projection = PrepTestResults.renderedCreatinine(CLIENT_ID, "row-" + method + "-" + unit,
+                "revision-" + method + "-" + unit, LATE_EAT_WALL_TIME, clearance);
+        PrepCreatinineResults.Result result = new PrepCreatinineResults.Result(method, unit, raw, weight, age, sex,
+                clearance, legacy ? "at_least_60" : "below_60");
+        return new PrepCreatinineResults.Selection(projection, "visit-" + method, "source-" + unit, null,
+                collection, PrepCreatinineResults.CollectionProvenance.PROVIDER_DOCUMENTED,
+                PrepCreatinineResults.SpecimenStatus.COMPLETED, result, "saved-" + method + "-" + unit, null, true,
+                legacy ? null : new LocalDate(2026, 11, 27));
     }
 
     private static void inEastAfricaTime(Runnable check) {

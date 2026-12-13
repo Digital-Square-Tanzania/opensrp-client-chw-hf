@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.fragment;
 import static org.smartregister.chw.cdp.util.DBConstants.KEY.FORM_SUBMISSION_ID;
 import static org.smartregister.chw.kvp.util.TimeUtils.getElapsedDays;
 
+import android.content.Context;
 import android.database.Cursor;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -117,6 +118,45 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             }
         }
 
+        boolean creatinine = PrepTestResults.CRCL.equals(type);
+        boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
+        boolean waiting = StringUtils.isBlank(result);
+        boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30
+                && (!creatinine || PrepTestResults.isCreatinineCategory(result));
+        PrepCreatinineResults.Selection exact = null;
+        if (creatinine && prepResult) {
+            try {
+                exact = PrepCreatinineResults.readSelected(PrepCreatinineResults.store(requireContext()),
+                        PrepTestResults.renderedCreatinine(row.get(DBConstants.KEY.BASE_ENTITY_ID),
+                                row.get(DBConstants.KEY.ENTITY_ID), row.get(FORM_SUBMISSION_ID), date, result));
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                Timber.w("Could not verify the displayed creatinine row");
+            }
+            if (exact != null) {
+                waiting = exact.status == PrepCreatinineResults.SpecimenStatus.PENDING;
+                editable = !waiting && exact.canEdit();
+            }
+        }
+        if (creatinine) {
+            bindCreatinineCard(holder, exact, result, waiting);
+        } else {
+            bindOtherResult(holder, row, type, result, testDate, prepResult);
+        }
+        holder.testType.setSingleLine(!creatinine);
+        holder.testType.setMaxLines(creatinine ? Integer.MAX_VALUE : 1);
+        holder.testResult.setSingleLine(!creatinine);
+        holder.testResult.setMaxLines(creatinine ? Integer.MAX_VALUE : 1);
+        holder.testResultsWrapper.setVisibility(waiting && !creatinine ? View.GONE : View.VISIBLE);
+        boolean showAction = waiting ? !creatinine || !prepResult || exact != null : editable;
+        holder.dueWrapper.setVisibility(showAction ? View.VISIBLE : View.GONE);
+        holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
+        holder.recordTestResults.setTag(exact == null ? client : new RenderedSpecimen(client, exact));
+        holder.recordTestResults.setTag(org.smartregister.chw.kvp.R.id.VIEW_ID, CLICK_VIEW_NORMAL);
+        holder.recordTestResults.setOnClickListener(registerActionHandler);
+    }
+
+    private void bindOtherResult(TestResultsViewProvider.RegisterViewHolder holder, Map<String, String> row,
+                                 String type, String result, DateTime testDate, boolean prepResult) {
         if (StringUtils.contains(type, PrepTestResults.HBV)) {
             holder.testType.setText(org.smartregister.chw.kvp.R.string.test_type_hepb);
         } else if (StringUtils.contains(type, PrepTestResults.HCV)) {
@@ -125,7 +165,6 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             holder.testType.setText(type);
         }
         boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
-        boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
         LocalDate collectionDay;
         if (!hepatitis) {
             collectionDay = testDate == null ? null : testDate.toLocalDate();
@@ -144,6 +183,9 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } else {
             holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
         }
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title).setVisibility(View.VISIBLE);
+        holder.testDate.setSingleLine(!showUnverifiedLabel);
+        holder.testDate.setMaxLines(showUnverifiedLabel ? Integer.MAX_VALUE : 1);
         if ("negative".equalsIgnoreCase(result)) {
             holder.testResult.setText(R.string.prep_hepatitis_negative);
         } else if ("positive".equalsIgnoreCase(result)) {
@@ -151,62 +193,44 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } else {
             holder.testResult.setText(result);
         }
-        boolean waiting = StringUtils.isBlank(result);
-        boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30
-                && (!PrepTestResults.CRCL.equals(type) || PrepTestResults.isCreatinineCategory(result));
-        boolean showSpecimen = false;
-        PrepCreatinineResults.Selection exact = null;
-        if (PrepTestResults.CRCL.equals(type)
-                && "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT))) {
-            try {
-                exact = PrepCreatinineResults.readSelected(PrepCreatinineResults.store(requireContext()),
-                        PrepTestResults.renderedCreatinine(row.get(DBConstants.KEY.BASE_ENTITY_ID),
-                                row.get(DBConstants.KEY.ENTITY_ID), row.get(FORM_SUBMISSION_ID), date, result));
-            } catch (IllegalArgumentException | IllegalStateException e) {
-                Timber.w("Could not verify the displayed creatinine row");
+    }
+
+    private void bindCreatinineCard(TestResultsViewProvider.RegisterViewHolder holder,
+                                   PrepCreatinineResults.Selection exact, String projectedResult, boolean waiting) {
+        Context localized = resultLabelContext(holder);
+        holder.testType.setText(localized.getString(R.string.prep_creatinine_test_type));
+
+        String day = exact == null ? null : exact.collectionLabel(null);
+        String identifier = exact == null ? null : exact.identifierLabel(null);
+        String details = day == null ? "" : localized.getString(R.string.prep_creatinine_collection_date, day);
+        if (identifier != null) {
+            details += (details.isEmpty() ? "" : "\n")
+                    + localized.getString(R.string.prep_creatinine_specimen_identifier, identifier);
+        }
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
+                .setVisibility(details.isEmpty() ? View.GONE : View.VISIBLE);
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title).setVisibility(View.GONE);
+        holder.testDate.setSingleLine(false);
+        holder.testDate.setMaxLines(Integer.MAX_VALUE);
+        holder.testDate.setText(details);
+
+        String display = projectedResult;
+        if (waiting) {
+            display = localized.getString(R.string.prep_creatinine_waiting_for_result);
+        } else if (exact != null && exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
+            display = localized.getString(R.string.prep_creatinine_lab_confirmed_lost);
+        } else if (exact != null && exact.result != null) {
+            display = localized.getString(R.string.prep_creatinine_card_clearance, exact.result.displayedClearance());
+            String serumReading = exact.result.serumReading();
+            if (serumReading != null) {
+                display += "\n" + localized.getString(R.string.prep_serum_creatinine_result, serumReading);
             }
-            if (exact != null || waiting) {
-                showSpecimen = true;
-                String unknownDate = getString(R.string.prep_creatinine_collection_unknown);
-                String unknownId = getString(R.string.prep_creatinine_identifier_unavailable);
-                holder.testDate.setText(getString(R.string.prep_creatinine_specimen_label,
-                        exact == null ? unknownDate : exact.collectionLabel(unknownDate),
-                        exact == null ? unknownId : exact.identifierLabel(unknownId)));
-                if (exact != null) {
-                    waiting = exact.status == PrepCreatinineResults.SpecimenStatus.PENDING;
-                    editable = !waiting && exact.canEdit();
-                    if (exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
-                        holder.testResult.setText(R.string.prep_creatinine_lab_confirmed_lost);
-                    } else if (exact.result != null) {
-                        String value = getString(R.string.prep_creatinine_clearance_label,
-                                exact.result.displayedClearance());
-                        String serumReading = exact.result.serumReading();
-                        if (serumReading != null) {
-                            value += "\n" + getString(R.string.prep_serum_creatinine_result, serumReading);
-                        }
-                        String dateLabel = exact.resultDateLabel();
-                        if (dateLabel != null) {
-                            value += "\n" + getString(R.string.prep_creatinine_result_date, dateLabel);
-                        }
-                        holder.testResult.setText(value);
-                    }
-                }
+            String resultDay = exact.resultDateLabel();
+            if (resultDay != null) {
+                display += "\n" + localized.getString(R.string.prep_creatinine_result_date, resultDay);
             }
         }
-        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title)
-                .setVisibility(showSpecimen ? View.GONE : View.VISIBLE);
-        boolean wrapDate = showSpecimen || showUnverifiedLabel;
-        holder.testDate.setSingleLine(!wrapDate);
-        holder.testDate.setMaxLines(wrapDate ? Integer.MAX_VALUE : 1);
-        holder.testResult.setSingleLine(!showSpecimen);
-        holder.testResult.setMaxLines(showSpecimen ? Integer.MAX_VALUE : 1);
-        holder.testResultsWrapper.setVisibility(waiting ? View.GONE : View.VISIBLE);
-        holder.dueWrapper.setVisibility((waiting || editable) && (!showSpecimen || exact != null)
-                ? View.VISIBLE : View.GONE);
-        holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
-        holder.recordTestResults.setTag(exact == null ? client : new RenderedSpecimen(client, exact));
-        holder.recordTestResults.setTag(org.smartregister.chw.kvp.R.id.VIEW_ID, CLICK_VIEW_NORMAL);
-        holder.recordTestResults.setOnClickListener(registerActionHandler);
+        holder.testResult.setText(display);
     }
 
     @Override
