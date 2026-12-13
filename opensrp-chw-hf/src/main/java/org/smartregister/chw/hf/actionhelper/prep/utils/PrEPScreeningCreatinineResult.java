@@ -22,6 +22,7 @@ public final class PrEPScreeningCreatinineResult {
     private static final String PREFIX = "prep_crcl_";
     private static final String LEGACY_RESULT = "crcl_results";
     private static final String SERUM = "serum";
+    public static final String SCREENING_SERUM = "serum_cg";
     private static final String LAB = "lab";
 
     private PrEPScreeningCreatinineResult() {
@@ -36,7 +37,9 @@ public final class PrEPScreeningCreatinineResult {
         global.put(PREFIX + "numeric", numeric);
         for (int index = fields.length() - 1; index >= 0; index--) {
             String key = fields.getJSONObject(index).getString("key");
-            if (numeric ? LEGACY_RESULT.equals(key) : key.startsWith(PREFIX)) {
+            if (numeric ? LEGACY_RESULT.equals(key)
+                    : key.startsWith(PREFIX) || "prep_known_kidney_disease".equals(key)
+                        || "prep_known_kidney_check".equals(key)) {
                 fields.remove(index);
             }
         }
@@ -55,11 +58,21 @@ public final class PrEPScreeningCreatinineResult {
 
     public static Map<String, String> serumEstimate(Object age, Object sex, Object weight, Object unit,
                                                     Object umol, Object mgDl) {
-        Clearance clearance = serum(age, sex, weight, unit, umol, mgDl);
+        return serumEstimate(SERUM, age, sex, weight, unit, umol, mgDl);
+    }
+
+    public static boolean isSerum(Object method) {
+        return SERUM.equals(method) || SCREENING_SERUM.equals(method);
+    }
+
+    public static Map<String, String> serumEstimate(Object method, Object age, Object sex, Object weight,
+                                                    Object unit, Object umol, Object mgDl) {
+        Clearance clearance = isSerum(method) ? serum(method, age, sex, weight, unit, umol, mgDl) : null;
         if (clearance == null) {
             return Collections.emptyMap();
         }
-        String display = clearance.numerator.divide(clearance.denominator, 2, RoundingMode.HALF_UP).toPlainString();
+        int places = SCREENING_SERUM.equals(method) ? 0 : 2;
+        String display = clearance.numerator.divide(clearance.denominator, places, RoundingMode.HALF_UP).toPlainString();
         // Native Form truncates interpolated template values at ".0". It renders HTML entities.
         return Collections.singletonMap("value", display.replace(".", "&#46;"));
     }
@@ -70,7 +83,7 @@ public final class PrEPScreeningCreatinineResult {
             BigDecimal clearance = positiveDecimal(lab);
             return clearance == null ? "" : classify(clearance.compareTo(BOUNDARY));
         }
-        Clearance clearance = SERUM.equals(method) ? serum(age, sex, weight, unit, umol, mgDl) : null;
+        Clearance clearance = isSerum(method) ? serum(method, age, sex, weight, unit, umol, mgDl) : null;
         return clearance == null ? ""
                 : classify(clearance.numerator.compareTo(BOUNDARY.multiply(clearance.denominator)));
     }
@@ -81,7 +94,7 @@ public final class PrEPScreeningCreatinineResult {
         if (LAB.equals(method)) {
             value = positiveDecimal(lab);
         } else {
-            Clearance estimate = SERUM.equals(method) ? serum(age, sex, weight, unit, umol, mgDl) : null;
+            Clearance estimate = isSerum(method) ? serum(method, age, sex, weight, unit, umol, mgDl) : null;
             value = estimate == null ? null : estimate.numerator.divide(estimate.denominator, MathContext.DECIMAL128);
         }
         return value == null ? null : value.stripTrailingZeros().toPlainString();
@@ -91,7 +104,8 @@ public final class PrEPScreeningCreatinineResult {
         return comparison < 0 ? "below_60" : "at_least_60";
     }
 
-    private static Clearance serum(Object age, Object sex, Object weight, Object unit, Object umol, Object mgDl) {
+    private static Clearance serum(Object method, Object age, Object sex, Object weight,
+                                   Object unit, Object umol, Object mgDl) {
         boolean micromoles = "umol_l".equals(unit);
         if (!micromoles && !"mg_dl".equals(unit)) {
             return null;
@@ -110,8 +124,12 @@ public final class PrEPScreeningCreatinineResult {
             return null;
         }
 
-        // For µmol/L, multiply the numerator by 88.4 instead of rounding an intermediate quotient.
         BigDecimal numerator = BigDecimal.valueOf(140 - years).multiply(new BigDecimal(kilograms));
+        if (micromoles && SCREENING_SERUM.equals(method)) {
+            BigDecimal factor = new BigDecimal(Constants.FEMALE.equals(registeredSex) ? "1.04" : "1.23");
+            return new Clearance(numerator.multiply(factor), measured);
+        }
+        // Earlier serum specimens were verified using the 88.4 conversion.
         if (micromoles) {
             numerator = numerator.multiply(CONVERSION);
         }

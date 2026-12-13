@@ -47,6 +47,7 @@
     "prep_supplied_appointment_day": "",
     "prep_exact_legacy_len": "no",
     "prep_crcl_earlier_results_available": false,
+    "prep_crcl_oral_reminder": "",
     "prep_len_stock_out_available": false,
     "prep_allergy_reminder": "{{prep_allergy_reminder}}",
     "prep_allergy_other": "{{prep_allergy_other}}"
@@ -384,6 +385,32 @@
           "value": "true",
           "err": "{{prep_preferred_type_required}}"
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_known_kidney_check",
+        "type": "toaster_notes",
+        "text": "{{prep_known_kidney_check}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_known_kidney_pending",
+        "type": "toaster_notes",
+        "text": "{{prep_known_kidney_pending}}",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

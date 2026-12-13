@@ -39,6 +39,7 @@ import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 
@@ -113,6 +114,32 @@ public class PrEPPreferredTypeFormTest {
         TextView stepTitle = activity.findViewById(R.id.step_title);
         assertTrue(stepTitle.isShown());
         assertEquals(heading, stepTitle.getText().toString());
+    }
+
+    @Test
+    public void issue346OnlyShowsCurrentKidneyRemindersForTheOralRoute() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            for (String expected : List.of("not_screened", "pending", "")) {
+                JSONObject form = translatedForm(language);
+                form.getJSONObject("global").put("prep_crcl_oral_reminder", expected);
+                try (var controller = open(form)) {
+                    KvpJsonWizardFormActivity activity = controller.get();
+                    select(activity, STATUS, "initiated");
+                    next(activity);
+                    PrEPScreeningPresentationTest.settle(activity);
+                    select(activity, PREFERENCE, "oral_prep");
+                    PrEPScreeningPresentationTest.settle(activity);
+                    assertEquals("not_screened".equals(expected),
+                            widget(activity, View.class, "prep_known_kidney_check", null).isShown());
+                    assertEquals("pending".equals(expected),
+                            widget(activity, View.class, "prep_known_kidney_pending", null).isShown());
+                    select(activity, PREFERENCE, "len_injection");
+                    PrEPScreeningPresentationTest.settle(activity);
+                    assertFalse(widget(activity, View.class, "prep_known_kidney_check", null).isShown());
+                    assertFalse(widget(activity, View.class, "prep_known_kidney_pending", null).isShown());
+                }
+            }
+        }
     }
 
     @Test

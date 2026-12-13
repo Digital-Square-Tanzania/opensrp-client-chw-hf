@@ -136,6 +136,33 @@ public class PrEPScreeningRenalLiveFormTest {
         }
     }
 
+    @Test
+    public void issue346ChangesClearanceWithWeightUnitAndResult() throws Exception {
+        JSONObject form = screening("en");
+        form.getJSONObject("global").put("prep_crcl_serum_screening", true)
+                .put("prep_crcl_entry_method", "serum_cg").put("prep_crcl_age", "28").put("prep_crcl_sex", "Female");
+        try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+            KvpJsonWizardFormActivity activity = controller.get();
+            enter(activity, "client_weight", "61");
+            select(activity, "prep_known_kidney_disease", "no");
+            assertFalse(note(activity, "prep_known_kidney_check").isShown());
+            select(activity, "nephrotoxic_drugs", "no");
+            select(activity, "tested_crcl", "yes");
+            select(activity, "crcl_result_given", "yes");
+            select(activity, "prep_crcl_serum_unit", "umol_l");
+            enter(activity, "prep_crcl_serum_umol_l", "150");
+            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47 mL/min"));
+            enter(activity, "client_weight", "62");
+            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("48 mL/min"));
+            enter(activity, "client_weight", "61");
+            select(activity, "prep_crcl_serum_unit", "mg_dl");
+            settle(activity);
+            assertFalse(note(activity, "prep_crcl_estimated").isShown());
+            enter(activity, "prep_crcl_serum_mg_dl", "1.7");
+            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47 mL/min"));
+        }
+    }
+
     private static JSONObject screening(String language) throws Exception {
         RuntimeEnvironment.setQualifiers(language);
         Application app = RuntimeEnvironment.getApplication();

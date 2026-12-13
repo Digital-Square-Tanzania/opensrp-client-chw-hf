@@ -178,3 +178,19 @@ priority: 1
 condition: "global_prep_len_stock_out_available && step1_prep_status == 'continuing' && step2_prep_len_stock_out == 'yes'"
 actions:
   - "isRelevant = true"
+
+---
+name: step2_prep_known_kidney_check
+description: show the current Screening reminder below the Oral route
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'not_screened'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_known_kidney_pending
+description: show the current Screening reminder below the Oral route
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'pending'"
+actions:
+  - "isRelevant = true"

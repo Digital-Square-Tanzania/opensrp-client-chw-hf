@@ -652,10 +652,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
                         .getTranslatedString(labels.toString(), context));
                 addLiteralRow(context, layout, localized.getString("result"),
-                        context.getString(R.string.prep_creatinine_clearance_label, result.clearanceMlMin));
-                if ("serum".equals(result.result.method)) {
-                    String unit = "umol_l".equals(result.result.unit) ? "µmol/L" : "mg/dL";
-                    addLiteralRow(context, layout, localized.getString("serum"), result.result.raw + " " + unit);
+                        context.getString(R.string.prep_creatinine_clearance_label, result.result.displayedClearance()));
+                String reading = result.result.serumReading();
+                if (reading != null) {
+                    addLiteralRow(context, layout, localized.getString("serum"), reading);
                 }
                 if (result.collectionDay != null) {
                     addLiteralRow(context, layout, localized.getString("date"),

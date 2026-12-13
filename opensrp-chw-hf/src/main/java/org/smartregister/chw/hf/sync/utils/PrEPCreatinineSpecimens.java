@@ -8,6 +8,7 @@ import android.database.Cursor;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.LocalDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 
 import java.math.BigDecimal;
@@ -336,7 +337,7 @@ public final class PrEPCreatinineSpecimens {
     private static State recordResult(SQLiteDatabase db, Selection selected, String documentedCollectionDay,
                                       String method, String canonicalClearance, ResultSource resultSource,
                                       boolean requiresSinglePending, PrepCreatinineResults.CollectionProvenance suppliedProof) {
-        if (!"lab".equals(method) && !"serum".equals(method)) {
+        if (!"lab".equals(method) && !PrEPScreeningCreatinineResult.isSerum(method)) {
             throw new IllegalArgumentException("Missing creatinine result method");
         }
         String numeric = numeric(canonicalClearance);

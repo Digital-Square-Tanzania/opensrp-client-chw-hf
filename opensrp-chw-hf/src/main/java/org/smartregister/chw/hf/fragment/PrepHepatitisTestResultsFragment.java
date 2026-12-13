@@ -180,6 +180,10 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                     } else if (exact.result != null) {
                         String value = getString(R.string.prep_creatinine_clearance_label,
                                 exact.result.displayedClearance());
+                        String serumReading = exact.result.serumReading();
+                        if (serumReading != null) {
+                            value += "\n" + getString(R.string.prep_serum_creatinine_result, serumReading);
+                        }
                         String dateLabel = exact.resultDateLabel();
                         if (dateLabel != null) {
                             value += "\n" + getString(R.string.prep_creatinine_result_date, dateLabel);

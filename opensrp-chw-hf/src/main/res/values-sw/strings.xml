@@ -1019,4 +1019,5 @@
     <string name="prep_original_appointment_window">Muda wa awali wa hudhurio</string>
     <string name="prep_original_appointment_window_dates">%1$s hadi %2$s</string>
     <string name="hivst_result_non_reactive">Hana viashiria</string>
+    <string name="prep_serum_creatinine_result">Majibu ya Serum creatinine %1$s</string>
 </resources>

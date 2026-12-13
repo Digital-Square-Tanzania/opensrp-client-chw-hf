@@ -127,7 +127,7 @@ public final class PrepCreatinineResults {
     public static void prepareForm(JSONObject form, Selection selection, LocalDate today) throws JSONException {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         Result previous = selection == null ? null : selection.result;
-        boolean serum = previous != null && "serum".equals(previous.method);
+        boolean serum = previous != null && PrEPScreeningCreatinineResult.isSerum(previous.method);
         for (int index = fields.length() - 1; index >= 0; index--) {
             JSONObject field = fields.getJSONObject(index);
             String key = field.getString("key");
@@ -201,8 +201,8 @@ public final class PrepCreatinineResults {
     }
 
     private static Result readResult(JSONArray fields, Result prior) throws JSONException {
-        boolean serum = prior != null && "serum".equals(prior.method);
-        String method = serum ? "serum" : "lab";
+        boolean serum = prior != null && PrEPScreeningCreatinineResult.isSerum(prior.method);
+        String method = serum ? prior.method : "lab";
         JSONObject legacySelector = findField(fields, METHOD);
         if (legacySelector != null && !method.equals(legacySelector.optString("value"))) {
             throw new IllegalArgumentException("The returned creatinine method differs from the selected specimen");
@@ -386,8 +386,18 @@ public final class PrepCreatinineResults {
         }
 
         public String displayedClearance() {
-            return "lab".equals(method) ? clearanceMlMin
-                    : new BigDecimal(clearanceMlMin).setScale(2, RoundingMode.HALF_UP).toPlainString();
+            if ("lab".equals(method)) {
+                return clearanceMlMin;
+            }
+            int places = PrEPScreeningCreatinineResult.SCREENING_SERUM.equals(method) ? 0 : 2;
+            return new BigDecimal(clearanceMlMin).setScale(places, RoundingMode.HALF_UP).toPlainString();
+        }
+
+        public String serumReading() {
+            if (!PrEPScreeningCreatinineResult.isSerum(method)) {
+                return null;
+            }
+            return raw + ("umol_l".equals(unit) ? " µmol/L" : " mg/dL");
         }
 
         private List<String> values() {

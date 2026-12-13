@@ -136,7 +136,9 @@ public final class PrEPCreatinineRestrictionEvidence {
         Answers answers = key -> currentAnswer(observations, details, selectedDraft, screeningDay, key);
         String kidneyCode = null;
         try {
-            kidneyCode = answers.read(KIDNEY);
+            if (answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE) == null) {
+                kidneyCode = answers.read(KIDNEY);
+            }
         } catch (JSONException | RuntimeException invalid) {
             // The numeric result and the diabetes assessment have their own evidence.
         }
@@ -225,7 +227,11 @@ public final class PrEPCreatinineRestrictionEvidence {
     public static Set<Reason> screeningReasons(JSONObject form, JSONObject history) {
         JSONArray fields = form.optJSONObject("step1").optJSONArray("fields");
         JSONObject global = form.optJSONObject("global");
-        String kidney = answer(fields, KIDNEY);
+        boolean serumScreening = global.optBoolean(PrEPCreatinineCapture.SERUM_SCREENING);
+        String kidney = answer(fields, serumScreening ? PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE : KIDNEY);
+        String method = global.optString(PrEPCreatinineCapture.ENTRY_METHOD, "lab");
+        String weight = PrEPScreeningCreatinineResult.SCREENING_SERUM.equals(method)
+                ? answer(fields, "client_weight") : global.optString(PrEPCreatinineCapture.SERUM_WEIGHT);
         String diabetes = answer(fields, "diabetes_screening");
         String glucose = answer(fields, "diabetes_glucose_screened");
         LocalDate day = LocalDate.parse(history.optString("day"));
@@ -236,9 +242,9 @@ public final class PrEPCreatinineRestrictionEvidence {
         if (global.optBoolean("prep_crcl_numeric") && PrEPCreatinineCapture.hasReturnedResult(mode,
                 global.optString("prep_crcl_opened_pending_revision"), answer(fields, TESTED), answer(fields, GIVEN), kidney,
                 answer(fields, "nephrotoxic_drugs"), answer(fields, PrEPCreatinineCapture.DISPOSITION))) {
-            outcome = PrEPScreeningCreatinineResult.outcome(global.optString(PrEPCreatinineCapture.ENTRY_METHOD, "lab"),
+            outcome = PrEPScreeningCreatinineResult.outcome(method,
                     answer(fields, "prep_crcl_lab_ml_min"), global.optString("prep_crcl_age"),
-                    global.optString("prep_crcl_sex"), global.optString(PrEPCreatinineCapture.SERUM_WEIGHT),
+                    global.optString("prep_crcl_sex"), weight,
                     answer(fields, "prep_crcl_serum_unit"), answer(fields, "prep_crcl_serum_umol_l"),
                     answer(fields, "prep_crcl_serum_mg_dl"));
             collected = global.optString("prep_crcl_opened_collection_day", null);
@@ -256,7 +262,7 @@ public final class PrEPCreatinineRestrictionEvidence {
                 || low && ("single".equals(mode) || "no".equals(answer(fields, DOCUMENTED))));
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         unresolved |= !outcome.isEmpty() && !hasCurrent;
-        if (PrEPScreeningKidneyTreatment.hasKnownDisease(kidney)
+        if ((!serumScreening && PrEPScreeningKidneyTreatment.hasKnownDisease(kidney))
                 || (hasCurrent ? low : !unresolved && history.optBoolean("low"))) {
             reasons.add(Reason.KIDNEY_DISEASE);
         }
@@ -341,7 +347,8 @@ public final class PrEPCreatinineRestrictionEvidence {
                 && onDay(row.getCreatedAt(), day) && onDay(row.getUpdatedAt(), day)
                 && !row.getUpdatedAt().before(row.getCreatedAt()) && value.equals(row.getDetails())
                 && match.equals(GSON.fromJson(row.getJsonDetails(), JsonObject.class)));
-        if (KIDNEY.equals(key) || TESTED.equals(key) || GIVEN.equals(key)
+        if (KIDNEY.equals(key) || PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE.equals(key)
+                || TESTED.equals(key) || GIVEN.equals(key)
                 || DOCUMENTED.equals(key) || "client_weight".equals(key)) {
             require(key.equals(text(match, "fieldCode")) && "concept".equals(text(match, "fieldType")));
         } else if (CLEARANCE.equals(key) || OUTCOME.equals(key) || CAPTURE.equals(key) || TARGET.equals(key)
@@ -355,7 +362,9 @@ public final class PrEPCreatinineRestrictionEvidence {
     private static Measurement currentMeasurement(VisitRepository repository, Visit visit, Answers answers,
                                                    LocalDate clinicDay) throws JSONException {
         String tested = answers.read(TESTED);
-        if (tested == null || "no".equals(tested) || "not_treated".equals(answers.read(KIDNEY))
+        if (tested == null || "no".equals(tested)
+                || (answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE) == null
+                    && "not_treated".equals(answers.read(KIDNEY)))
                 || "yes".equals(answers.read("nephrotoxic_drugs"))) {
             // Old drafts can retain children of a withdrawn test. Earlier verified results still apply.
             return null;

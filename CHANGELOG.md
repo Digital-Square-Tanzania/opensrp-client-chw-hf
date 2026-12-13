@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Capture known kidney disease and serum creatinine in PrEP Screening, calculate read-only clearance, and show the applicable Oral reminder and recorded laboratory units (Facility #346, UCSW-499).
+
 - Ask for the client's weight before the kidney questions in PrEP Screening and accept 10–300 kg with localized validation (Facility #345, UCSW-496).
 
 - Enforce one pending PrEP creatinine specimen across visits and sync replay. Keep exact Test Results reconciliation for historical duplicates and commit loss and replacement together (Facility #342, UCSW-490).

@@ -858,7 +858,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (selected != null && !exactEvent) {
                 return launch;
             }
-            PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved, context);
+            LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
+            PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved,
+                    verifiedDraftServiceDay(selected, now, zone, clinicDay), context);
             JSONObject global = launch.getJSONObject("global");
             global.put("prep_part18_ordinary_screening",
                     selected != null && PrEPVisitsUtil.usesCondomCompletion(selected)
@@ -969,6 +971,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         }
                     }
                     if (isExactSavedEvent(selected, exactDraft)) {
+                        if (isActiveOrdinaryDraft(selected, now, zone)
+                                && clinicDay.equals(verifiedDraftServiceDay(selected, now, zone, clinicDay))) {
+                            copy.getJSONObject("global").put("prep_crcl_oral_reminder",
+                                    PrEPCreatinineCapture.oralReminder(exactDraft));
+                        }
                         PrEPCreatinineInitiation.prepare(copy, visitRepository(), selected, exactDraft,
                                 now.getTime());
                     }
@@ -1322,8 +1329,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         visitId, now.getTime());
                 PrEPCreatinineCapture.prepareSave(savedCard, prepared,
                         cardFields, clinicDay, visitRepository().getReadableDatabase());
-                PrEPScreeningKidneyTreatment.prepareSave(savedCard, new JSONObject(card.preparedForm), new JSONObject(card.savedForm),
-                        cardFields, visitRepository(), memberObject.getBaseEntityId(), previous, now.getTime());
+                if (!prepared.getJSONObject("global").optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)) {
+                    PrEPScreeningKidneyTreatment.prepareSave(savedCard, prepared, new JSONObject(card.savedForm),
+                            cardFields, visitRepository(), memberObject.getBaseEntityId(), previous, now.getTime());
+                } else {
+                    cardFields.remove(PrEPScreeningKidneyTreatment.FIELD);
+                }
             }
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
                     && "no".equals(singleAnswer(savedCard, "tested_crcl"))) {
