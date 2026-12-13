@@ -22,6 +22,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -124,6 +125,42 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         restoredFormState = savedInstanceState;
         super.onCreate(savedInstanceState);
         restoredFormState = null;
+        if (isPrEPVisitForm()) {
+            resetFocus();
+        }
+    }
+
+    @Override
+    public void resetFocus() {
+        if (!isPrEPVisitForm()) {
+            super.resetFocus();
+            return;
+        }
+
+        // Native Forms calls resetFocus after mounting each page and normally focuses a 1 dp EditText.
+        // Give the wizard container initial focus so its editors can still take focus on deliberate input.
+        ViewGroup container = findViewById(R.id.container);
+        findViewById(R.id.default_focus_view).setVisibility(View.INVISIBLE);
+        container.setFocusableInTouchMode(true);
+        container.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        container.requestFocus();
+
+        InputMethodManager inputMethod = getSystemService(InputMethodManager.class);
+        if (inputMethod != null && container.getWindowToken() != null) {
+            inputMethod.hideSoftInputFromWindow(container.getWindowToken(), 0);
+        }
+    }
+
+    private boolean isPrEPVisitForm() {
+        JSONObject form = getmJSONObject();
+        if (form == null) {
+            return false;
+        }
+        String formName = form.optString(PROPERTIES_FILE_NAME);
+        return Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)
+                || Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
+                || Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
+                || Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName);
     }
 
     static boolean isPrEPInitiationForm(String payload) {
