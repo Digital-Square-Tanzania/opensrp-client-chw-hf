@@ -56,6 +56,8 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.core.utils.CoreConstants;
 import org.smartregister.chw.hf.HealthFacilityApplication;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.activity.AllClientsMemberProfileActivity;
 import org.smartregister.chw.hf.activity.AllClientsRegisterActivity;
 import org.smartregister.chw.hf.activity.HivstProfileActivity;

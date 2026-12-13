@@ -2,16 +2,16 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static com.vijay.jsonwizard.constants.JsonFormConstants.TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.ALTERNATE_STATUS;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.CONTINUING;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.DISCONTINUED_QUIT;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.INITIATED;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.NOT_INITIATED;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.PRIMARY_STATUS;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.RETURNING_CLIENT;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.RE_START;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.STATUS;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStart.VISITED_ANOTHER_FACILITY;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.ALTERNATE_STATUS;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.CONTINUING;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.DISCONTINUED_QUIT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.INITIATED;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.NOT_INITIATED;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.PRIMARY_STATUS;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.RETURNING_CLIENT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.RE_START;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.STATUS;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.VISITED_ANOTHER_FACILITY;
 
 import android.content.Context;
 
@@ -23,6 +23,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInjectionSiteSideEffects;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.dao.KvpDao;

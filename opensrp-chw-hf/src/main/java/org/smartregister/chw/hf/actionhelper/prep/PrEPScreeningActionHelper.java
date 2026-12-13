@@ -12,6 +12,15 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHepatitis;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHypertension;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.VisitDetail;
@@ -287,7 +296,7 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         }
     }
 
-    static boolean hivAllowsInitiation(String testing, String result, boolean testRequired) {
+    public static boolean hivAllowsInitiation(String testing, String result, boolean testRequired) {
         if (StringUtils.isBlank(testing)) {
             return true; // Retained Screening assessments predate the required question.
         }

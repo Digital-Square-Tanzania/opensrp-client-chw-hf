@@ -8,7 +8,7 @@ import org.joda.time.DateTimeZone;
 import org.joda.time.LocalDate;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.CollectionProvenance;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.SpecimenStatus;

@@ -2,7 +2,7 @@ package org.smartregister.chw.hf.sync;
 
 import org.json.JSONArray;
 import org.json.JSONException;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Result;
 
 import java.util.Arrays;

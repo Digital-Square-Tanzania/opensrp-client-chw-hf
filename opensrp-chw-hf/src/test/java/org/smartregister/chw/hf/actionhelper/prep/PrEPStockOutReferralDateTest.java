@@ -20,6 +20,8 @@ import org.mvel2.MVEL;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPLenStockOut;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.chw.kvp.domain.Visit;

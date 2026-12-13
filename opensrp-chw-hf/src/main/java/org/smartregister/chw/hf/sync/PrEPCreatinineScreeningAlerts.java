@@ -10,8 +10,8 @@ import org.joda.time.LocalDate;
 import org.joda.time.format.DateTimeFormat;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningDiabetes;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 

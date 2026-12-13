@@ -13,9 +13,9 @@ import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTe
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.translatedForm;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.widget;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.DATE_FIELD;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointment.GUIDANCE_FIELD;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointmentTest.evidence;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment.DATE_FIELD;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment.GUIDANCE_FIELD;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
 import android.app.Application;
@@ -41,6 +41,9 @@ import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPSuppliedAppointmentTest.Fixture;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;

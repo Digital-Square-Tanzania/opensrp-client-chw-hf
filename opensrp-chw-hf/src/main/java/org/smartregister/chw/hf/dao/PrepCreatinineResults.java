@@ -9,7 +9,7 @@ import org.joda.time.format.DateTimeFormatter;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 
 import java.io.Serializable;
 import java.math.BigDecimal;

@@ -2,7 +2,7 @@ package org.smartregister.chw.hf.fragment;
 
 import static com.vijay.jsonwizard.constants.JsonFormConstants.ENCOUNTER_TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
-import static org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice.SCREENING_NOTICE;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice.SCREENING_NOTICE;
 
 import android.view.View;
 
@@ -13,8 +13,8 @@ import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 
 import org.json.JSONObject;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationRestrictionNotice;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningInjectableRestriction;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
 
 import java.util.LinkedHashMap;
