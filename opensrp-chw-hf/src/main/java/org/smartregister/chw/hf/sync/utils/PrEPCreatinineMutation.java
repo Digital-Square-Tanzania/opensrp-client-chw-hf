@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import android.content.ContentValues;
 import android.database.Cursor;
@@ -21,15 +21,15 @@ import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND
 import static org.smartregister.chw.kvp.util.PrEPVisitsUtil.TEST_RESULTS_EVENT;
 
 /** Mutations use a distinct encounter so legacy generic classification cannot project them. */
-final class PrEPCreatinineMutation {
-    static final String EVENT_TYPE = "PrEP Creatinine Specimen Mutation v1";
-    static final String TARGET = "prep_crcl_original_specimen_v1";
+public final class PrEPCreatinineMutation {
+    public static final String EVENT_TYPE = "PrEP Creatinine Specimen Mutation v1";
+    public static final String TARGET = "prep_crcl_original_specimen_v1";
     private static final String APPLIED = "prep_creatinine_mutation_applied";
 
     private PrEPCreatinineMutation() {
     }
 
-    static String detail(Event event, String name) {
+    public static String detail(Event event, String name) {
         Map<String, String> details = event.getDetails();
         return details == null ? null : details.get(name);
     }
@@ -77,7 +77,7 @@ final class PrEPCreatinineMutation {
         }
     }
 
-    static void process(SQLiteDatabase db, Event event, Decoder decode, Runnable acknowledge) throws Exception {
+    public static void process(SQLiteDatabase db, Event event, Decoder decode, Runnable acknowledge) throws Exception {
         if (!EVENT_TYPE.equals(event.getEventType()) || !PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(event.getEntityType())
                 || event.getFormSubmissionId() == null || event.getFormSubmissionId().trim().isEmpty()) {
             throw new IllegalStateException("Invalid creatinine mutation route");
@@ -112,7 +112,7 @@ final class PrEPCreatinineMutation {
     }
 
     /** Older clients can mark an unclassified event synced. Recover from retained rows, regardless of sync status. */
-    static void recoverRetained(SQLiteDatabase db, Decoder decode, java.util.function.Consumer<Event> acknowledge) {
+    public static void recoverRetained(SQLiteDatabase db, Decoder decode, java.util.function.Consumer<Event> acknowledge) {
         ensureAppliedTable(db);
         List<Retained> waiting = new ArrayList<>();
         try (Cursor rows = db.rawQuery("SELECT e.formSubmissionId, e.baseEntityId FROM event e WHERE e.eventType = ?"
@@ -164,7 +164,7 @@ final class PrEPCreatinineMutation {
         }
     }
 
-    interface Decoder {
+    public interface Decoder {
         Event read(JSONObject json) throws JSONException;
     }
 

@@ -23,7 +23,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
-import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
+import org.smartregister.chw.hf.sync.utils.PrEPVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;

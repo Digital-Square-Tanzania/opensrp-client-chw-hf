@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import android.database.Cursor;
 
@@ -20,8 +20,8 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction.Reason;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Result;
-import org.smartregister.chw.hf.sync.PrEPCreatinineSpecimens.Selection;
-import org.smartregister.chw.hf.sync.PrEPCreatinineSpecimens.State;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineSpecimens.Selection;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineSpecimens.State;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.repository.VisitRepository;
@@ -37,15 +37,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.CAPTURE;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.CLEARANCE;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.COLLECTION_DAY;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.DOCUMENTED;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.OUTCOME;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.RESULT_AGE;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.RESULT_SEX;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.RESULT_WEIGHT;
-import static org.smartregister.chw.hf.sync.PrEPCreatinineCapture.TARGET;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.CAPTURE;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.CLEARANCE;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTION_DAY;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.DOCUMENTED;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.OUTCOME;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_AGE;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_SEX;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_WEIGHT;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.TARGET;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 import static org.smartregister.chw.kvp.util.Constants.TABLES.PREP_HEPATITIS_AND_CRCL_TEST_RESULTS;
 import static org.smartregister.chw.kvp.util.PrEPVisitsUtil.TEST_RESULTS_EVENT;

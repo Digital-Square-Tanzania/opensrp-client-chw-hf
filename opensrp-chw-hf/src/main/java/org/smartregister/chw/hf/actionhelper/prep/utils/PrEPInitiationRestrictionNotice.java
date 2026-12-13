@@ -8,7 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction.Reason;
-import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
 
 import java.util.ArrayList;
 import java.util.List;

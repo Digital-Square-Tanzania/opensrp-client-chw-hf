@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT;
 
@@ -97,7 +97,7 @@ public final class MarpOtherServicesHistory {
     }
 
     // Fresh submissions keep the existing processor path. The processor monitor also protects local staging.
-    static boolean projectIfTracked(SQLiteDatabase db, EventClient eventClient, Classification classify) throws Exception {
+    public static boolean projectIfTracked(SQLiteDatabase db, EventClient eventClient, Classification classify) throws Exception {
         org.smartregister.domain.Event event = eventClient.getEvent();
         String client = event.getBaseEntityId();
         String submission = event.getFormSubmissionId();
@@ -278,7 +278,7 @@ public final class MarpOtherServicesHistory {
     }
 
     @FunctionalInterface
-    interface Classification {
+    public interface Classification {
         Boolean run() throws Exception;
     }
 }

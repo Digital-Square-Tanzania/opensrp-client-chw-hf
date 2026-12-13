@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import android.app.Application;
 import android.database.Cursor;

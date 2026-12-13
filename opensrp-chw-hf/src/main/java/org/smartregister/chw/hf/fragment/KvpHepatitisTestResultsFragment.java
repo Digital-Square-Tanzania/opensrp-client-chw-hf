@@ -23,7 +23,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
 import org.smartregister.chw.hf.model.KvpHepatitisTestResultsFragmentModel;
 import org.smartregister.chw.hf.presenter.KvpHepatitisTestResultsFragmentPresenter;
-import org.smartregister.chw.hf.sync.HepatitisCollectionDate;
+import org.smartregister.chw.hf.sync.utils.HepatitisCollectionDate;
 import org.smartregister.chw.kvp.fragment.BaseTestResultsFragment;
 import org.smartregister.chw.kvp.provider.TestResultsViewProvider;
 import org.smartregister.chw.kvp.util.Constants;

@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT;
 
@@ -162,7 +162,7 @@ public final class MarpBiomedicalVisitRevisions {
         }
     }
 
-    static void project(SQLiteDatabase db, EventClient eventClient, Classification classify) throws Exception {
+    public static void project(SQLiteDatabase db, EventClient eventClient, Classification classify) throws Exception {
         org.smartregister.domain.Event event = eventClient.getEvent();
         String client = event.getBaseEntityId();
         String submission = event.getFormSubmissionId();
@@ -240,7 +240,7 @@ public final class MarpBiomedicalVisitRevisions {
     }
 
     @FunctionalInterface
-    interface Classification {
+    public interface Classification {
         Boolean run() throws Exception;
     }
 

@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import android.content.ContentValues;
 import android.database.Cursor;
@@ -74,7 +74,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         return event.has("obs") && PrEPCreatinineRegistration.createsSpecimen(event);
     }
 
-    static boolean isProcessingCollection() {
+    public static boolean isProcessingCollection() {
         return ATOMIC_COLLECTION.get() != null;
     }
 
@@ -466,8 +466,8 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         }
     }
 
-    static boolean process(SQLiteDatabase db, org.smartregister.domain.Event event, Projection project,
-                           Runnable acknowledge) throws Exception {
+    public static boolean process(SQLiteDatabase db, org.smartregister.domain.Event event, Projection project,
+                                  Runnable acknowledge) throws Exception {
         if (event.getFormSubmissionId() == null || !hasTable(db)) {
             return false;
         }
@@ -490,8 +490,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                 if (!row.getString(0).equals(event.getBaseEntityId()) || !row.getString(1).equals(event.getEventType())) {
                     throw new IllegalStateException("The event does not match its PrEP processing receipt");
                 }
-                if (row.getInt(2) < 0 || row.getInt(2) == 0 && row.getInt(3) == 1
-                        && !row.getString(5).equals(ATOMIC_COLLECTION.get()) && createsSpecimen(row.getString(6))) {
+                if (isCancelledOrAwaitingAtomicCollection(row)) {
                     db.setTransactionSuccessful();
                     return true;
                 }
@@ -515,7 +514,12 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         }
     }
 
-    static boolean hasProjection(SQLiteDatabase db, org.smartregister.domain.Event event, String table) {
+    private static boolean isCancelledOrAwaitingAtomicCollection(Cursor row) throws JSONException {
+        return row.getInt(2) < 0 || row.getInt(2) == 0 && row.getInt(3) == 1
+                && !row.getString(5).equals(ATOMIC_COLLECTION.get()) && createsSpecimen(row.getString(6));
+    }
+
+    public static boolean hasProjection(SQLiteDatabase db, org.smartregister.domain.Event event, String table) {
         String client = event.getBaseEntityId();
         if (Constants.TABLES.PrEP_REGISTER.equals(table)) {
             try (Cursor row = db.rawQuery("SELECT 1 FROM " + table + " WHERE base_entity_id = ? AND is_closed = 1",
@@ -531,7 +535,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     }
 
     @FunctionalInterface
-    interface Projection {
+    public interface Projection {
         void run() throws Exception;
     }
 

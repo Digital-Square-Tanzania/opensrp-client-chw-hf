@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
@@ -302,7 +302,7 @@ public final class PrEPVisitRevisions {
         }
     }
 
-    static void project(SQLiteDatabase database, EventClient eventClient, Projection classify,
+    public static void project(SQLiteDatabase database, EventClient eventClient, Projection classify,
                         Runnable completeObsoleteEvent) throws Exception {
         org.smartregister.domain.Event event = eventClient.getEvent();
         String client = event.getBaseEntityId();
@@ -344,7 +344,7 @@ public final class PrEPVisitRevisions {
     }
 
     @FunctionalInterface
-    interface Projection {
+    public interface Projection {
         Boolean run() throws Exception;
     }
 

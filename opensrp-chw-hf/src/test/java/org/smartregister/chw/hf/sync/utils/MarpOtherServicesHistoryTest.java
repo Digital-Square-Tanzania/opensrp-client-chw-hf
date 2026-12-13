@@ -1,4 +1,4 @@
-package org.smartregister.chw.hf.sync;
+package org.smartregister.chw.hf.sync.utils;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;

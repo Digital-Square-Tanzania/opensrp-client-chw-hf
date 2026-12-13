@@ -21,7 +21,7 @@ import org.smartregister.chw.hf.actionhelper.kvp.KvpStiScreeningActionHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpTbScreeningActionHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpVmmcActionHelper;
 import org.smartregister.chw.hf.dao.HfKvpDao;
-import org.smartregister.chw.hf.sync.MarpBiomedicalVisitRevisions;
+import org.smartregister.chw.hf.sync.utils.MarpBiomedicalVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpHtsSuggestion;

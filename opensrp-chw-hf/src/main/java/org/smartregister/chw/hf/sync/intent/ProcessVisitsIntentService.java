@@ -3,7 +3,7 @@ package org.smartregister.chw.hf.sync.intent;
 import android.app.IntentService;
 import android.content.Intent;
 
-import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.sync.utils.PrEPProcessingReceipt;
 import org.smartregister.chw.hf.utils.HeiVisitUtils;
 import org.smartregister.chw.hf.utils.PmtctVisitUtils;
 import org.smartregister.chw.hf.utils.PncVisitUtils;
