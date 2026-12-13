@@ -11,46 +11,126 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.dao.PrepTestResults;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.util.PrEPMarpHepatitis;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.util.JsonFormUtils;
 
-import java.util.Date;
+import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
-import java.util.TimeZone;
 
 public final class PrEPScreeningHepatitis {
     private PrEPScreeningHepatitis() {
     }
 
-    public static void prefill(JSONObject form, SQLiteDatabase db, String clientId, Map<String, List<VisitDetail>> saved,
-                        Date now, TimeZone zone) throws JSONException {
+    public static void prefill(JSONObject form, SQLiteDatabase db, Visit sourceVisit, Event source, Event saved,
+                               Map<String, List<VisitDetail>> details, Calendar day, String clientId)
+            throws JSONException {
         JSONObject global = form.getJSONObject("global");
         JSONArray fields = form.getJSONObject(STEP1).getJSONArray(FIELDS);
         for (String virus : new String[]{"hbv", "hcv"}) {
-            String testedKey = "tested_" + virus;
-            if ((saved != null && saved.containsKey(testedKey))
-                    || !global.optBoolean("should_record_" + virus + "_tests")) {
+            String type = resultType(virus);
+            String linkKey = PrEPMarpHepatitis.key(type);
+            String existingLink = PrEPCarriedAnswers.detail(saved, linkKey);
+            if (!existingLink.isEmpty()) {
+                form.put(linkKey, existingLink);
+            }
+            if (source == null) {
                 continue;
             }
-            String type = resultType(virus);
-            PrEPMarpHepatitis.Source source = PrEPMarpHepatitis.sameDay(db, clientId, type, now, zone);
-            if (source != null) {
-                boolean returned = StringUtils.isNotBlank(source.result);
-                JsonFormUtils.getFieldJSONObject(fields, testedKey).put("value", "yes");
-                JsonFormUtils.getFieldJSONObject(fields, virus + "_result_given").put("value", returned ? "yes" : "no");
-                JsonFormUtils.getFieldJSONObject(fields, virus + "_results")
-                        .put("value", returned ? source.result : "");
-                form.put(PrEPMarpHepatitis.key(type), source.link());
+
+            String tested = PrEPCarriedAnswers.answer(source, type + "_testing");
+            String resultGiven = PrEPCarriedAnswers.answer(source, type + "_result_given");
+            String result = PrEPCarriedAnswers.answer(source, type + "_result");
+            if (!isResult(result)) {
+                result = "";
+            }
+            PrEPMarpHepatitis.Source specimen = null;
+            if ("yes".equals(tested)) {
+                specimen = PrEPMarpHepatitis.sameDay(db, clientId, type, day.getTime(), day.getTimeZone());
+                if (specimen != null && !specimen.rowId.equals(sourceVisit.getVisitId() + "-" + type)) {
+                    specimen = null;
+                }
+                // A verified result entered on the exact waiting specimen can complete the panel.
+                if (!"yes".equals(resultGiven) && specimen != null && isResult(specimen.result)) {
+                    resultGiven = "yes";
+                    result = specimen.result;
+                }
+            } else if ("no".equals(tested)) {
+                resultGiven = "";
+            } else {
+                continue;
+            }
+
+            if (!"yes".equals(resultGiven) && !"no".equals(resultGiven)) {
+                resultGiven = "";
+            }
+            if (!"yes".equals(resultGiven)) {
+                result = "";
+            }
+            if ("yes".equals(tested) && (resultGiven.isEmpty() || "yes".equals(resultGiven) && result.isEmpty())
+                    && !PrEPCarriedAnswers.answer(saved, virus + "_result_given").isEmpty()) {
+                // An incomplete upstream edit cannot clear a result already saved in Screening.
+                continue;
+            }
+            String revision = source.getFormSubmissionId();
+            if (specimen != null) {
+                revision += ":" + specimen.revision;
+            }
+            String[] keys = keys(virus);
+            boolean filled = PrEPCarriedAnswers.offer(form, fields, saved, details, revision,
+                    keys, new String[]{tested, resultGiven, result}, !existingLink.isEmpty());
+            if (!filled) {
+                continue;
+            }
+            global.put("should_record_" + virus + "_tests", true);
+            form.remove(linkKey);
+            if (specimen != null && ("no".equals(resultGiven)
+                    || ("yes".equals(resultGiven) && specimen.result.equals(result)))) {
+                form.put(linkKey, specimen.link());
             }
         }
+    }
+
+    public static void retainCarriedAnswers(Event target, Event savedCard, JSONObject prepared) {
+        for (String virus : new String[]{"hbv", "hcv"}) {
+            String[] keys = keys(virus);
+            if (!PrEPCarriedAnswers.hasSuggestion(prepared, keys[0])) {
+                continue;
+            }
+
+            String linkKey = PrEPMarpHepatitis.key(resultType(virus));
+            boolean adopted = PrEPCarriedAnswers.retain(target, savedCard, prepared, keys);
+            if (adopted && "yes".equals(PrEPCarriedAnswers.answer(savedCard, keys[0]))) {
+                String link = prepared.optString(linkKey);
+                if (link.isEmpty()) {
+                    // With no verified MARP specimen, the library would create a second specimen
+                    // for an answer carried from MARP. Wait for the exact projection before saving it.
+                    throw new IllegalStateException("The carried MARP hepatitis specimen is not available");
+                }
+                target.addDetails(linkKey, link);
+            } else if (target.getDetails() != null) {
+                target.getDetails().remove(linkKey);
+            }
+        }
+    }
+
+    private static boolean isResult(String value) {
+        return "positive".equals(value) || "negative".equals(value);
+    }
+
+    private static String[] keys(String virus) {
+        return new String[]{"tested_" + virus, virus + "_result_given", virus + "_results"};
     }
 
     /** Accept provenance only from the exact prepared card held by the visit activity. */
     public static void retainLinks(Event visit, Event savedCard, JSONObject prepared, JSONObject saved) {
         for (String virus : new String[]{"hbv", "hcv"}) {
+            if (PrEPCarriedAnswers.hasSuggestion(prepared, "tested_" + virus)) {
+                continue; // The ordinary launch has explicit carry-over provenance.
+            }
             String key = PrEPMarpHepatitis.key(resultType(virus));
             String existing = visit.getDetails() == null ? null : visit.getDetails().get(key);
             String selected = prepared.optString(key);

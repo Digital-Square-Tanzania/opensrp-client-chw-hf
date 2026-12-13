@@ -70,21 +70,37 @@ final class PrEPOtherServicesCodedReferralPrefill {
         if (StringUtils.isBlank(clientId) || serviceDay == null) {
             return null;
         }
-        // The MARP overview requires submissions for all four cards. Here each card must also
-        // bind to an exact saved event on the selected PrEP visit's clinical day.
+        return hasSubmittedCards(visitsByType, clientId, serviceDay, KVP_OTHER_SERVICE_VISIT)
+                ? latestSubmittedCard(visitsByType.apply(KVP_OTHER_SERVICE_VISIT),
+                        clientId, KVP_OTHER_SERVICE_VISIT, serviceDay) : null;
+    }
+
+    static Visit latestCompletedBiomedical(Function<String, List<Visit>> visitsByType, String clientId,
+                                             Calendar serviceDay) {
+        return serviceDay != null && hasSubmittedCards(visitsByType, clientId, serviceDay, KVP_BIO_MEDICAL_SERVICE_VISIT)
+                ? latestSubmittedCard(visitsByType.apply(KVP_BIO_MEDICAL_SERVICE_VISIT),
+                        clientId, KVP_BIO_MEDICAL_SERVICE_VISIT, serviceDay) : null;
+    }
+
+    private static boolean hasSubmittedCards(Function<String, List<Visit>> visitsByType, String clientId,
+                                              Calendar serviceDay, String remainingType) {
+        // Verify each card against its saved event and the selected clinical day.
         for (String type : Arrays.asList(KVP_BIO_MEDICAL_SERVICE_VISIT, KVP_BEHAVIORAL_SERVICE_VISIT,
-                KVP_STRUCTURAL_SERVICE_VISIT)) {
-            if (visitsByType.apply(type).stream().noneMatch(
+                KVP_STRUCTURAL_SERVICE_VISIT, KVP_OTHER_SERVICE_VISIT)) {
+            if (!remainingType.equals(type) && visitsByType.apply(type).stream().noneMatch(
                     visit -> submittedEvent(visit, clientId, type, serviceDay) != null)) {
-                return null;
+                return false;
             }
         }
+        return true;
+    }
 
+    private static Visit latestSubmittedCard(List<Visit> visits, String clientId, String type, Calendar serviceDay) {
         Visit latest = null;
         Date latestSave = null;
         boolean tied = false;
-        for (Visit visit : visitsByType.apply(KVP_OTHER_SERVICE_VISIT)) {
-            Event event = submittedEvent(visit, clientId, KVP_OTHER_SERVICE_VISIT, serviceDay);
+        for (Visit visit : visits) {
+            Event event = submittedEvent(visit, clientId, type, serviceDay);
             if (event == null) {
                 continue;
             }

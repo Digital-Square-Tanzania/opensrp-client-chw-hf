@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Carry same-day MARP pregnancy and hepatitis answers into PrEP Visit Type and Screening. Refresh carried answers after a MARP correction while preserving provider changes and historical codes (Facility #361, UCSW-516).
+
+
 - Carry referrals from the same completed MARP visit day into PrEP Other Services and filter current education and referral options before applying suggestions. Preserve provider choices and historical codes (Facility #360 and #362, UCSW-495 and UCSW-500).
 
 - Use the agreed English and Kiswahili captions on the active PrEP HIV-positive closure action (Facility #355, UCSW-498).

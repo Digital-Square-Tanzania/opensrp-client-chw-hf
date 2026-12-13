@@ -30,6 +30,7 @@ import org.smartregister.chw.core.utils.FormUtils;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons.Disposition;
@@ -765,6 +766,31 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         return !KvpDao.isClientClosed(memberObject.getBaseEntityId(), Constants.PROFILE_TYPES.PrEP_PROFILE);
     }
 
+    public void prepareVisitTypeLaunch(BaseKvpVisitAction action, JSONObject prepared, Consumer<JSONObject> onReady) {
+        appExecutors.diskIO().execute(() -> {
+            JSONObject launch = null;
+            try {
+                if (action == actionList.get(context.getString(R.string.prep_visit_type))) {
+                    Date now = new Date(DateTimeUtils.currentTimeMillis());
+                    TimeZone zone = TimeZone.getDefault();
+                    Visit selected = resolveSelection(now, zone);
+                    Event saved = MarpPepVisitInteractor.readEvent(selected);
+                    if (selected == null || isExactSavedEvent(selected, saved)) {
+                        launch = new JSONObject(prepared.toString());
+                        Calendar day = PrEPOtherServicesCodedReferralPrefill.referralDay(
+                                selected == null ? now : selected.getDate());
+                        PrEPVisitTypePrefill.apply(launch, selected == null ? null : loadDetails(selected), saved,
+                                memberObject.getBaseEntityId(), day, visitRepository());
+                    }
+                }
+            } catch (JSONException | RuntimeException e) {
+                Timber.d("PrEP Visit Type suggestion unavailable (%s)", e.getClass().getSimpleName());
+            }
+            JSONObject result = launch;
+            appExecutors.mainThread().execute(() -> onReady.accept(result));
+        });
+    }
+
     public void prepareScreeningLaunch(BaseKvpVisitAction action, JSONObject prepared, String clientId,
                                        String selectedVisitId, String selectedSubmissionId, TimeZone zone,
                                        Consumer<JSONObject> onReady) {
@@ -873,6 +899,17 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (selected != null && !exactEvent) {
                 return launch;
             }
+            Map<String, List<VisitDetail>> screeningDetails = selected == null ? Collections.emptyMap() : loadDetails(selected);
+            try {
+                Calendar facilityDay = PrEPOtherServicesCodedReferralPrefill.referralDay(
+                        selected == null ? now : selected.getDate());
+                Visit biomedical = PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
+                        type -> repository.getVisits(clientId, type), clientId, facilityDay);
+                PrEPScreeningHepatitis.prefill(launch, repository.getReadableDatabase(), biomedical,
+                        MarpPepVisitInteractor.readEvent(biomedical), saved, screeningDetails, facilityDay, clientId);
+            } catch (JSONException | RuntimeException e) {
+                Timber.d("PrEP hepatitis suggestion unavailable (%s)", e.getClass().getSimpleName());
+            }
             LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
             PrEPCreatinineCapture.prepareLaunch(launch, repository.getReadableDatabase(), clientId, saved,
                     verifiedDraftServiceDay(selected, now, zone, clinicDay), context);
@@ -894,7 +931,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             clientId, selected.getVisitId(), now.getTime(), context);
                 }
             }
-            Map<String, List<VisitDetail>> screeningDetails = selected == null ? Collections.emptyMap() : loadDetails(selected);
             PrEPScreeningKidneyTreatment.prepare(launch, true, repository, clientId,
                     selected == null ? null : selected.getVisitId(), selected == null ? null : selected.getFormSubmissionId(),
                     now.getTime(), screeningDetails.get(PrEPScreeningKidneyTreatment.FIELD),
@@ -994,6 +1030,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             copy.getJSONObject("global").put("prep_crcl_oral_reminder",
                                     PrEPCreatinineReuse.oralReminder(visitRepository(), selected, exactDraft, now.getTime()));
                         }
+                        PrEPVisitTypePrefill.prepareInitiation(copy, exactDraft);
                         PrEPCreatinineInitiation.prepare(copy, visitRepository(), selected, exactDraft,
                                 now.getTime());
                     }
@@ -1317,14 +1354,21 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     PrEPScreeningHtsPrefill.verifyMarpSuggestionSave(prepared, returned, previous, event, savedCard,
                             visitRepository(), marpPrefillDay(previous, now, zone), clinicDay);
                 }
-                PrEPScreeningHepatitis.retainLinks(event == null ? savedCard : event, savedCard,
-                        prepared, returned);
+                Event destination = event == null ? savedCard : event;
+                PrEPScreeningHepatitis.retainLinks(destination, savedCard, prepared, returned);
+                if (!historyEdit) {
+                    PrEPScreeningHepatitis.retainCarriedAnswers(destination, savedCard, prepared);
+                }
                 if (!historyEdit && action == PrEPVisitWrite.SAVE_DRAFT && previous != null && condomRule) {
                     PrEPScreeningInjectableRestriction.enforceHivEligibility(savedCard, prepared);
                     savedScreening = savedCard;
                     preparedScreening = prepared;
                     returnedScreening = returned;
                 }
+            }
+            if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)) {
+                PrEPCarriedAnswers.retain(event == null ? savedCard : event, savedCard,
+                        new JSONObject(card.preparedForm), MarpPregnancyStatus.FIELD);
             }
             Set<String> cardFields = card.changedFields(savedCard);
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
@@ -1911,7 +1955,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         actionList.clear();
         rebuilding = true;
         try {
-            evaluateVisitType(details, visit, event, now, zone);
+            evaluateVisitType(details);
             if (!historyEdit && stopAdmission(visit, details, now, zone) != null) {
                 String title = context.getString(R.string.prep_direct_hiv_stop);
                 BaseKvpVisitAction stop = getBuilder(title).withOptional(true)
@@ -2040,8 +2084,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
     }
 
-    private void evaluateVisitType(Map<String, List<VisitDetail>> details, Visit visit, Event saved, Date now,
-                                   TimeZone zone) throws BaseKvpVisitAction.ValidationException {
+    private void evaluateVisitType(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
         JSONObject prepVisitType = FormUtils.getFormUtils().getFormJson(Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE);
 
         try {
@@ -2067,13 +2110,6 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     if (("new_client".equals(key) || "transfer_in".equals(key)) && !key.equals(savedType)) {
                         options.remove(i);
                     }
-                }
-            }
-            if (!historyEdit && (visit == null || isExactSavedEvent(visit, saved))) {
-                Calendar serviceDay = marpPrefillDay(visit, now, zone);
-                if (serviceDay != null) {
-                    PrEPVisitTypePrefill.apply(step, details, visit, memberObject.getBaseEntityId(),
-                            serviceDay, visitRepository());
                 }
             }
         } catch (Exception e) {

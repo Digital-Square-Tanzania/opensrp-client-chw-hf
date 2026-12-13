@@ -501,8 +501,10 @@ public class PrEPCreatininePendingFormTest {
         marp.setBaseEntityId(CLIENT);
         marp.setFormSubmissionId(marpSubmission);
         marp.setEventDate(new Date());
-        marp.addObs(obs("hep_b_testing", "yes"));
+        marp.addObs(obs("hep_b_testing", "no"));
         marp.addObs(obs("hep_c_testing", "yes"));
+        marp.addObs(obs("hep_c_result_given", "no"));
+        String storedDay = marp.getEventDate().toInstant().toString();
         db.execSQL("CREATE TABLE ec_kvp_hepatitis_test_results(base_entity_id TEXT PRIMARY KEY, entity_id TEXT,"
                 + " test_type TEXT, form_submission_id TEXT, test_date TEXT, test_results TEXT, is_closed INTEGER)");
         db.execSQL("INSERT INTO visits(visit_id, base_entity_id, visit_type, form_submission_id, visit_json,"
@@ -511,11 +513,34 @@ public class PrEPCreatininePendingFormTest {
                         marp.getEventDate().getTime(), marp.getEventDate().getTime()});
         db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
                 new Object[]{marpSubmission, CLIENT, type, GSON.toJson(marp)});
-        var links = new java.util.LinkedHashMap<String, String>();
-        for (String virus : List.of("hep_b", "hep_c")) {
+        for (String companion : List.of(Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
+                Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)) {
+            Event card = new Event().withBaseEntityId(CLIENT).withEventType(companion)
+                    .withFormSubmissionId(companion + "-submitted").withEventDate(marp.getEventDate());
+            card.addObs(obs("fixture_completed_card", "yes"));
+            db.execSQL("INSERT INTO visits(visit_id, base_entity_id, visit_type, form_submission_id, visit_json,"
+                            + " pre_processed, processed, visit_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 1, ?, ?, ?)",
+                    new Object[]{companion + "-visit", CLIENT, companion, card.getFormSubmissionId(), GSON.toJson(card),
+                            marp.getEventDate().getTime(), marp.getEventDate().getTime(), marp.getEventDate().getTime()});
+        }
+
+        Visit selected = draft("linked-hepatitis", "returning_client");
+        for (String result : List.of("negative", "positive")) {
+            String revision = marpSubmission + "-" + result;
+            marp.setFormSubmissionId(revision);
+            marp.setDateEdited(new Date());
+            marp.getObs().removeIf(answer -> List.of("hep_c_result_given", "hep_c_result")
+                    .contains(answer.getFormSubmissionField()));
+            marp.addObs(obs("hep_c_result_given", "yes"));
+            marp.addObs(obs("hep_c_result", result));
+            db.execSQL("UPDATE visits SET form_submission_id = ?, visit_json = ? WHERE visit_id = ?",
+                    new Object[]{revision, GSON.toJson(marp), marpVisit});
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                    new Object[]{revision, CLIENT, type, GSON.toJson(marp)});
+            String virus = "hep_c";
             String row = marpVisit + "-" + virus;
             String registrationId = java.util.UUID.nameUUIDFromBytes(
-                    ("marp:" + virus + ":" + marpVisit + ":" + marpSubmission)
+                    ("marp:" + virus + ":" + marpVisit + ":" + revision)
                             .getBytes(StandardCharsets.UTF_8)).toString();
             Event registration = new Event();
             registration.setBaseEntityId(CLIENT);
@@ -523,51 +548,56 @@ public class PrEPCreatininePendingFormTest {
             registration.setEventType("Hepatitis Test Results Registration");
             registration.setEventDate(marp.getEventDate());
             registration.addDetails("marp_parent_visit_id", marpVisit);
-            registration.addDetails("marp_parent_submission_id", marpSubmission);
-            String date = marp.getEventDate().toInstant().toString();
-            String result = "hep_b".equals(virus) ? "negative" : null;
+            registration.addDetails("marp_parent_submission_id", revision);
             registration.addObs(obs("visit_id", row));
             registration.addObs(obs("test_type", virus));
-            registration.addObs(obs("test_date", date));
-            if (result != null) {
-                registration.addObs(obs("test_results", result));
-            }
+            registration.addObs(obs("test_date", storedDay));
+            registration.addObs(obs("test_results", result));
             db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
                     new Object[]{registrationId, CLIENT, registration.getEventType(), GSON.toJson(registration)});
-            db.execSQL("INSERT INTO ec_kvp_hepatitis_test_results VALUES (?, ?, ?, ?, ?, ?, 0)",
-                    new Object[]{row, CLIENT, virus, registrationId, date, result});
-            links.put(org.smartregister.chw.kvp.util.PrEPMarpHepatitis.key(virus), row + ":" + registrationId);
-        }
-        Visit selected = draft("linked-hepatitis", "returning_client");
-        for (String renal : List.of("yes", "no")) {
+            db.execSQL("INSERT OR REPLACE INTO ec_kvp_hepatitis_test_results VALUES (?, ?, ?, ?, ?, ?, 0)",
+                    new Object[]{row, CLIENT, virus, registrationId, storedDay, result});
+            boolean providerOverride = "positive".equals(result);
             try (Screening screening = launch(selected, "returning_client", language)) {
                 var form = screening.form();
                 PrEPScreeningPresentationTest.settle(form);
-                assertTrue(widget(form, RadioButton.class, "hbv_results", "negative").isChecked());
-                assertTrue(widget(form, RadioButton.class, "hcv_result_given", "no").isChecked());
-                answerRenalPrerequisites(form);
-                select(form, "nephrotoxic_drugs", renal);
-                if ("no".equals(renal)) {
-                    select(form, "tested_crcl", "no");
+                assertTrue(widget(form, RadioButton.class, "tested_hbv", "no").isChecked());
+                assertTrue(widget(form, RadioButton.class, "hcv_results", result).isChecked());
+                select(form, "diabetes_screening", "not_screened");
+                select(form, "hypertension_screening", "not_screened");
+                for (String field : List.of("prep_known_kidney_disease", "nephrotoxic_drugs", "tested_crcl")) {
+                    if (widget(form, RadioButton.class, field, "no").isShown()) {
+                        select(form, field, "no");
+                    }
                 }
-                select(form, "prep_hiv_testing", "tested_received_results");
+                if (providerOverride) {
+                    select(form, "tested_hcv", "no");
+                }
+                if (widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown()) {
+                    select(form, "prep_hiv_testing", "tested_received_results");
+                }
                 select(form, "prep_hiv_result", "negative");
                 widget(form, EditText.class, "client_weight", null).setText("60");
-                select(form, "acute_hiv", "no");
+                if (widget(form, RadioButton.class, "acute_hiv", "no").isShown()) {
+                    select(form, "acute_hiv", "no");
+                }
                 select(form, "health_edu_sti_provided", "no");
                 select(form, "sti_rti_screening", "not_screened");
                 selected = screening.save();
             }
-            assertEquals("negative", answer(selected, "hbv_results"));
-            assertEquals("no", answer(selected, "hcv_result_given"));
+            assertEquals("no", answer(selected, "tested_hbv"));
+            assertEquals(providerOverride ? "no" : "yes", answer(selected, "tested_hcv"));
             var saved = GSON.fromJson(selected.getJson(), Event.class);
-            for (var link : links.entrySet()) {
-                assertEquals(link.getValue(), saved.getDetails().get(link.getKey()));
-            }
+            assertEquals(providerOverride ? null : row + ":" + registrationId, saved.getDetails().get(
+                    org.smartregister.chw.kvp.util.PrEPMarpHepatitis.key(virus)));
             try (var rows = db.rawQuery("SELECT COUNT(*) FROM ec_prep_hepatitis_and_crcl_test_results", null)) {
                 assertTrue(rows.moveToFirst());
                 assertEquals(0, rows.getInt(0));
             }
+        }
+        try (Screening screening = launch(selected, "returning_client", language)) {
+            PrEPScreeningPresentationTest.settle(screening.form());
+            assertTrue(widget(screening.form(), RadioButton.class, "tested_hcv", "no").isChecked());
         }
     }
 

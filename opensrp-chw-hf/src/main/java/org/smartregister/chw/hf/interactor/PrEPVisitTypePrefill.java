@@ -3,16 +3,17 @@ package org.smartregister.chw.hf.interactor;
 import static org.smartregister.chw.hf.utils.MarpEnrollmentDate.observation;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT;
 import static org.smartregister.client.utils.constants.JsonFormConstants.FIELDS;
+import static org.smartregister.util.JsonFormUtils.STEP1;
 import static org.smartregister.util.JsonFormUtils.VALUE;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
-
-import com.google.gson.Gson;
 
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
+import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
@@ -28,32 +29,41 @@ final class PrEPVisitTypePrefill {
     private PrEPVisitTypePrefill() {
     }
 
-    static void apply(JSONObject step, Map<String, List<VisitDetail>> details, Visit draft,
-                      String clientId, Calendar today, VisitRepository repository) throws JSONException {
-        // The event also protects retained answers if an older draft has missing detail rows.
-        Event savedPrEP = draft == null ? null : new Gson().fromJson(draft.getJson(), Event.class);
-        if (draft != null && savedPrEP == null) {
-            return;
-        }
+    static final String INITIATION_PREGNANCY = "prep_visit_type_pregnancy";
+    private static final String INITIATION_FIELD = "pregnancy_breast_feeding_status";
+
+    static void apply(JSONObject form, Map<String, List<VisitDetail>> details, Event savedPrEP,
+                      String clientId, Calendar day, VisitRepository repository) throws JSONException {
+        JSONObject step = form.getJSONObject(STEP1);
         JSONArray fields = step.getJSONArray(FIELDS);
         JSONObject place = unanswered(fields, "place", details, savedPrEP);
-        JSONObject pregnancy = unanswered(fields, MarpPregnancyStatus.FIELD, details, savedPrEP);
-        if (place == null && pregnancy == null) {
-            return;
+        boolean filledPlace = false;
+        if (place != null && day != null) {
+            Event biomedical = savedBiomedical(
+                    repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT), clientId, day);
+            String site = observation(biomedical, "testing_site");
+            if ("community".equals(site) || "facility".equals(site)) {
+                place.put(VALUE, "community".equals(site) ? "community_outreach" : "facility");
+                filledPlace = true;
+            }
         }
 
-        Event biomedical = savedBiomedical(
-                repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT), clientId, today);
-        String testingSite = observation(biomedical, "testing_site");
-        String status = observation(biomedical, MarpPregnancyStatus.FIELD);
-
-        boolean filledPlace = place != null && ("community".equals(testingSite) || "facility".equals(testingSite));
-        if (filledPlace) {
-            place.put(VALUE, "community".equals(testingSite) ? "community_outreach" : "facility");
-        }
-        boolean filledPregnancy = pregnancy != null && MarpPregnancyStatus.isAnswer(status);
-        if (filledPregnancy) {
-            pregnancy.put(VALUE, status);
+        boolean filledPregnancy = false;
+        if (getFieldJSONObject(fields, MarpPregnancyStatus.FIELD) != null) {
+            Visit source = PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
+                    type -> repository.getVisits(clientId, type), clientId, day);
+            Event biomedical = MarpPepVisitInteractor.readEvent(source);
+            String status = PrEPCarriedAnswers.answer(biomedical, MarpPregnancyStatus.FIELD);
+            Event origin = biomedical;
+            if (!MarpPregnancyStatus.isAnswer(status) && repository.getReadableDatabase() != null) {
+                origin = MarpPrepRegistrationReadback.prepRegistration(repository.getReadableDatabase(), clientId);
+                status = registrationPregnancy(origin);
+            }
+            if (MarpPregnancyStatus.isAnswer(status)) {
+                filledPregnancy = PrEPCarriedAnswers.offer(form, fields, savedPrEP, details,
+                        origin.getFormSubmissionId(), new String[]{MarpPregnancyStatus.FIELD},
+                        new String[]{status}, false);
+            }
         }
         if (filledPlace || filledPregnancy) {
             JSONArray withPrompt = new JSONArray().put(new JSONObject()
@@ -65,6 +75,33 @@ final class PrEPVisitTypePrefill {
                 withPrompt.put(fields.getJSONObject(i));
             }
             step.put(FIELDS, withPrompt);
+        }
+    }
+
+    static String registrationPregnancy(Event registration) {
+        String pregnant = PrEPCarriedAnswers.answer(registration, "is_the_client_pregnant");
+        String breastfeeding = PrEPCarriedAnswers.answer(registration, "is_the_client_breast_feeding");
+        if ("yes".equals(pregnant)) {
+            return MarpPregnancyStatus.PREGNANT;
+        }
+        if ("no".equals(pregnant) && "yes".equals(breastfeeding)) {
+            return MarpPregnancyStatus.BREASTFEEDING;
+        }
+        return "no".equals(pregnant) && "no".equals(breastfeeding) ? MarpPregnancyStatus.NEITHER : "";
+    }
+
+    static void prepareInitiation(JSONObject form, Event exactVisit) throws JSONException {
+        String status = PrEPCarriedAnswers.answer(exactVisit, MarpPregnancyStatus.FIELD);
+        if (!MarpPregnancyStatus.isAnswer(status)) {
+            return;
+        }
+        // Visit Type is the stable read for #368. Keep the present Initiation field until that change.
+        form.getJSONObject("global").put(INITIATION_PREGNANCY, status);
+        JSONObject field = getFieldJSONObject(form.getJSONObject(STEP1).getJSONArray(FIELDS), INITIATION_FIELD);
+        if (field != null && StringUtils.isBlank(field.optString(VALUE))) {
+            String code = MarpPregnancyStatus.PREGNANT.equals(status) ? "pregnant"
+                    : MarpPregnancyStatus.BREASTFEEDING.equals(status) ? "breast_feeding" : "none";
+            field.put(VALUE, code);
         }
     }
 

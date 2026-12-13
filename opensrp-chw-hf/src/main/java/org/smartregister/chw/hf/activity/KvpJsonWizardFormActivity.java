@@ -43,6 +43,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
@@ -195,8 +196,8 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             pendingHbvCode = null;
             pendingHcvCode = null;
             pendingHepatitis = awaitingInitialForm
-                    ? initialLinkedHepatitis(form, "hbv", PrepTestResults.HBV, RESTORE_HBV_WAITING)
-                    | initialLinkedHepatitis(form, "hcv", PrepTestResults.HCV, RESTORE_HCV_WAITING)
+                    ? initialCarriedHepatitis(form, "hbv", PrepTestResults.HBV, RESTORE_HBV_WAITING)
+                    | initialCarriedHepatitis(form, "hcv", PrepTestResults.HCV, RESTORE_HCV_WAITING)
                     : 0;
             awaitingInitialForm = false;
         }
@@ -210,9 +211,10 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         }
     }
 
-    private int initialLinkedHepatitis(@Nullable JSONObject form, String virus, String resultType, int waitingMask) {
+    private int initialCarriedHepatitis(@Nullable JSONObject form, String virus, String resultType, int waitingMask) {
         if (form == null || !"PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
-                || form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty()) {
+                || (!PrEPCarriedAnswers.hasSuggestion(form, "tested_" + virus)
+                    && form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty())) {
             return 0;
         }
         JSONObject global = form.optJSONObject("global");
@@ -233,7 +235,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             }
             return pending & restoreMask;
         }
-        // The prepared launch supplies the verified specimen link and answers.
+        // The prepared launch supplies the carried codes before the dependent widgets become visible.
         JSONArray fields = step.optJSONArray(FIELDS);
         JSONObject result = getFieldJSONObject(fields, virus + "_results");
         if (result == null

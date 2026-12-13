@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TimeZone;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import timber.log.Timber;
 
@@ -216,20 +217,26 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
                 });
             } else if (screening) {
                 startPreparedScreening(action, jsonForm);
-            } else if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
-                    && !getIntent().getBooleanExtra(HISTORY_EDIT, false)) {
+            } else if (!getIntent().getBooleanExtra(HISTORY_EDIT, false)
+                    && (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
+                        || Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName))) {
                 pendingPreparedForm = jsonForm;
-                visitInteractor.prepareInitiationLaunch(action, jsonForm, launchForm -> {
+                Consumer<JSONObject> onReady = launchForm -> {
                     if (pendingPreparedForm != jsonForm || saving || isFinishing() || isDestroyed()) {
                         return;
                     }
                     pendingPreparedForm = null;
                     if (launchForm == null || actionList.get(action.getTitle()) != action) {
-                        reportPreparedFormError(formName, new IllegalStateException("PrEP Initiation selection changed"));
+                        reportPreparedFormError(formName, new IllegalStateException("PrEP card selection changed"));
                         return;
                     }
                     launchPreparedForm(formName, action.getTitle(), launchForm);
-                });
+                };
+                if (Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)) {
+                    visitInteractor.prepareVisitTypeLaunch(action, jsonForm, onReady);
+                } else {
+                    visitInteractor.prepareInitiationLaunch(action, jsonForm, onReady);
+                }
             } else {
                 launchPreparedForm(formName, action.getTitle(), jsonForm);
             }

@@ -384,6 +384,18 @@ public final class MarpPrepRegistrationReadback {
         return null;
     }
 
+    public static Event prepRegistration(SQLiteDatabase database, String clientId) {
+        try {
+            JSONObject saved = latestEvent(database, clientId, Constants.EVENT_TYPE.PrEP_REGISTRATION);
+            if (saved != null && "yes".equals(answer(saved, CONSENT, "yes", "no"))) {
+                return new Gson().fromJson(saved.toString(), Event.class);
+            }
+        } catch (JSONException | RuntimeException exception) {
+            Timber.w("Unable to verify saved PrEP registration answers");
+        }
+        return null;
+    }
+
     private static JSONObject latestEvent(SQLiteDatabase database, String clientId, String type) throws JSONException {
         try (Cursor rows = database.rawQuery("SELECT json, formSubmissionId, eventDate, dateCreated FROM event "
                 + "WHERE baseEntityId = ? AND eventType = ? ORDER BY eventDate DESC, dateCreated DESC LIMIT 2",

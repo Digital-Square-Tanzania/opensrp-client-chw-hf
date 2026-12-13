@@ -15,7 +15,6 @@ import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes;
-import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHepatitis;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHypertension;
@@ -135,15 +134,6 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
             }
 
 
-            if (allowMarpPrefill) {
-                try {
-                    PrEPScreeningHepatitis.prefill(jsonObject,
-                            KvpLibrary.getInstance().visitRepository().getReadableDatabase(),
-                            baseEntityId, details, new Date(), TimeZone.getDefault());
-                } catch (JSONException | RuntimeException e) {
-                    Timber.w(e);
-                }
-            }
             PrEPOtherServicesActionHelper.markStiFieldsPrepared(
                     jsonObject, Constants.PrEP_FOLLOWUP_FORMS.SCREENING, usesCondomCompletion);
             return jsonObject.toString();

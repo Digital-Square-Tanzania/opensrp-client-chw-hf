@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.smartregister.chw.hf.utils.MarpEnrollmentDate.observation;
 import static org.smartregister.chw.hf.utils.MarpPregnancyStatus.FIELD;
@@ -172,9 +171,8 @@ public class PrEPVisitTypePrefillTest {
         String savedSource = source.getJson();
         JSONObject step = step("prep_visit_type");
         VisitRepository repository = repository(source);
-        PrEPVisitTypePrefill.apply(step, null, null, CLIENT, today(), repository);
-        verify(repository).getVisits(CLIENT, KVP_BIO_MEDICAL_SERVICE_VISIT);
-        verifyNoMoreInteractions(repository);
+        PrEPVisitTypePrefill.apply(new JSONObject().put("step1", step), null, null, CLIENT, today(), repository);
+        verify(repository, org.mockito.Mockito.times(2)).getVisits(CLIENT, KVP_BIO_MEDICAL_SERVICE_VISIT);
         assertEquals(savedSource, source.getJson());
 
         field(step, "place").put(VALUE, "facility");
@@ -194,6 +192,67 @@ public class PrEPVisitTypePrefillTest {
         assertFalse(converted.getVisitDetails().containsKey(NOTE));
     }
 
+    @Test
+    public void refreshesACarriedPregnancyButKeepsAProviderOverride() throws Exception {
+        JSONObject first = form("prep_visit_type");
+        PrEPVisitTypePrefill.apply(first, null, null, CLIENT, today(),
+                repository(biomedical(null, "pregnant", TODAY)));
+        Event saved = event(PrEP_FOLLOWUP_VISIT, NOW);
+        saved.addObs(observationWithCode(FIELD, "pregnant"));
+        org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers.retain(saved, saved, first, FIELD);
+        Visit revision = biomedical(null, "not_pregnant_not_breastfeeding", TODAY);
+        JSONObject reopened = form("prep_visit_type");
+        PrEPVisitTypePrefill.apply(reopened, null, saved, CLIENT, today(), repository(revision));
+        assertEquals("not_pregnant_not_breastfeeding", field(reopened.getJSONObject("step1"), FIELD).getString(VALUE));
+
+        // Save a different valid option from the prepared suggestion.
+        saved.getObs().clear();
+        saved.addObs(observationWithCode(FIELD, "breastfeeding"));
+        org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers.retain(saved, saved, reopened, FIELD);
+        JSONObject afterOverride = form("prep_visit_type");
+        JSONObject step = afterOverride.getJSONObject("step1");
+        field(step, FIELD).put(VALUE, "breastfeeding");
+        PrEPVisitTypePrefill.apply(afterOverride, null, saved, CLIENT, today(), repository(revision));
+        assertEquals("breastfeeding", field(step, FIELD).getString(VALUE));
+        assertNull(field(step, NOTE));
+    }
+
+    @Test
+    public void registrationRequiresExplicitAnswersAndInitiationReadsVisitTypeCodes() throws Exception {
+        Event registration = event("PrEP Registration", NOW);
+        registration.addObs(observationWithCode("is_the_client_pregnant", "no"));
+        assertEquals("", PrEPVisitTypePrefill.registrationPregnancy(registration));
+        registration.addObs(observationWithCode("is_the_client_breast_feeding", "no"));
+        String status = PrEPVisitTypePrefill.registrationPregnancy(registration);
+        assertEquals("not_pregnant_not_breastfeeding", status);
+
+        Event visit = event(PrEP_FOLLOWUP_VISIT, NOW);
+        visit.addObs(observationWithCode(FIELD, status));
+        JSONObject initiation = form("prep_initiation");
+        PrEPVisitTypePrefill.prepareInitiation(initiation, visit);
+        assertEquals(status, initiation.getJSONObject("global").getString("prep_visit_type_pregnancy"));
+        assertEquals("none", field(initiation.getJSONObject("step1"), "pregnancy_breast_feeding_status").getString(VALUE));
+    }
+
+    @Test
+    public void carriedPregnancyUsesTheFacilityMidnightAndNeedsACompletedDatedDay() throws Exception {
+        Visit older = biomedical(null, "pregnant", YESTERDAY);
+        older.setUpdatedAt(NOW);
+        Visit undated = biomedical(null, "pregnant", TODAY);
+        undated.setDate(null);
+        Visit tomorrow = biomedical(null, "pregnant", date("2026-11-26T21:00:01Z"));
+        Visit sameDay = biomedical(null, "not_pregnant_not_breastfeeding", TODAY);
+        assertEmpty(stepAfter(older, undated, tomorrow));
+        assertEquals("not_pregnant_not_breastfeeding", field(stepAfter(older, undated, tomorrow, sameDay), FIELD)
+                .getString(VALUE));
+
+        VisitRepository incomplete = mock(VisitRepository.class);
+        when(incomplete.getVisits(CLIENT, KVP_BIO_MEDICAL_SERVICE_VISIT)).thenReturn(List.of(sameDay));
+        JSONObject form = form("prep_visit_type");
+        PrEPVisitTypePrefill.apply(form, null, null, CLIENT, today(), incomplete);
+        assertEmpty(form.getJSONObject("step1"));
+    }
+
     private static JSONObject stepAfter(Visit... visits) throws Exception {
         JSONObject step = step("prep_visit_type");
         apply(step, null, null, visits);
@@ -209,12 +268,20 @@ public class PrEPVisitTypePrefillTest {
 
     private static void apply(JSONObject step, Map<String, List<VisitDetail>> details, Visit draft,
                               Visit... visits) throws Exception {
-        PrEPVisitTypePrefill.apply(step, details, draft, CLIENT, today(), repository(visits));
+        PrEPVisitTypePrefill.apply(new JSONObject().put("step1", step), details,
+                MarpPepVisitInteractor.readEvent(draft), CLIENT, today(), repository(visits));
     }
 
-    private static VisitRepository repository(Visit... visits) {
+    private static VisitRepository repository(Visit... visits) throws Exception {
         VisitRepository repository = mock(VisitRepository.class);
         when(repository.getVisits(CLIENT, KVP_BIO_MEDICAL_SERVICE_VISIT)).thenReturn(Arrays.asList(visits));
+        for (String type : List.of(org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
+                org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT,
+                org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)) {
+            Event card = event(type, TODAY);
+            card.addObs(observationWithCode("fixture_completed", "yes"));
+            when(repository.getVisits(CLIENT, type)).thenReturn(List.of(NCUtil.eventToVisit(card, type + "-visit")));
+        }
         return repository;
     }
 

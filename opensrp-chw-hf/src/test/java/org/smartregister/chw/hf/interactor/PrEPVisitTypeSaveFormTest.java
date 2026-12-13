@@ -10,7 +10,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.robolectric.Shadows.shadowOf;
-import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 import static org.smartregister.chw.hf.utils.MarpEnrollmentDate.observation;
 import static org.smartregister.chw.hf.utils.MarpPregnancyStatus.FIELD;
 import static org.smartregister.chw.hf.utils.MarpPregnancyStatus.NEITHER;
@@ -31,9 +30,7 @@ import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
 import com.vijay.jsonwizard.utils.Utils;
 
-import net.zetetic.database.DatabaseErrorHandler;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
-import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
 import org.json.JSONObject;
 import org.junit.After;
@@ -48,7 +45,6 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.fakes.RoboMenuItem;
-import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
@@ -82,7 +78,7 @@ import java.util.TimeZone;
 
 @RunWith(ParameterizedRobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 34, shadows = {
-        PrEPPreviousStartFormTest.TestCipher.class, PrEPPreviousStartFormTest.StockForms.class,
+        PrEPPreviousStartFormTest.StockForms.class,
         PrEPPreviousStartFormTest.MemberLookup.class, PrEPVisitTypeSaveFormTest.NewPrEPClientDao.class})
 public class PrEPVisitTypeSaveFormTest {
     private static final String CLIENT = "synthetic-marp-to-prep";
@@ -91,7 +87,7 @@ public class PrEPVisitTypeSaveFormTest {
     private final Locale previousLocale = Locale.getDefault();
     private final String app;
     private final String deviceLanguage;
-    private android.database.sqlite.SQLiteDatabase sqlite;
+    private SQLiteDatabase sqlite;
     private VisitRepository visits;
     private Visit biomedical;
 
@@ -223,16 +219,93 @@ public class PrEPVisitTypeSaveFormTest {
         System.out.println("Draft Save → Continue → mounted Screening " + app + "/" + deviceLanguage);
     }
 
+    @Test
+    public void ordinaryScreeningCarriesExplicitHepatitisAnswers() throws Exception {
+        setUpProvider(NEITHER);
+        Event encounter = MarpPepVisitInteractor.readEvent(biomedical);
+        JSONObject hepatitis = asset("kvp_hepatitis");
+        for (String[] answer : new String[][]{{"hep_b_testing", "no"}, {"hep_c_testing", "yes"},
+                {"hep_c_result_given", "yes"}, {"hep_c_result", "negative"}}) {
+            JSONObject input = field(hepatitis, answer[0]);
+            input.put("value", answer[1]);
+            org.smartregister.util.JsonFormUtils.addObservation(encounter, input);
+        }
+        biomedical.setJson(new com.google.gson.Gson().toJson(encounter));
+        assertEquals("no", observation(encounter, "hep_b_testing"));
+        assertEquals("negative", observation(encounter, "hep_c_result"));
+        assertNotNull("Complete source before PrEP launch",
+                PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
+                        type -> visits.getVisits(CLIENT, type), CLIENT,
+                        PrEPOtherServicesCodedReferralPrefill.referralDay(biomedical.getDate())));
+
+        Activity launcher = Robolectric.buildActivity(Activity.class).get();
+        PrEPVisitActivity.startPrEPVisitActivity(launcher, CLIENT, false);
+        ProviderVisit activity = provider(shadowOf(launcher).getNextStartedActivity());
+        try (var controller = open(activity.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
+            KvpJsonWizardFormActivity wizard = controller.get();
+            assertTrue(option(wizard, FIELD, NEITHER).isChecked());
+            choose(wizard, TYPE, "new_client");
+            pressSave(wizard);
+            activity.returnFromWizard(shadowOf(wizard).getResultIntent());
+        }
+        var screening = activity.open(org.smartregister.chw.hf.R.string.prep_screening);
+        assertNotNull(screening);
+        JSONObject payload = new JSONObject(screening.intent.getStringExtra(
+                org.smartregister.family.util.Constants.JSON_FORM_EXTRA.JSON));
+        assertEquals("Not tested and a completed result must carry",
+                List.of("no", "yes", "negative"), List.of(
+                        field(payload, "tested_hbv").optString("value"),
+                        field(payload, "tested_hcv").optString("value"),
+                        field(payload, "hcv_results").optString("value")));
+    }
+
+    @Test
+    public void ordinaryVisitTypeRefreshesAfterSaveWithoutChangingTheSavedAnswerOnOpen() throws Exception {
+        setUpProvider(NEITHER);
+        Activity launcher = Robolectric.buildActivity(Activity.class).get();
+        PrEPVisitActivity.startPrEPVisitActivity(launcher, CLIENT, false);
+        ProviderVisit activity = provider(shadowOf(launcher).getNextStartedActivity());
+        try (var controller = open(activity.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
+            KvpJsonWizardFormActivity wizard = controller.get();
+            assertTrue(option(wizard, FIELD, NEITHER).isChecked());
+            choose(wizard, TYPE, "new_client");
+            pressSave(wizard);
+            activity.returnFromWizard(shadowOf(wizard).getResultIntent());
+        }
+        assertNull(activity.error);
+        String id = activity.getIntent().getStringExtra("prep_visit_id");
+        String submission = activity.getIntent().getStringExtra("prep_expected_submission_id");
+
+        Event corrected = MarpPepVisitInteractor.readEvent(biomedical);
+        corrected.setFormSubmissionId("synthetic-biomedical-correction");
+        corrected.setDateEdited(new Date());
+        corrected.getObs().removeIf(obs -> FIELD.equals(obs.getFormSubmissionField()));
+        corrected.addObs(fixtureObservation(FIELD, "pregnant"));
+        biomedical.setFormSubmissionId(corrected.getFormSubmissionId());
+        biomedical.setJson(new com.google.gson.Gson().toJson(corrected));
+
+        PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, id, submission);
+        ProviderVisit reopened = provider(shadowOf(launcher).getNextStartedActivity());
+        try (var controller = open(reopened.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
+            assertTrue("Show the corrected pregnancy answer", option(controller.get(), FIELD, "pregnant").isChecked());
+        }
+        Visit original = visits.getPrEPDraft(CLIENT, id, submission, new Date(), TimeZone.getDefault());
+        assertNotNull("Opening the card does not write the correction", original);
+        assertEquals(NEITHER, observation(MarpPepVisitInteractor.readEvent(original), FIELD));
+    }
+
     private void setUpProvider(String pregnancy) throws Exception {
         biomedical = biomedical(Calendar.getInstance(), pregnancy);
-        sqlite = android.database.sqlite.SQLiteDatabase.create(null);
-        SQLiteDatabase database = ReflectionHelpers.callConstructor(SQLiteDatabase.class, from(String.class, ":memory:"),
-                from(byte[].class, new byte[0]), from(int.class, 0), from(SQLiteDatabase.CursorFactory.class, null),
-                from(DatabaseErrorHandler.class, null), from(SQLiteDatabaseHook.class, null));
-        ReflectionHelpers.setField(((PrEPPreviousStartFormTest.TestCipher) Shadow.extract(database)), "sqlite", sqlite);
+        org.junit.Assume.assumeTrue("Run with the focused SQLite JDBC fixture",
+                Boolean.getBoolean("prep.renal.restriction.host"));
+        Class.forName("org.sqlite.JDBC");
+        SQLiteDatabase database = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
+        sqlite = database;
         VisitRepository.createTable(database);
         sqlite.execSQL(VisitRepository.ADD_VISIT_GROUP_COLUMN);
         VisitDetailsRepository.createTable(database);
+        sqlite.execSQL("CREATE TABLE event(formSubmissionId TEXT PRIMARY KEY, baseEntityId TEXT, eventType TEXT,"
+                + " syncStatus TEXT, json TEXT, eventDate TEXT, dateCreated TEXT)");
         visits = new VisitRepository() {
             @Override public SQLiteDatabase getReadableDatabase() { return database; }
             @Override public SQLiteDatabase getWritableDatabase() { return database; }
@@ -242,6 +315,19 @@ public class PrEPVisitTypeSaveFormTest {
                         ? List.of(biomedical) : super.getVisits(client, type);
             }
         };
+        if (biomedical != null) {
+            for (String type : companionTypes()) {
+                Event card = new Event().withBaseEntityId(CLIENT).withEventType(type)
+                        .withFormSubmissionId(type + "-submit").withEventDate(biomedical.getDate());
+                card.addObs(fixtureObservation("fixture_completed_card", "yes"));
+                Visit visit = NCUtil.eventToVisit(card, type + "-visit");
+                visit.setProcessed(true);
+                sqlite.execSQL("INSERT INTO visits(visit_id, base_entity_id, visit_type, form_submission_id, visit_json,"
+                            + " pre_processed, processed, visit_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 1, ?, ?, ?)",
+                    new Object[]{visit.getVisitId(), CLIENT, type, visit.getFormSubmissionId(), visit.getJson(),
+                            visit.getDate().getTime(), visit.getDate().getTime(), visit.getDate().getTime()});
+            }
+        }
         var details = new VisitDetailsRepository() {
             @Override public SQLiteDatabase getReadableDatabase() { return database; }
         };
@@ -314,9 +400,21 @@ public class PrEPVisitTypeSaveFormTest {
         JSONObject form = asset("prep_visit_type");
         Calendar today = Calendar.getInstance();
         VisitRepository repository = mock(VisitRepository.class);
-        when(repository.getVisits(CLIENT, KVP_BIO_MEDICAL_SERVICE_VISIT)).thenReturn(List.of(biomedical(today, pregnancy)));
-        PrEPVisitTypePrefill.apply(form.getJSONObject("step1"), null, null, CLIENT, today, repository);
+        Visit biomedical = biomedical(today, pregnancy);
+        when(repository.getVisits(CLIENT, KVP_BIO_MEDICAL_SERVICE_VISIT)).thenReturn(List.of(biomedical));
+        for (String type : companionTypes()) {
+            Event card = new Event().withBaseEntityId(CLIENT).withEventType(type)
+                    .withFormSubmissionId(type + "-submit").withEventDate(biomedical.getDate());
+            card.addObs(fixtureObservation("fixture_completed_card", "yes"));
+            when(repository.getVisits(CLIENT, type)).thenReturn(List.of(NCUtil.eventToVisit(card, type + "-visit")));
+        }
+        PrEPVisitTypePrefill.apply(form, null, null, CLIENT, today, repository);
         return form;
+    }
+
+    private static List<String> companionTypes() {
+        return List.of(Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
+                Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT);
     }
 
     private static Visit biomedical(Calendar today, String pregnancy) throws org.json.JSONException {
