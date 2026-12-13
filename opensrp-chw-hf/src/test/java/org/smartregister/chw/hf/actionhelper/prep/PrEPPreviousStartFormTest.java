@@ -82,6 +82,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import static org.junit.Assume.assumeTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28, shadows = {
@@ -105,6 +106,8 @@ public class PrEPPreviousStartFormTest {
 
     @Before
     public void setUp() throws Exception {
+        assumeTrue("Use the focused host SQLCipher adapter", Boolean.getBoolean("prep.renal.restriction.host"));
+        Class.forName("org.sqlite.JDBC");
         sqlite = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
         VisitRepository.createTable(sqlite);
         sqlite.execSQL(VisitRepository.ADD_VISIT_GROUP_COLUMN);

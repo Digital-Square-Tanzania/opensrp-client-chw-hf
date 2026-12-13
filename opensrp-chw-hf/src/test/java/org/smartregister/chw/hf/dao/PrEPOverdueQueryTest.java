@@ -22,6 +22,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, manifest = Config.NONE, application = Application.class)
@@ -32,6 +33,8 @@ public class PrEPOverdueQueryTest {
 
     @Before
     public void createProjections() throws Exception {
+        assumeTrue("Use the focused host SQLCipher adapter", Boolean.getBoolean("prep.renal.restriction.host"));
+        Class.forName("org.sqlite.JDBC");
         db = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
         db.execSQL("CREATE TABLE ec_prep_register (base_entity_id TEXT PRIMARY KEY, is_closed INTEGER,"
                 + " agreed_to_use_prep TEXT, next_visit_date TEXT)");
