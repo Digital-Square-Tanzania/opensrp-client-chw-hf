@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Correct the PrEP profile back caption and use the same English breastfeeding wording in PrEP Registration and MARP (Facility #377, UCSW-520).
+
+- Show bilingual waiting and missing collection date labels for pending PrEP hepatitis results while retaining the selected specimen and Record Results action (Facility #375, UCSW-521).
+
 - Validate Oral TDF/FTC days and pills dispensed, including the weekend or public-holiday confirmation and editable one-pill-per-day default (Facility #369, UCSW-522).
 
 - Save PrEP Not initiated directly from the reasons screen, show a localized error when no reason is selected, and allow visit Submit without Other Services for that decision (Facility #367, UCSW-519).
