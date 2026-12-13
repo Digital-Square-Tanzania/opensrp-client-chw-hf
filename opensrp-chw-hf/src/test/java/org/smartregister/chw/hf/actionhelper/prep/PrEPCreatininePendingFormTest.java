@@ -298,8 +298,7 @@ public class PrEPCreatininePendingFormTest {
         try (Screening screening = launch(initial, "returning_client", language)) {
             var form = screening.form();
             assertEquals(evidence, form.getmJSONObject().getJSONObject("global").getString("prep_diabetes_evidence"));
-            chooseGlucoseFixture(form, "prep_hiv_testing", "tested_received_results");
-            chooseGlucoseFixture(form, "prep_hiv_result", "negative");
+            answerNegativeHivTest(form);
             chooseGlucoseFixture(form, "diabetes_screening", status);
             EditText reading = widget(form, EditText.class, readingKey, null);
             assertTrue(reading.isShown());
@@ -312,7 +311,7 @@ public class PrEPCreatininePendingFormTest {
                 chooseGlucoseFixture(form, branch, treatment);
             }
             chooseGlucoseFixture(form, "hypertension_screening", "not_screened");
-            chooseGlucoseFixture(form, "kidney_disease", "no_disease");
+            chooseGlucoseFixture(form, "prep_known_kidney_disease", "no");
             chooseGlucoseFixture(form, "nephrotoxic_drugs", "no");
             for (String field : List.of("tested_hbv", "tested_hcv", "tested_crcl")) {
                 if (widget(form, RadioButton.class, field, "no").isShown()) {
@@ -1077,7 +1076,18 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private static void finishHypertensionScreening(KvpJsonWizardFormActivity form) throws Exception {
-        if (widget(form, RadioButton.class, "kidney_disease", "no_disease").isShown()
+        if (widget(form, RadioButton.class, "prep_known_kidney_disease", "no").isShown()) {
+            var noDisease = widget(form, RadioButton.class, "prep_known_kidney_disease", "no");
+            var disease = widget(form, RadioButton.class, "prep_known_kidney_disease", "yes");
+            if (!noDisease.isChecked() && !disease.isChecked()) {
+                select(form, "prep_known_kidney_disease",
+                        widget(form, RadioButton.class, "kidney_disease", "not_treated").isChecked() ? "yes" : "no");
+            }
+            select(form, "nephrotoxic_drugs", "no");
+            if (widget(form, RadioButton.class, "tested_crcl", "no").isShown()) {
+                select(form, "tested_crcl", "no");
+            }
+        } else if (widget(form, RadioButton.class, "kidney_disease", "no_disease").isShown()
                 && !widget(form, RadioButton.class, "kidney_disease", "not_treated").isChecked()) {
             select(form, "kidney_disease", "no_disease");
             select(form, "nephrotoxic_drugs", "no");
@@ -1137,9 +1147,11 @@ public class PrEPCreatininePendingFormTest {
         try (var mounted = controller.setup()) {
             var activity = mounted.get();
             PrEPScreeningPresentationTest.settle(activity);
-            String statusField = "discontinued_quit".equals(previousStatus)
-                    ? "prep_status_was_discontinued" : "prep_status_not_discontinued";
-            select(activity, statusField, "re_start");
+            if ("discontinued_quit".equals(previousStatus)) {
+                selectRestart(activity);
+            } else {
+                select(activity, "prep_status_not_discontinued", "continuing");
+            }
             PrEPScreeningPresentationTest.settle(activity);
             String priorDate = "original_prep_initiation_date_for_continuing_clients";
             if (widget(activity, EditText.class, priorDate, null).isShown()) {
@@ -3416,7 +3428,7 @@ public class PrEPCreatininePendingFormTest {
             throws Exception {
         Visit initial = draft("recorded-serum", "returning_client",
                 obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
-                obs("kidney_disease", "no_disease"), obs("nephrotoxic_drugs", "no"),
+                obs("prep_known_kidney_disease", "no"), obs("nephrotoxic_drugs", "no"),
                 obs("tested_crcl", "yes"), obs(GIVEN, "yes"), obs("prep_crcl_method", "serum"),
                 obs("client_weight", "60"), obs("prep_crcl_serum_unit", unit), obs(field, raw),
                 obs("prep_crcl_result_age", "68"), obs("prep_crcl_result_sex", "male"),
@@ -4061,7 +4073,7 @@ public class PrEPCreatininePendingFormTest {
     private static void answerRenalPrerequisites(KvpJsonWizardFormActivity form) {
         select(form, "diabetes_screening", "not_screened");
         select(form, "hypertension_screening", "not_screened");
-        select(form, "kidney_disease", "no_disease");
+        select(form, "prep_known_kidney_disease", "no");
         select(form, "nephrotoxic_drugs", "no");
     }
 

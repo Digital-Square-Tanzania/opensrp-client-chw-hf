@@ -48,6 +48,7 @@ public class PrEPInitiationLaunchErrorTest {
         doNothing().when(activity).displayToast(any());
         BaseKvpVisitAction action = mock(BaseKvpVisitAction.class);
         when(action.getFormName()).thenReturn(formName);
+        when(action.isEnabled()).thenReturn(true);
 
         activity.startForm(action);
 

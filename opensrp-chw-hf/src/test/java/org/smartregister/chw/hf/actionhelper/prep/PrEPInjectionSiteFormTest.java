@@ -291,6 +291,12 @@ public class PrEPInjectionSiteFormTest {
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
                     KvpJsonWizardFormActivity activity = controller.get();
                     status(activity, status);
+                    if ("not_initiated".equals(status)) {
+                        assertTrue("Not initiated saves from the reasons page",
+                                Shadow.<ShadowActivity>extract(activity).getResultCode() == android.app.Activity.RESULT_OK);
+                        assertNull(activity.getFormDataView("step2:" + EFFECTS));
+                        continue;
+                    }
                     boolean eligible = List.of("continuing", "re_start", "discontinued_quit").contains(status);
                     assertOptions(activity, eligible);
                     assertEquals(eligible, checkbox(activity, EFFECTS, "nausea").isShown());
