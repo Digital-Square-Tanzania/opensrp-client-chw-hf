@@ -370,6 +370,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     @Override
     public void addFormDataView(View view) {
         super.addFormDataView(view);
+        CtcIdInput.bindRequiredCaption(view, "prep_ctc_id");
         if (!(view instanceof MaterialEditText)) {
             return;
         }

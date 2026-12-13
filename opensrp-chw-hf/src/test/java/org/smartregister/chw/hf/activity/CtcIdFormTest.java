@@ -10,14 +10,19 @@ import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Looper;
 import android.preference.PreferenceManager;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.TextView;
 
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.domain.Form;
@@ -74,6 +79,10 @@ public class CtcIdFormTest {
                 select(activity, "prep_ctc_enrolled", "no");
                 assertFalse(input.isShown());
                 select(activity, "prep_ctc_enrolled", "yes");
+                TextView caption = assertRequiredCaption(input, language);
+                select(activity, "prep_ctc_enrolled", "no");
+                assertFalse(caption.isShown());
+                select(activity, "prep_ctc_enrolled", "yes");
 
                 select(activity, "diabetes_screening", "not_screened");
                 select(activity, "hypertension_screening", "not_screened");
@@ -112,6 +121,11 @@ public class CtcIdFormTest {
                 select(activity, "hiv_status", "positive");
                 assertFalse(input.isShown());
                 select(activity, "ctc_services", "enrolled_and_on_arv");
+                TextView caption = assertRequiredCaption(input, language);
+                select(activity, "hiv_status", "negative");
+                assertFalse(caption.isShown());
+                select(activity, "hiv_status", "positive");
+                select(activity, "ctc_services", "enrolled_and_on_arv");
                 select(activity, "kits_distributed", "no");
 
                 exerciseMask(activity, key, language);
@@ -123,6 +137,7 @@ public class CtcIdFormTest {
     private static void exerciseMask(FamilyWizardFormActivity activity, String key, String language) throws Exception {
         MaskedEditText field = input(activity, key);
         assertTrue(field.isShown() && field.isEnabled());
+        assertRequiredCaption(field, language);
         assertEquals("", field.getRawText());
         assertRejected(activity, field, language);
 
@@ -145,6 +160,34 @@ public class CtcIdFormTest {
         keyboard.commitText("4", 1);
         assertEquals(DASHED, field.getText().toString());
         assertEquals(RAW, field.getRawText());
+        assertRequiredCaption(field, language);
+    }
+
+    private static TextView assertRequiredCaption(MaskedEditText field, String language) {
+        String caption = "sw".equals(language) ? "Namba ya CTC (CTC ID #) *" : "CTC ID # *";
+        ViewGroup row = (ViewGroup) field.getParent();
+        TextView label = null;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child instanceof TextView && child.getLabelFor() == field.getId()) {
+                assertNull("Duplicate CTC caption", label);
+                label = (TextView) child;
+            }
+        }
+        assertNotNull("Required CTC caption for " + field.getTag(R.id.key) + " in " + language
+                + ", widget hint was " + field.getHint(), label);
+        assertTrue(label.isShown());
+        assertEquals(caption, label.getText().toString());
+        Spanned text = (Spanned) label.getText();
+        ForegroundColorSpan[] colors = text.getSpans(0, text.length(), ForegroundColorSpan.class);
+        assertEquals(1, colors.length);
+        assertEquals(Color.RED, colors[0].getForegroundColor());
+        assertEquals(text.length() - 1, text.getSpanStart(colors[0]));
+        assertEquals(text.length(), text.getSpanEnd(colors[0]));
+        assertTrue(label.getHeight() > 0);
+        assertTrue("Caption must be above the mask input", label.getBottom() <= field.getTop());
+        assertEquals("______________", field.getHint().toString());
+        return label;
     }
 
     private static void assertReopens(Class<? extends FamilyWizardFormActivity> entry,
@@ -162,6 +205,7 @@ public class CtcIdFormTest {
             try (ActivityController<? extends FamilyWizardFormActivity> reopened = open(entry, saved)) {
                 MaskedEditText input = input(reopened.get(), key);
                 assertTrue(input.isShown());
+                assertRequiredCaption(input, language);
                 assertEquals(DASHED, input.getText().toString());
                 assertEquals(DASHED, field(save(reopened.get()), key).getString("value"));
             }
