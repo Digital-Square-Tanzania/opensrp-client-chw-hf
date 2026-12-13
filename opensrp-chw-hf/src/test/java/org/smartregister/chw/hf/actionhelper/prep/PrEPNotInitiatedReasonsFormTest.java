@@ -140,7 +140,8 @@ public class PrEPNotInitiatedReasonsFormTest {
                 KvpJsonWizardFormActivity activity = controller.get();
                 String alternate = PrEPPreviousStart.ALTERNATE_STATUS;
                 select(activity, alternate, "re_start");
-                select(activity, "pregnancy_breast_feeding_status", "none");
+                assertFalse(widget(activity, RadioButton.class,
+                        "pregnancy_breast_feeding_status", "none").isShown());
                 PrEPPreferredTypeFormTest.chooseDate(activity,
                         "original_prep_initiation_date_for_continuing_clients", LocalDate.now().minusDays(1));
                 next(activity);

@@ -1179,6 +1179,102 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue368SavesAndPostsVisitTypePregnancyInEnglish() throws Exception {
+        verifyIssue368Pregnancy("en", "pregnant");
+    }
+
+    @Test
+    public void issue368SavesAndPostsVisitTypePregnancyInKiswahili() throws Exception {
+        verifyIssue368Pregnancy("sw", "breastfeeding");
+    }
+
+    private void verifyIssue368Pregnancy(String language, String pregnancy) throws Exception {
+        String visitType = "returning_client";
+        String authoritative = "pregnancy_breastfeeding_status";
+        String historical = "pregnancy_breast_feeding_status";
+        String binding = "prep_visit_type_pregnancy";
+        addSavedFollowUpColumns();
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        db.execSQL("UPDATE ec_family_member SET gender = 'Female' WHERE base_entity_id = ?", new Object[]{CLIENT});
+        Visit draft = draft("issue368-old-draft", visitType, obs(historical, "none"),
+                obs("client_weight", "60"), obs("diabetes", "not_diabetic"), obs("acute_hiv", "no"),
+                obs("prep_hiv_testing", "tested_received_results"), obs("prep_hiv_result", "negative"),
+                obs("condoms_given", "no"));
+
+        long beforeOpen = totalChanges();
+        try (Screening visit = launch(draft, visitType, language)) {
+            openInitiation(visit, visitType);
+            try (var card = mountScreening(visit.host)) {
+                assertEquals("", card.get().getmJSONObject().getJSONObject("global").getString(binding));
+            }
+        }
+        assertEquals(beforeOpen, totalChanges());
+        assertEquals(draft.getJson(), visits.getPrEPVisit(
+                CLIENT, draft.getVisitId(), draft.getFormSubmissionId()).getJson());
+        assertNull(answer(draft, authoritative));
+
+        var visitTypeForm = new JSONObject().put("encounter_type", "PrEP Visit Type")
+                .put("metadata", new JSONObject())
+                .put("step1", new JSONObject().put("fields", new JSONArray()
+                        .put(visitTypeObservation("visit_type", visitType))
+                        .put(visitTypeObservation("place", "facility"))
+                        .put(visitTypeObservation(authoritative, pregnancy))));
+        var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+        var revision = new AtomicReference<String>();
+        draftInteractor(draft).saveCard(Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE,
+                visitTypeForm.toString(), visitTypeForm.toString(), (result, visitId, submission) -> {
+                    outcome.set(result);
+                    revision.set(submission);
+                });
+        assertEquals("Visit Type Save", PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+        Visit edited = visits.getPrEPVisit(CLIENT, draft.getVisitId(), revision.get());
+        assertEquals(pregnancy, answer(edited, authoritative));
+        assertEquals("none", answer(edited, historical));
+
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay();
+        java.time.LocalDate today = java.time.LocalDate.parse(clinicDay.toString());
+        Visit saved;
+        try (Screening visit = launch(edited, visitType, language)) {
+            openInitiation(visit, visitType);
+            try (var card = mountScreening(visit.host)) {
+                var form = card.get();
+                assertEquals(pregnancy, form.getmJSONObject().getJSONObject("global").getString(binding));
+                PrEPOralDispensingFormTest.startOral(form, "continuing", today);
+                PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "30");
+                PrEPOralDispensingFormTest.chooseAppointment(form, today.plusDays(29));
+                PrEPPreferredTypeFormTest.save(form);
+                visit.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(visit.host.error, visit.host.error);
+                saved = visits.getPrEPVisit(CLIENT, draft.getVisitId(), visit.submission());
+            }
+        }
+        assertNotEquals(edited.getFormSubmissionId(), saved.getFormSubmissionId());
+        assertEquals("none", answer(saved, historical));
+        assertEquals(pregnancy, answer(saved, authoritative));
+        assertEquals("tdf_ftc", answer(saved, "prep_drug_offered"));
+        try (Screening reopened = launch(saved, visitType, language)) {
+            openInitiation(reopened, visitType);
+            try (var card = mountScreening(reopened.host)) {
+                assertEquals(pregnancy, card.get().getmJSONObject().getJSONObject("global").getString(binding));
+            }
+        }
+        saved = saveOtherServicesWithoutReplacingInitiationAppointment(saved);
+        assertEquals("Submit", PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
+        Visit posted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(draft.getVisitId(), posted.getVisitId());
+        processGlucoseFixture(posted);
+        try (Cursor cursor = db.rawQuery("SELECT json FROM event WHERE formSubmissionId = ?",
+                new String[]{posted.getFormSubmissionId()})) {
+            assertTrue(cursor.moveToFirst());
+            Event queued = GSON.fromJson(cursor.getString(0), Event.class);
+            assertEquals(pregnancy, org.smartregister.chw.hf.utils.MarpEnrollmentDate.observation(queued, authoritative));
+            assertEquals("none", org.smartregister.chw.hf.utils.MarpEnrollmentDate.observation(queued, historical));
+        }
+    }
+
+    @Test
     public void issue363CarriesAndPostsTheDocumentedHivDateInEnglish() throws Exception {
         assertIssue363HivDate("en", false);
     }

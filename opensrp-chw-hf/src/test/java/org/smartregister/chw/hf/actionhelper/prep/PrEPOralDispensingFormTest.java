@@ -275,6 +275,31 @@ public class PrEPOralDispensingFormTest {
         }
     }
 
+    @Test
+    public void issue368HidesTheSecondPregnancyQuestionForNewAndContinuing() throws Exception {
+        for (String status : List.of("initiated", "continuing")) {
+            for (String pregnancy : List.of("", "pregnant", "breastfeeding", "not_pregnant_not_breastfeeding")) {
+                JSONObject prepared = ordinary(status);
+                prepared.getJSONObject("global").put("sex", "Female").put("prep_visit_type_pregnancy", pregnancy);
+                try (var mounted = open(prepared)) {
+                    KvpJsonWizardFormActivity form = mounted.get();
+                    select(form, PRIMARY, status);
+                    assertFalse(status, widget(form, RadioButton.class,
+                            "pregnancy_breast_feeding_status", "none").isShown());
+                    if ("continuing".equals(status)) {
+                        chooseDate(form, "original_prep_initiation_date_for_continuing_clients",
+                                LocalDate.now().minusMonths(8));
+                    }
+                    next(form);
+                    PrEPScreeningPresentationTest.settle(form);
+                    for (String option : List.of("oral_prep", "len_injection", "other")) {
+                        assertTrue(option, widget(form, RadioButton.class, ROUTE, option).isShown());
+                    }
+                }
+            }
+        }
+    }
+
     private static boolean visibleText(KvpJsonWizardFormActivity form, String text) {
         List<View> views = new ArrayList<>();
         addViews(form.findViewById(android.R.id.content), views);

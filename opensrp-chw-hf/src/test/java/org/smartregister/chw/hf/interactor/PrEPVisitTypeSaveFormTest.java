@@ -260,7 +260,7 @@ public class PrEPVisitTypeSaveFormTest {
     }
 
     @Test
-    public void ordinaryVisitTypeRefreshesAfterSaveWithoutChangingTheSavedAnswerOnOpen() throws Exception {
+    public void ordinaryVisitTypeRefreshesWithoutWritingAndKeepsTheProvidersSavedOverride() throws Exception {
         setUpProvider(NEITHER);
         Activity launcher = Robolectric.buildActivity(Activity.class).get();
         PrEPVisitActivity.startPrEPVisitActivity(launcher, CLIENT, false);
@@ -282,16 +282,30 @@ public class PrEPVisitTypeSaveFormTest {
         corrected.getObs().removeIf(obs -> FIELD.equals(obs.getFormSubmissionField()));
         corrected.addObs(fixtureObservation(FIELD, "pregnant"));
         biomedical.setFormSubmissionId(corrected.getFormSubmissionId());
-        biomedical.setJson(new com.google.gson.Gson().toJson(corrected));
+        biomedical.setJson(new JSONObject(new com.google.gson.Gson().toJson(corrected))
+                .put("eventDate", new JSONObject(biomedical.getJson()).getString("eventDate")).toString());
 
         PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, id, submission);
         ProviderVisit reopened = provider(shadowOf(launcher).getNextStartedActivity());
         try (var controller = open(reopened.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
-            assertTrue("Show the corrected pregnancy answer", option(controller.get(), FIELD, "pregnant").isChecked());
+            KvpJsonWizardFormActivity wizard = controller.get();
+            assertTrue("Show the corrected pregnancy answer", option(wizard, FIELD, "pregnant").isChecked());
+            Visit original = visits.getPrEPDraft(CLIENT, id, submission, new Date(), TimeZone.getDefault());
+            assertNotNull("Opening the card does not write the correction", original);
+            assertEquals(NEITHER, observation(MarpPepVisitInteractor.readEvent(original), FIELD));
+            choose(wizard, FIELD, "breastfeeding");
+            pressSave(wizard);
+            reopened.returnFromWizard(shadowOf(wizard).getResultIntent());
         }
-        Visit original = visits.getPrEPDraft(CLIENT, id, submission, new Date(), TimeZone.getDefault());
-        assertNotNull("Opening the card does not write the correction", original);
-        assertEquals(NEITHER, observation(MarpPepVisitInteractor.readEvent(original), FIELD));
+        assertNull(reopened.error);
+        String override = reopened.getIntent().getStringExtra("prep_expected_submission_id");
+        assertEquals("breastfeeding", observation(MarpPepVisitInteractor.readEvent(
+                visits.getPrEPDraft(CLIENT, id, override, new Date(), TimeZone.getDefault())), FIELD));
+        PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, id, override);
+        ProviderVisit afterOverride = provider(shadowOf(launcher).getNextStartedActivity());
+        try (var controller = open(afterOverride.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
+            assertTrue(option(controller.get(), FIELD, "breastfeeding").isChecked());
+        }
     }
 
     private void setUpProvider(String pregnancy) throws Exception {

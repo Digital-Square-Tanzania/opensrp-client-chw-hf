@@ -1478,6 +1478,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 throw new IllegalStateException("This PrEP visit ends at Screening");
             }
             if (initiationCard) {
+                // The retired question is kept in the asset for History. Only Visit Type can write pregnancy.
+                String legacyPregnancy = PrEPVisitTypePrefill.LEGACY_INITIATION_PREGNANCY;
+                cardFields.remove(legacyPregnancy);
+                savedCard.getObs().removeIf(obs -> legacyPregnancy.equals(obs.getFormSubmissionField()));
                 String cardStatus = singleAnswer(savedCard, "prep_status");
                 PrEPInitiationActionHelper.validateNotInitiatedReasons(savedCard, cardStatus);
                 boolean initiated = PrEPInitiationDate.isInitiated(savedCard);
@@ -2227,6 +2231,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             if (historyEdit) {
                 PrEPDispensing.prepareHistoryInitiation(prepInitiation, legacyDispensingHistory);
+                PrEPVisitTypePrefill.prepareInitiation(prepInitiation, selectedInitiationEvent);
                 String previousStatus = singleAnswer(selectedInitiationEvent, "prep_status");
                 String initiatedDay = "";
                 if ("initiated".equals(previousStatus)) {

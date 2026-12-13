@@ -44,14 +44,11 @@ actions:
 
 ---
 name: step1_pregnancy_breast_feeding_status
-description: pregnancy_breast_feeding_status
+description: Keep the field definition for saved History only
 priority: 1
-condition: "global_sex.equalsIgnoreCase('Female') && 
-            (!step1_prep_status_not_discontinued.isEmpty() || !step1_prep_status_was_discontinued.isEmpty()) && 
-            step1_prep_status_not_discontinued != 'initiated' && step1_prep_status_not_discontinued != 'not_initiated' &&
-            step1_prep_status_was_discontinued != 'not_initiated' "
+condition: "false"
 actions:
-  - "isRelevant = true "
+  - "isRelevant = true"
 ---
 name: step2_other_prep_drug_offered
 description: other_prep_drug_offered

@@ -44,6 +44,7 @@
   },
   "global": {
     "prep_visit_type": "",
+    "prep_visit_type_pregnancy": "",
     "prep_supplied_appointment_day": "",
     "prep_oral_supply_window": false,
     "prep_oral_pills_estimate": 0,
@@ -293,10 +294,6 @@
             "openmrs_entity_id": "none"
           }
         ],
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_preferred_type_required}}"
-        },
         "relevance": {
           "rules-engine": {
             "ex-rules": {

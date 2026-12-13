@@ -30,7 +30,7 @@ final class PrEPVisitTypePrefill {
     }
 
     static final String INITIATION_PREGNANCY = "prep_visit_type_pregnancy";
-    private static final String INITIATION_FIELD = "pregnancy_breast_feeding_status";
+    static final String LEGACY_INITIATION_PREGNANCY = "pregnancy_breast_feeding_status";
 
     static void apply(JSONObject form, Map<String, List<VisitDetail>> details, Event savedPrEP,
                       String clientId, Calendar day, VisitRepository repository) throws JSONException {
@@ -92,17 +92,7 @@ final class PrEPVisitTypePrefill {
 
     static void prepareInitiation(JSONObject form, Event exactVisit) throws JSONException {
         String status = PrEPCarriedAnswers.answer(exactVisit, MarpPregnancyStatus.FIELD);
-        if (!MarpPregnancyStatus.isAnswer(status)) {
-            return;
-        }
-        // Visit Type is the stable read for #368. Keep the present Initiation field until that change.
-        form.getJSONObject("global").put(INITIATION_PREGNANCY, status);
-        JSONObject field = getFieldJSONObject(form.getJSONObject(STEP1).getJSONArray(FIELDS), INITIATION_FIELD);
-        if (field != null && StringUtils.isBlank(field.optString(VALUE))) {
-            String code = MarpPregnancyStatus.PREGNANT.equals(status) ? "pregnant"
-                    : MarpPregnancyStatus.BREASTFEEDING.equals(status) ? "breast_feeding" : "none";
-            field.put(VALUE, code);
-        }
+        form.getJSONObject("global").put(INITIATION_PREGNANCY, MarpPregnancyStatus.isAnswer(status) ? status : "");
     }
 
     private static JSONObject unanswered(JSONArray fields, String key, Map<String, List<VisitDetail>> details,

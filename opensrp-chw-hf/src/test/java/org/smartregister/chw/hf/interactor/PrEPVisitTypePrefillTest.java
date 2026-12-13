@@ -231,7 +231,24 @@ public class PrEPVisitTypePrefillTest {
         JSONObject initiation = form("prep_initiation");
         PrEPVisitTypePrefill.prepareInitiation(initiation, visit);
         assertEquals(status, initiation.getJSONObject("global").getString("prep_visit_type_pregnancy"));
-        assertEquals("none", field(initiation.getJSONObject("step1"), "pregnancy_breast_feeding_status").getString(VALUE));
+        assertFalse(field(initiation.getJSONObject("step1"), "pregnancy_breast_feeding_status").has(VALUE));
+    }
+
+    @Test
+    public void issue368UsesOnlyTheSelectedVisitTypeAnswer() throws Exception {
+        String legacy = "pregnancy_breast_feeding_status";
+        JSONObject initiation = form("prep_initiation");
+        for (String answer : List.of("pregnant", "breastfeeding", "not_pregnant_not_breastfeeding", "unknown", "")) {
+            Event visit = event(PrEP_FOLLOWUP_VISIT, NOW);
+            visit.addObs(observationWithCode(legacy, "none"));
+            if (!answer.isEmpty()) {
+                visit.addObs(observationWithCode(FIELD, answer));
+            }
+            PrEPVisitTypePrefill.prepareInitiation(initiation, visit);
+            assertEquals("unknown".equals(answer) ? "" : answer,
+                    initiation.getJSONObject("global").getString(PrEPVisitTypePrefill.INITIATION_PREGNANCY));
+            assertEquals("none", observation(visit, legacy));
+        }
     }
 
     @Test

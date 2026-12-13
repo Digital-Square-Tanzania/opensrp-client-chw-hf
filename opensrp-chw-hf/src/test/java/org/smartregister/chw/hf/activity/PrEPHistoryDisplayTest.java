@@ -120,6 +120,43 @@ public class PrEPHistoryDisplayTest {
                 "Uchunguzi wa Kisukari", "Uzito wa mteja (kg)", "dawa zinazoathiri figo", "Hapana", "Hakuna");
     }
 
+    @Test
+    public void issue368ReadsTheHistoricalPregnancyCodesWithoutWriting() throws Exception {
+        Visit legacy = seed("legacy-pregnancy", VISIT_TIME, observation(STATUS, "continuing"),
+                observation("visit_type", "returning_client"),
+                observation("pregnancy_breast_feeding_status", "breast_feeding"));
+        Visit current = seed("visit-type-pregnancy", VISIT_TIME.plusHours(1), observation(STATUS, "initiated"),
+                observation("visit_type", "new_client"),
+                observation("pregnancy_breastfeeding_status", "not_pregnant_not_breastfeeding"));
+        String legacyEvent = legacy.getJson();
+        String currentEvent = current.getJson();
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(legacy, current));
+
+        for (String language : List.of("en", "sw")) {
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(
+                    RuntimeEnvironment.getApplication())).saveLanguagePreference(language);
+            PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+            LinearLayout cards = history.renderView(history.loaded)
+                    .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+            List<String> currentRows = details(cards.getChildAt(0));
+            List<String> legacyRows = details(cards.getChildAt(1));
+            assertEquals(List.of("sw".equals(language) ? "Hali ya ujauzito/kunyonyesha\nHana ujauzito"
+                    : "Pregnancy/Breastfeeding status\nNot pregnant"), pregnancyRows(currentRows));
+            assertEquals(List.of("sw".equals(language) ? "Hali ya ujauzito/kunyonyesha\nAnanyonyesha"
+                    : "Pregnancy and Breastfeeding status\nBreastfeeding"), pregnancyRows(legacyRows));
+            assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
+            assertEquals(current.getVisitId(), history.lastLaunch.getStringExtra(PrEPVisitActivity.VISIT_ID));
+            assertEquals(current.getFormSubmissionId(), history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
+        }
+        assertEquals(currentEvent, current.getJson());
+        assertEquals(legacyEvent, legacy.getJson());
+    }
+
+    private static List<String> pregnancyRows(List<String> rows) {
+        return rows.stream().filter(row -> row.contains("Pregnancy") || row.contains("ujauzito/kunyonyesha"))
+                .collect(Collectors.toList());
+    }
+
     private void verifyGroups(String language, String visitType, String screening, String initiation,
                               String otherServices, String diabetes, String weight, String nephrotoxic, String no, String none)
             throws Exception {
