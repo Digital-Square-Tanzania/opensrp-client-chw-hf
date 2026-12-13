@@ -1071,8 +1071,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 return null;
             }
             savedDetails = destination == null ? Collections.emptyMap() : loadDetails(destination);
-            prepared = PrEPOtherServicesActionHelper.withMaternalOptions(prepared, memberObject.getGender(),
-                    event == null ? Collections.emptyList() : event.getObs(), savedDetails, false);
+            prepared = PrEPOtherServicesActionHelper.withCurrentServiceOptions(prepared, memberObject.getGender(),
+                    event == null ? Collections.emptyList() : event.getObs(), savedDetails);
         } catch (JSONException | RuntimeException e) {
             Timber.d("PrEP Other Services selection unavailable (%s)", e.getClass().getSimpleName());
             return null;

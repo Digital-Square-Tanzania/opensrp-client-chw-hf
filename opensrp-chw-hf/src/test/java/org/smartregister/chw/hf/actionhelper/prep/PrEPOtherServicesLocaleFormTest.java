@@ -89,8 +89,8 @@ public class PrEPOtherServicesLocaleFormTest {
         assertEquals(device, application.getResources().getConfiguration().getLocales().get(0).getLanguage());
         assertEquals(app, NativeFormLangUtils.getLanguage(application));
         assertEquals(app, ResourceBundle.getBundle(BUNDLE, Locale.forLanguageTag(app)).getLocale().getLanguage());
-        JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(
-                form, "Female", List.of(), Map.of(), false);
+        JSONObject launch = PrEPOtherServicesActionHelper.withCurrentServiceOptions(
+                form, "Female", List.of(), Map.of());
         try (var controller = PrEPPreferredTypeFormTest.open(launch)) {
             var screen = controller.get();
             assertCaptions(screen, app, true);
