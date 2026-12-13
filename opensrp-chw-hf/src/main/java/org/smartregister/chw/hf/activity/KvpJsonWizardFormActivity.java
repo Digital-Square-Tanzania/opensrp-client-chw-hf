@@ -8,10 +8,15 @@ import static com.vijay.jsonwizard.constants.JsonFormConstants.MLS.PROPERTIES_FI
 import static com.vijay.jsonwizard.constants.JsonFormConstants.OPTIONS_FIELD_NAME;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_RAW;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_UNIT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.SERUM_UNIT;
 import static org.smartregister.chw.hf.utils.JsonFormUtils.getFieldJSONObject;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -19,8 +24,11 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
 import androidx.annotation.MainThread;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.rengwuxian.materialedittext.MaterialEditText;
+import com.rengwuxian.materialedittext.validation.METValidator;
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.utils.Utils;
 
@@ -30,6 +38,7 @@ import org.json.JSONObject;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityWarningBinding;
@@ -87,6 +96,8 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             task -> getAppExecutors().mainThread().execute(task),
             (view, visible) -> super.toggleViewVisibility(view, visible, false));
 
+    @Nullable
+    private String pendingSerumReading;
     private boolean stoppingReasonsEdited;
     private boolean awaitingInitialForm = true;
     @Nullable
@@ -168,6 +179,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     @Override
     public void setmJSONObject(JSONObject form) {
         if (form != getmJSONObject()) {
+            pendingSerumReading = null;
             if (form != null && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
                     && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString(PROPERTIES_FILE_NAME))) {
                 CtcIdInput.clearInvalidPrefill(form, "prep_ctc_id");
@@ -345,8 +357,78 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     }
 
     @Override
+    public void addFormDataView(View view) {
+        super.addFormDataView(view);
+        if (!(view instanceof MaterialEditText) || !isPrEPScreeningSerumForm()) {
+            return;
+        }
+        Object address = view.getTag(R.id.address);
+        if (("step1:" + PrEPScreeningCreatinineResult.rawField("umol_l")).equals(address)) {
+            bindSerumReading((MaterialEditText) view, "umol_l");
+        } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("mg_dl")).equals(address)) {
+            bindSerumReading((MaterialEditText) view, "mg_dl");
+        }
+    }
+
+    private boolean isPrEPScreeningSerumForm() {
+        JSONObject form = getmJSONObject();
+        return form != null && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString(PROPERTIES_FILE_NAME))
+                && form.optJSONObject("global") != null && form.optJSONObject("global").optBoolean("prep_crcl_numeric");
+    }
+
+    private String selectedSerumUnit() {
+        return Utils.getValueAfterTranslation(getFieldJSONObject(getStep(STEP1).optJSONArray(FIELDS), SERUM_UNIT));
+    }
+
+    private void bindSerumReading(MaterialEditText reading, String unit) {
+        String fieldKey = PrEPScreeningCreatinineResult.rawField(unit);
+        JSONObject field = getFieldJSONObject(getStep(STEP1).optJSONArray(FIELDS), fieldKey);
+        JSONObject global = getmJSONObject().optJSONObject("global");
+        METValidator range = new METValidator(field.optJSONObject("v_numeric").optString("err")) {
+            @Override
+            public boolean isValid(@NonNull CharSequence text, boolean isEmpty) {
+                return PrEPScreeningCreatinineResult.acceptsScreeningReading(unit, text.toString(),
+                        global.optString(RECORDED_UNIT), global.optString(RECORDED_RAW));
+            }
+        };
+        reading.addValidator(range);
+        reading.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                if (unit.equals(selectedSerumUnit()) && !range.isValid(text, text.length() == 0)) {
+                    // Native Form skips writes for invalid text. Clear the prior fact so its CrCl cannot linger.
+                    try {
+                        writeValue(STEP1, fieldKey, "", "", "", "", false);
+                    } catch (JSONException e) {
+                        throw new IllegalStateException("Cannot clear the invalid serum creatinine reading", e);
+                    }
+                }
+            }
+        });
+    }
+
+    private View serumReading(String unit) {
+        String field = PrEPScreeningCreatinineResult.rawField(unit);
+        return field == null ? null : getFormDataView(STEP1 + ":" + field);
+    }
+
+    @Override
     protected void widgetsWriteValue(String step, String key, String value, String entityParent,
                                      String entity, String entityId, boolean popup) throws JSONException {
+        if (!popup && STEP1.equals(step) && SERUM_UNIT.equals(key) && isPrEPScreeningSerumForm()) {
+            String previousUnit = selectedSerumUnit();
+            if (!previousUnit.equals(value)) {
+                View previous = serumReading(previousUnit);
+                if (!(previous instanceof MaterialEditText) || serumReading(value) == null) {
+                    pendingSerumReading = null;
+                } else if (pendingSerumReading == null) {
+                    pendingSerumReading = ((MaterialEditText) previous).getText().toString();
+                }
+            }
+        }
         if (!popup && STEP1.equals(step) && "no".equals(value)) {
             if (HBV_TESTED.equals(key) || (HBV_RETURNED.equals(key) && pendingHbvCode != null)) {
                 pendingHepatitis &= ~RESTORE_HBV;
@@ -419,6 +501,14 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             return;
         }
         super.toggleViewVisibility(view, visible, popup);
+        if (visible && !popup && pendingSerumReading != null && view instanceof MaterialEditText
+                && view == serumReading(selectedSerumUnit())) {
+            // Native Form clears hidden input values. Move the text when the new unit's field is shown.
+            MaterialEditText reading = (MaterialEditText) view;
+            String raw = pendingSerumReading;
+            pendingSerumReading = null;
+            reading.setText(raw);
+        }
         if (visible && !popup && view instanceof LinearLayout
                 && ("step2:" + PrEPInitiationActionHelper.SIDE_EFFECTS).equals(view.getTag(R.id.address))
                 && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(getmJSONObject())) {

@@ -1,5 +1,9 @@
 package org.smartregister.chw.hf.sync.utils;
 
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_RAW;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_UNIT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.SERUM_UNIT;
+
 import android.content.Context;
 import android.database.Cursor;
 
@@ -48,7 +52,7 @@ public final class PrEPCreatinineCapture {
     private static final String TESTED = "tested_crcl";
     private static final String GIVEN = "crcl_result_given";
     private static final List<String> RESULT_INPUTS = List.of(METHOD, "prep_crcl_lab_ml_min",
-            "prep_crcl_serum_unit", "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl");
+            SERUM_UNIT, "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl");
     private static final DateTimeFormatter PICKER_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
 
     private PrEPCreatinineCapture() {
@@ -131,6 +135,12 @@ public final class PrEPCreatinineCapture {
         global.put(ENTRY_METHOD, method);
         boolean serum = PrEPScreeningCreatinineResult.isSerum(savedMethod);
         if (serum) {
+            String unit = answer(saved, SERUM_UNIT);
+            String rawField = PrEPScreeningCreatinineResult.rawField(unit);
+            if (rawField != null) {
+                global.put(RECORDED_UNIT, unit);
+                global.put(RECORDED_RAW, answer(saved, rawField));
+            }
             global.put("prep_crcl_age", answer(saved, RESULT_AGE));
             global.put("prep_crcl_sex", answer(saved, RESULT_SEX));
             global.put(SERUM_WEIGHT, serumWeight(answer(saved, RESULT_WEIGHT), answer(saved, "client_weight")));
@@ -353,8 +363,13 @@ public final class PrEPCreatinineCapture {
             String visitWeight = answer(card, "client_weight");
             String weight = PrEPScreeningCreatinineResult.SCREENING_SERUM.equals(method)
                     ? visitWeight : global.optString(SERUM_WEIGHT, visitWeight);
-            String unit = answer(card, "prep_crcl_serum_unit");
-            if (serum && ("umol_l".equals(unit) || "mg_dl".equals(unit))) {
+            String unit = answer(card, SERUM_UNIT);
+            if (serum) {
+                String activeRaw = PrEPScreeningCreatinineResult.rawField(unit);
+                if (activeRaw == null || !PrEPScreeningCreatinineResult.acceptsScreeningReading(unit,
+                        answer(card, activeRaw), global.optString(RECORDED_UNIT), global.optString(RECORDED_RAW))) {
+                    throw new IllegalArgumentException("A serum creatinine reading in the selected unit's range is required");
+                }
                 String inactiveRaw = "umol_l".equals(unit) ? "prep_crcl_serum_mg_dl" : "prep_crcl_serum_umol_l";
                 card.getObs().removeIf(obs -> inactiveRaw.equals(obs.getFormSubmissionField()));
             }

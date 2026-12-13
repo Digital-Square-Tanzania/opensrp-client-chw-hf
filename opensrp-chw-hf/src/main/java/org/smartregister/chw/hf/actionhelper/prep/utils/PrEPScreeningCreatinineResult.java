@@ -17,12 +17,19 @@ import java.util.regex.Pattern;
 public final class PrEPScreeningCreatinineResult {
     private static final BigDecimal BOUNDARY = BigDecimal.valueOf(60);
     private static final BigDecimal CONVERSION = new BigDecimal("88.4");
+    private static final BigDecimal MIN_UMOL = new BigDecimal("27");
+    private static final BigDecimal MAX_UMOL = new BigDecimal("2000");
+    private static final BigDecimal MIN_MG_DL = new BigDecimal("0.3");
+    private static final BigDecimal MAX_MG_DL = new BigDecimal("22.6");
     private static final BigDecimal FEMALE_FACTOR = new BigDecimal("0.85");
     private static final Pattern DECIMAL = Pattern.compile("[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+");
     private static final String PREFIX = "prep_crcl_";
     private static final String LEGACY_RESULT = "crcl_results";
     private static final String SERUM = "serum";
     public static final String SCREENING_SERUM = "serum_cg";
+    public static final String SERUM_UNIT = PREFIX + "serum_unit";
+    public static final String RECORDED_UNIT = PREFIX + "recorded_serum_unit";
+    public static final String RECORDED_RAW = PREFIX + "recorded_serum_raw";
     private static final String LAB = "lab";
 
     private PrEPScreeningCreatinineResult() {
@@ -75,6 +82,35 @@ public final class PrEPScreeningCreatinineResult {
         String display = clearance.numerator.divide(clearance.denominator, places, RoundingMode.HALF_UP).toPlainString();
         // Native Form truncates interpolated template values at ".0". It renders HTML entities.
         return Collections.singletonMap("value", display.replace(".", "&#46;"));
+    }
+
+    public static String rawField(String unit) {
+        if ("umol_l".equals(unit) || "mg_dl".equals(unit)) {
+            return PREFIX + "serum_" + unit;
+        }
+        return null;
+    }
+
+    public static boolean acceptsScreeningReading(String unit, String raw, String recordedUnit, String recordedRaw) {
+        BigDecimal value = positiveDecimal(raw);
+        if (rawField(unit) == null || value == null) {
+            return false;
+        }
+        if (unit.equals(recordedUnit) && raw.equals(recordedRaw)) {
+            // Preserve the exact reading from before the entry limits were introduced.
+            return true;
+        }
+        boolean micromoles = "umol_l".equals(unit);
+        return value.compareTo(micromoles ? MIN_UMOL : MIN_MG_DL) >= 0
+                && value.compareTo(micromoles ? MAX_UMOL : MAX_MG_DL) <= 0;
+    }
+
+    public static Map<String, String> screeningEstimate(Object method, Object age, Object sex, Object weight,
+                                                         String unit, Object umol, Object mgDl,
+                                                         String recordedUnit, String recordedRaw) {
+        String raw = String.valueOf("umol_l".equals(unit) ? umol : mgDl);
+        return acceptsScreeningReading(unit, raw, recordedUnit, recordedRaw)
+                ? serumEstimate(method, age, sex, weight, unit, umol, mgDl) : Collections.emptyMap();
     }
 
     public static String outcome(Object method, Object lab, Object age, Object sex, Object weight,

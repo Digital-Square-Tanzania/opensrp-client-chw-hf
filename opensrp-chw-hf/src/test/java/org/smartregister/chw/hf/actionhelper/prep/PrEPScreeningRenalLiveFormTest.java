@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.actionhelper.prep;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.assertRejected;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.open;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.widget;
@@ -160,6 +161,67 @@ public class PrEPScreeningRenalLiveFormTest {
             assertFalse(note(activity, "prep_crcl_estimated").isShown());
             enter(activity, "prep_crcl_serum_mg_dl", "1.7");
             assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47 mL/min"));
+        }
+    }
+
+    @Test
+    public void issue347ValidatesBothUnitsAndRechecksTheTypedNumberOnSwitch() throws Exception {
+        for (String language : Arrays.asList("en", "sw")) {
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_crcl_serum_screening", true)
+                    .put("prep_crcl_entry_method", "serum_cg").put("prep_crcl_age", "28").put("prep_crcl_sex", "Female");
+            String umolError = "sw".equals(language) ? "Weka majibu ya creatinine kati ya 27 na 2000 µmol/L"
+                    : "Enter a creatinine result between 27 and 2000 µmol/L";
+            String mgError = "sw".equals(language) ? "Weka majibu ya creatinine kati ya 0.3 na 22.6 mg/dL"
+                    : "Enter a creatinine result between 0.3 and 22.6 mg/dL";
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
+                KvpJsonWizardFormActivity activity = controller.get();
+                enter(activity, "client_weight", "61");
+                select(activity, "prep_known_kidney_disease", "no");
+                select(activity, "nephrotoxic_drugs", "no");
+                select(activity, "tested_crcl", "yes");
+                select(activity, "crcl_result_given", "yes");
+                assertFalse(input(activity, LAB).isShown());
+                select(activity, "prep_crcl_serum_unit", "umol_l");
+                String umol = "prep_crcl_serum_umol_l";
+                String mg = "prep_crcl_serum_mg_dl";
+                TextView estimate = note(activity, "prep_crcl_estimated");
+
+                for (String raw : Arrays.asList("27", "27.001", "2000.0", "2000")) {
+                    enter(activity, umol, raw);
+                    assertTrue(raw, estimate.isShown());
+                }
+                for (String raw : Arrays.asList("21", "26", "26.999", "2001", "2000.001")) {
+                    enter(activity, umol, raw);
+                    assertFalse(raw, estimate.isShown());
+                    assertEquals(umolError, input(activity, umol).getError().toString());
+                    assertRejected(activity, umol, umolError);
+                }
+                enter(activity, umol, "150");
+                assertTrue(estimate.getText().toString().contains("47 mL/min"));
+                select(activity, "prep_crcl_serum_unit", "mg_dl");
+                settle(activity);
+                assertFalse(input(activity, umol).isShown());
+                assertFalse(estimate.isShown());
+                assertEquals("150", input(activity, mg).getText().toString());
+                assertEquals(mgError, input(activity, mg).getError().toString());
+                assertRejected(activity, mg, mgError);
+                for (String raw : Arrays.asList("0.3", ".3001", "22.5999", "22.6")) {
+                    enter(activity, mg, raw);
+                    assertTrue(raw, estimate.isShown());
+                }
+                for (String raw : Arrays.asList("0.2", ".2999", "23", "22.6001")) {
+                    enter(activity, mg, raw);
+                    assertFalse(raw, estimate.isShown());
+                    assertEquals(mgError, input(activity, mg).getError().toString());
+                    assertRejected(activity, mg, mgError);
+                }
+                enter(activity, mg, "1.7");
+                assertTrue(estimate.isShown());
+                assertTrue(estimate.getText().toString().contains("47 mL/min"));
+                enter(activity, mg, "");
+                assertFalse(estimate.isShown());
+            }
         }
     }
 

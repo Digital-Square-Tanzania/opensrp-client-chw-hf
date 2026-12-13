@@ -66,6 +66,8 @@
     "prep_crcl_numeric": false,
     "prep_crcl_entry_method": "lab",
     "prep_crcl_serum_weight": "",
+    "prep_crcl_recorded_serum_unit": "",
+    "prep_crcl_recorded_serum_raw": "",
     "prep_crcl_pending_mode": "",
     "prep_crcl_linked_normal": false,
     "prep_crcl_linked_due": false,
@@ -2117,11 +2119,7 @@
         },
         "v_numeric": {
           "value": "true",
-          "err": "{{prep_crcl_positive_value}}"
-        },
-        "v_regex": {
-          "value": "^(?=[0-9.]*[1-9])[0-9]*\\.?[0-9]*$",
-          "err": "{{prep_crcl_positive_value}}"
+          "err": "{{prep_crcl_range_umol_l}}"
         },
         "relevance": {
           "rules-engine": {
@@ -2144,11 +2142,7 @@
         },
         "v_numeric": {
           "value": "true",
-          "err": "{{prep_crcl_positive_value}}"
-        },
-        "v_regex": {
-          "value": "^(?=[0-9.]*[1-9])[0-9]*\\.?[0-9]*$",
-          "err": "{{prep_crcl_positive_value}}"
+          "err": "{{prep_crcl_range_mg_dl}}"
         },
         "relevance": {
           "rules-engine": {

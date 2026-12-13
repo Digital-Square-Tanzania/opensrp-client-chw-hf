@@ -1543,6 +1543,101 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue347RejectsOutOfRangeReturnedResultAndSavesValidBoundaryForTheSameSpecimen() throws Exception {
+        var original = pending("issue-347-pending", "2026-12-02");
+        String unitField = "prep_crcl_serum_unit";
+        String rawField = "prep_crcl_serum_mg_dl";
+        try (Screening screening = launch(draft("issue-347-returned", "returning_client"), "returning_client", "sw")) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            finishEligibleAnswers(form);
+            select(form, "prep_known_kidney_disease", "no");
+            select(form, "nephrotoxic_drugs", "no");
+            select(form, DISPOSITION, "returned");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_result_day", java.time.LocalDate.parse("2026-12-03"));
+            select(form, unitField, "mg_dl");
+            var reading = widget(form, EditText.class, rawField, null);
+            reading.setText("22.6001");
+            PrEPScreeningPresentationTest.settle(form);
+            PrEPPreferredTypeFormTest.assertRejected(form, rawField,
+                    "Weka majibu ya creatinine kati ya 0.3 na 22.6 mg/dL");
+            assertSamePending(original);
+
+            reading.setText("22.6");
+            PrEPScreeningPresentationTest.settle(form);
+            if (widget(form, RadioButton.class, "acute_hiv", "no").isShown()) {
+                select(form, "acute_hiv", "no");
+                PrEPScreeningPresentationTest.settle(form);
+            }
+            JSONObject valid = PrEPPreferredTypeFormTest.save(form);
+            JSONObject invalid = new JSONObject(valid.toString());
+            field(invalid, rawField).put("value", "22.6001");
+            long before = totalChanges();
+            screening.host.deliver(new Intent().putExtra(Constants.JSON_FORM_EXTRA.JSON, invalid.toString()));
+            idle();
+            assertNotNull(screening.host.error);
+            assertEquals(before, totalChanges());
+            assertSamePending(original);
+
+            screening.host.error = null;
+            screening.host.deliver(new Intent().putExtra(Constants.JSON_FORM_EXTRA.JSON, valid.toString()));
+            idle();
+            assertNull(screening.host.error, screening.host.error);
+            Visit saved = visits.getPrEPVisit(CLIENT, "issue-347-returned", screening.submission());
+            assertNotNull(saved);
+            assertEquals(original.selection.revision, answer(saved, TARGET));
+            assertEquals("serum_cg", answer(saved, "prep_crcl_method"));
+            assertEquals("mg_dl", answer(saved, unitField));
+            assertEquals("22.6", answer(saved, rawField));
+            assertNull(answer(saved, "prep_crcl_serum_umol_l"));
+            assertSamePending(original);
+
+            try (Screening reopened = launch(saved, "returning_client", "sw")) {
+                PrEPScreeningPresentationTest.settle(reopened.form());
+                assertTrue(widget(reopened.form(), RadioButton.class, unitField, "mg_dl").isChecked());
+                assertEquals("22.6", widget(reopened.form(), EditText.class, rawField, null).getText().toString());
+            }
+        }
+    }
+
+    @Test
+    public void issue347PreservesAnExactOlderSerumReadingOnUnrelatedDraftEdit() throws Exception {
+        String unitField = "prep_crcl_serum_unit";
+        String rawField = "prep_crcl_serum_umol_l";
+        Visit initial = draft("issue-347-recorded", "returning_client",
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
+                obs("health_edu_sti_provided", "yes"),
+                obs("prep_known_kidney_disease", "no"), obs("nephrotoxic_drugs", "no"),
+                obs("tested_crcl", "yes"), obs(GIVEN, "yes"), obs("prep_crcl_method", "serum_cg"),
+                obs("client_weight", "60"), obs(unitField, "umol_l"), obs(rawField, "21.0"),
+                obs("prep_crcl_result_age", "28"), obs("prep_crcl_result_sex", "Female"),
+                obs("prep_crcl_documented_specimen", "yes"), obs("prep_crcl_collection_documented", "yes"),
+                obs("prep_crcl_collection_day", "02-12-2026"));
+        try (Screening screening = launch(initial, "returning_client", "en")) {
+            var form = screening.form();
+            finishEligibleAnswers(form);
+            PrEPScreeningPresentationTest.settle(form);
+            var reading = widget(form, EditText.class, rawField, null);
+            assertTrue(reading.isShown());
+            assertEquals("21.0", reading.getText().toString());
+            assertTrue(visibleText(form, "333 mL/min"));
+            reading.setText("21.1");
+            PrEPScreeningPresentationTest.settle(form);
+            PrEPPreferredTypeFormTest.assertRejected(form, rawField,
+                    "Enter a creatinine result between 27 and 2000 µmol/L");
+
+            reading.setText("21.0");
+            PrEPScreeningPresentationTest.settle(form);
+            Visit saved = screening.save();
+            assertEquals("serum_cg", answer(saved, "prep_crcl_method"));
+            assertEquals("umol_l", answer(saved, unitField));
+            assertEquals("21.0", answer(saved, rawField));
+            assertEquals("no", answer(saved, "health_edu_sti_provided"));
+        }
+    }
+
+    @Test
     public void issue346CapturesMilligramsAndReopensInEnglish() throws Exception {
         issue346Capture("en", "Female", "1998-12-03", "mg_dl", "1.7", "61", "47");
     }
