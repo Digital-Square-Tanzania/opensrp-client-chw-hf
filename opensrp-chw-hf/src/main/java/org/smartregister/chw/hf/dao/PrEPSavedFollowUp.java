@@ -147,12 +147,13 @@ public final class PrEPSavedFollowUp {
     }
 
     private static String legacyProjection() {
+        // A projected date without a supply status can come from Other Services.
+        String supplied = "f.prep_status IN ('initiated','continuing','re_start')";
         return " UNION ALL SELECT f.entity_id, 'projection:' || f.rowid,"
                 + " 0, CAST(f.last_interacted_with AS INTEGER), " + formDay("f.kvp_visit_date") + ", f.prep_status,"
-                + " CASE WHEN f.prep_status IS NULL OR f.prep_status IN ('initiated','continuing','re_start')"
+                + " CASE WHEN " + supplied
                 + " THEN " + formDay("f.next_visit_date") + " END,"
-                + " nullif(trim(f.next_visit_date), '') IS NOT NULL"
-                + " AND (f.prep_status IS NULL OR f.prep_status IN ('initiated','continuing','re_start')),"
+                + " nullif(trim(f.next_visit_date), '') IS NOT NULL AND " + supplied + ","
                 + " f.prep_pills_number,"
                 + " CASE WHEN (f.prep_status = 'discontinued_quit' OR f.prep_status IS NULL)"
                 + " AND instr(',' || replace(replace(trim(coalesce(f.reasons_stopping_prep, ''), '[]'), ' ', ''),"

@@ -180,8 +180,28 @@ public class PrEPOverdueQueryTest {
     public void keepsTheSavedAppointmentAfterAnEarlierReturnWithoutAReplacement() {
         enroll("earlier-return");
         save("earlier-return", 1, "01-12-2026", "01-01-2027", "initiated", null, "30");
-        save("earlier-return", 2, "30-12-2026", null, null, null, null);
+        save("earlier-return", 2, "30-12-2026", "15-01-2027", null, null, null);
         assertEquals(Arrays.asList("earlier-return"), reportIds(CLINIC_DAY));
+    }
+
+    @Test
+    public void onlySupplyAppointmentsFromLegacyProjectionsReachTheListsAndReport() throws Exception {
+        enroll("unknown");
+        enroll("supplied");
+        save("unknown", 1, "01-12-2026", "01-01-2027", null, null, null);
+        save("supplied", 1, "01-12-2026", "01-01-2027", "continuing", null, "30");
+
+        assertEquals(List.of("supplied"), dueIds(CLINIC_DAY.minusDays(1)));
+        assertEquals(List.of("supplied"), ids(PrEPOverdueQuery.select(CLINIC_DAY,
+                PrEPSavedFollowUp.select(db, CLINIC_DAY)), "entity_id"));
+        assertEquals(List.of("supplied"), reportIds(CLINIC_DAY));
+
+        createEventSources();
+        local("unknown", "other-services", "01-12-2026", 1, null, "01-01-2027", null, null,
+                PrEPSavedFollowUp.OTHER_SERVICES);
+        local("supplied", "legacy-supply", "01-12-2026", 1, "continuing", "01-01-2027", null, null,
+                PrEPSavedFollowUp.LEGACY_SUPPLY);
+        assertEquals(List.of("supplied"), reportIds(CLINIC_DAY));
     }
 
     @Test
