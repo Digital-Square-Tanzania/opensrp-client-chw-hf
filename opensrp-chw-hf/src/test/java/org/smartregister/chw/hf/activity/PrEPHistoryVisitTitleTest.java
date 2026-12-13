@@ -31,16 +31,15 @@ import org.smartregister.chw.anc.domain.Visit;
 import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.repository.VisitRepository;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.activity.PrEPPreferenceHistoryTest.HistoryActivity;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
-import java.text.DateFormat;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 
 @RunWith(ParameterizedRobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28)
@@ -184,7 +183,7 @@ public class PrEPHistoryVisitTitleTest {
         List<Visit> visits = List.of(newOnly, returningNotInitiated, unknown, wrongRevision, wrongOwner,
                 conflicting, conflictingAliases, child);
         LinearLayout cards = renderCards(openHistory(), visits);
-        assertEquals(child.getVisitType() + " " + child.getDate(), title(cards.getChildAt(0)));
+        assertTrue(title(cards.getChildAt(0)).startsWith(child.getVisitType() + " 22-01-2027 "));
         for (int position = 1; position < cards.getChildCount(); position++) {
             Visit selected = visits.get(visits.size() - 1 - position);
             assertCard(cards.getChildAt(position), selected, followUp, position == 1 ? View.VISIBLE : View.GONE);
@@ -253,8 +252,8 @@ public class PrEPHistoryVisitTitleTest {
     }
 
     private void assertCard(View card, Visit visit, String heading, int editVisibility) {
-        DateFormat date = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, new Locale(language));
-        assertEquals(visit.getVisitId(), heading + " " + date.format(visit.getDate()), title(card));
+        String day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()).toString("dd-MM-yyyy");
+        assertTrue(visit.getVisitId(), title(card).startsWith(heading + " " + day + " "));
         assertEquals(editVisibility, card.findViewById(R.id.textview_edit).getVisibility());
         // History displays the heading directly above the selected visit's answers in the same card.
         LinearLayout answers = card.findViewById(R.id.visit_details_layout);

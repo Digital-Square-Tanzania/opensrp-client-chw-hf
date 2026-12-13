@@ -64,7 +64,7 @@ public class PrEPHistoryDisplayTest {
     @Before
     public void setUp() throws Exception {
         originalTimeZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"));
 
         AncLibrary anc = mock(AncLibrary.class);
         when(anc.visitRepository()).thenReturn(visits);
@@ -88,7 +88,7 @@ public class PrEPHistoryDisplayTest {
     @Test
     @Config(qualifiers = "sw")
     public void rendersEnglishHistoryOnKiswahiliAndroid() throws Exception {
-        verifyHistory("en", "sw", "PrEP Follow-up Visit", "Thursday, December 10, 2026", "Discontinued",
+        verifyHistory("en", "sw", "PrEP Follow-up Visit", "10-12-2026", "Discontinued",
                 List.of("PrEP status in this visit\nNot initiated", "Service provision site\nFacility",
                         "Kidney disease\nHas no kidney disease", "Tested for Serum Creatinine (CrCL)\nNo",
                         "Symptoms of acute HIV infection\nNo", "Tested for HCV\nYes", "Tested for HBV\nNo",
@@ -98,7 +98,7 @@ public class PrEPHistoryDisplayTest {
     @Test
     @Config(qualifiers = "en")
     public void rendersKiswahiliHistoryOnEnglishAndroid() throws Exception {
-        verifyHistory("sw", "en", "Hudhurio la Ufuatiliaji la PrEP", "Alhamisi, 10 Desemba 2026", "Ameacha",
+        verifyHistory("sw", "en", "Hudhurio la Ufuatiliaji la PrEP", "10-12-2026", "Ameacha",
                 List.of("Hali ya PrEP katika hudhurio\nHajaanzishwa", "Mahali\nKituo cha kutolea huduma za afya",
                         "Ugonjwa wa figo\nHana ugonjwa wa figo", "Amefanyiwa kipimo cha kreatinini katika damu (CrCl)\nHapana",
                         "Dalili za maambukizi mapya ya VVU\nHapana", "Amefanyiwa kipimo cha HCV\nNdio",
@@ -126,7 +126,7 @@ public class PrEPHistoryDisplayTest {
         Visit partial = seed("older", VISIT_TIME, observation("condoms_given", "yes"),
                 observation("prep_preferred_type", "oral_prep"), observation("visit_type", "new_client"),
                 observation("reasons_not_initiating_prep", "other"),
-                observation("other_reason_not_initiating_prep", "Synthetic reason"),
+                observation("other_reason_not_initiating_prep", "Synthetic reason 2027-01-11"),
                 observation(STATUS, "not_initiated"), observation("place", "community_outreach"));
         Visit full = seed("selected", VISIT_TIME, observation("services_and_referral", "none"),
                 observation("next_visit_date", "2027-01-11"), observation("condoms_given", "no"),
@@ -134,6 +134,10 @@ public class PrEPHistoryDisplayTest {
                 observation("prep_preferred_type", "oral_prep"), observation(STATUS, "initiated"),
                 observation("client_weight", "65"), observation("nephrotoxic_drugs", "no"),
                 observation("prep_hiv_new_test", "no"),
+                observation("prep_hiv_testing", "tested_received_results"),
+                observation("prep_hiv_result", "negative"),
+                observation("prep_hiv_actual_test_date", "2026-12-09"),
+                observation("prep_dispensing_date", "2026-12-12"),
                 observation("diabetes_glucose_known", "555"),
                 observation("diabetes_screening", "not_screened"), observation("hbv_test_date", "2026-12-10"),
                 observation("visit_type", "new_client"), observation("place", "facility"));
@@ -155,12 +159,15 @@ public class PrEPHistoryDisplayTest {
                 partialRows.stream().filter(row -> !row.contains("\n")).collect(Collectors.toList()));
         assertTrue(fullRows.toString(), position(fullRows, diabetes) < position(fullRows, weight));
         assertTrue(position(fullRows, weight) < position(fullRows, nephrotoxic));
-        assertTrue(position(fullRows, "2027-01-11") < fullRows.indexOf(otherServices));
+        assertTrue(position(fullRows, "09-12-2026") < fullRows.indexOf(initiation));
+        assertTrue(position(fullRows, "12-12-2026") < position(fullRows, "11-01-2027"));
+        assertTrue(position(fullRows, "11-01-2027") < fullRows.indexOf(otherServices));
+        assertEquals(1, fullRows.stream().filter(row -> row.endsWith("\n11-01-2027")).count());
         assertTrue(fullRows.stream().anyMatch(row -> row.endsWith("\n" + no)));
         assertTrue(fullRows.stream().anyMatch(row -> row.endsWith("\n" + none)));
         assertTrue(fullRows.stream().noneMatch(row -> row.contains("1234") || row.contains("555")
-                || row.contains("2026-12-10")));
-        assertTrue(partialRows.stream().anyMatch(row -> row.endsWith("\nSynthetic reason")));
+                || row.contains("2026-12-10") || row.contains("10-12-2026")));
+        assertTrue(partialRows.stream().anyMatch(row -> row.endsWith("\nSynthetic reason 2027-01-11")));
         assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
         assertEquals("selected", history.lastLaunch.getStringExtra(PrEPVisitActivity.VISIT_ID));
         assertEquals("submission-selected", history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
@@ -211,7 +218,7 @@ public class PrEPHistoryDisplayTest {
                 .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
         List<String> rows = details(cards.getChildAt(0));
         assertEquals(written.getJSONArray("obs").toString(), List.of("PrEP Other Services", "Was the client given condoms?\nNo",
-                "Referrals provided\nNone", "Next visit date\n2027-01-12"), rows);
+                "Referrals provided\nNone", "Next visit date\n12-01-2027"), rows);
         assertTrue(cards.getChildAt(0).findViewById(R.id.textview_edit).performClick());
         assertEquals("submission-edited", history.lastLaunch.getStringExtra(PrEPVisitActivity.SUBMISSION_ID));
     }

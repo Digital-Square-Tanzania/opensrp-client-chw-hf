@@ -4,6 +4,8 @@ import android.content.Context;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.LocalDate;
+import org.joda.time.format.ISODateTimeFormat;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -47,6 +49,7 @@ final class PrEPHistoryAnswers {
     private static final String HIV_TESTING = "prep_hiv_testing";
     private static final String HIV_RESULT = "prep_hiv_result";
     private static final String CTC_ENROLLED = "prep_ctc_enrolled";
+    private static final Pattern ISO_DAY = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private static final Pattern TOKEN = Pattern.compile("\\{\\{([^{}]+)}}");
     private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
     private static final Set<String> INPUTS = Set.of("native_radio", "check_box", "edit_text", "mask_edit_text",
@@ -176,24 +179,35 @@ final class PrEPHistoryAnswers {
     }
 
     String displayedDate(String key) {
-        String date = answer(key);
-        if (!legacy && (APPOINTMENT.equals(key) || PrEPDispensing.DATE.equals(key))) {
-            org.joda.time.LocalDate parsed = PrEPScreeningHivHistory.parseFormDate(date);
-            if (parsed != null) {
-                return parsed.toString();
+        return formatDate(answer(key));
+    }
+
+    static String formatDate(String value) {
+        String date = StringUtils.trimToEmpty(value);
+        LocalDate day;
+        if (ISO_DAY.matcher(date).matches()) {
+            try {
+                day = ISODateTimeFormat.date().parseLocalDate(date);
+            } catch (IllegalArgumentException e) {
+                return "";
             }
+        } else {
+            day = PrEPScreeningHivHistory.parseFormDate(date);
         }
-        return date;
+        return day == null || day.getYear() < 1 ? "" : day.toString("dd-MM-yyyy");
     }
 
     List<String> labels(JSONObject field, ResourceBundle bundle) {
         String key = field.optString("key");
-        boolean checklist = "check_box".equals(field.optString("type"));
-        List<String> values = values(key, checklist);
+        String type = field.optString("type");
+        if ("date_picker".equals(type)) {
+            String date = displayedDate(key);
+            return date.isEmpty() ? List.of() : List.of(date);
+        }
+        List<String> values = values(key, "check_box".equals(type));
         JSONArray options = field.optJSONArray("options");
         if (options == null) {
-            return "date_picker".equals(field.optString("type")) && !values.isEmpty()
-                    ? List.of(displayedDate(key)) : values;
+            return values;
         }
         List<String> labels = new ArrayList<>();
         Map<String, String> choices = new LinkedHashMap<>();

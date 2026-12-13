@@ -29,6 +29,7 @@ import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.repository.VisitDetailsRepository;
 import org.smartregister.chw.anc.repository.VisitRepository;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.activity.PrEPPreferenceHistoryTest.HistoryActivity;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
@@ -36,12 +37,10 @@ import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
-import java.text.DateFormat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
@@ -166,8 +165,8 @@ public class PrEPHistoryOrderingTest {
 
     private static void assertRow(View row, Visit visit, String appointment, int editVisibility) {
         TextView title = row.findViewById(R.id.title);
-        DateFormat englishDate = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, Locale.ENGLISH);
-        assertEquals("PrEP Follow-up Visit " + englishDate.format(visit.getDate()), title.getText().toString());
+        String day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()).toString("dd-MM-yyyy");
+        assertTrue(title.getText().toString().startsWith("PrEP Follow-up Visit " + day + " "));
         assertEquals(editVisibility, row.findViewById(R.id.textview_edit).getVisibility());
         LinearLayout fields = row.findViewById(R.id.visit_details_layout);
         List<String> visible = new ArrayList<>();

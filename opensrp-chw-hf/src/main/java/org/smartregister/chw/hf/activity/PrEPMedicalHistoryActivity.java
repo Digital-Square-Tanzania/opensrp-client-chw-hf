@@ -45,6 +45,7 @@ import org.smartregister.util.LangUtils;
 
 import java.text.DateFormat;
 import java.text.MessageFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.TimeZone;
 
 import timber.log.Timber;
 
@@ -434,7 +436,11 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ENGLISH;
                 ResourceBundle history = ResourceBundle.getBundle("prep_history",
                         Locale.ENGLISH.equals(locale) ? Locale.ROOT : locale);
-                DateFormat visitDateFormat = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, locale);
+                TimeZone clinicZone = TimeZone.getTimeZone("Africa/Dar_es_Salaam");
+                DateFormat visitDateFormat = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT);
+                DateFormat visitTimeFormat = DateFormat.getTimeInstance(DateFormat.LONG, locale);
+                visitDateFormat.setTimeZone(clinicZone);
+                visitTimeFormat.setTimeZone(clinicZone);
 
                 Map<String, JSONArray> forms = PrEPHistoryAnswers.forms(context);
                 int latestPrEP = visits.size() - 1;
@@ -450,13 +456,11 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     LinearLayout visitDetailsLayout = view.findViewById(R.id.visit_details_layout);
 
                     Visit selected = visits.get(x);
-                    if (Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())) {
-                        String visitTitle = history.getString(savedVisitTitleKey(selected));
-                        tvTitle.setText(selected.getDate() == null ? visitTitle
-                                : visitTitle + " " + visitDateFormat.format(selected.getDate()));
-                    } else {
-                        tvTitle.setText(selected.getVisitType() + " " + selected.getDate());
-                    }
+                    String visitTitle = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())
+                            ? history.getString(savedVisitTitleKey(selected)) : selected.getVisitType();
+                    tvTitle.setText(selected.getDate() == null ? visitTitle
+                            : visitTitle + " " + visitDateFormat.format(selected.getDate())
+                            + " " + visitTimeFormat.format(selected.getDate()));
 
                     org.smartregister.chw.kvp.domain.Visit directStop = selectedDirectStop(selected);
                     if (x == latestPrEP && directStop == null) {
@@ -791,10 +795,13 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         }
 
         private void evaluateView(Context context, Map<String, String> vals, TextView tv, String valueKey, String title, String valuePrefixInStringResources) {
-            if (StringUtils.isNotBlank(getMapValue(vals, valueKey))) {
+            String stringValue = getMapValue(vals, valueKey);
+            if (PrEPHistoryAnswers.APPOINTMENT.equals(valueKey) || PrEPDispensing.DATE.equals(valueKey)) {
+                stringValue = PrEPHistoryAnswers.formatDate(stringValue);
+            }
+            if (StringUtils.isNotBlank(stringValue)) {
                 SpannableStringBuilder spannableStringBuilder = historyRowTitle(title);
 
-                String stringValue = getMapValue(vals, valueKey);
                 String[] stringValueArray;
                 if (PrEPScreeningWeightCriterion.FIELD.equals(valueKey)) {
                     spannableStringBuilder.append(stringValue).append("\n");

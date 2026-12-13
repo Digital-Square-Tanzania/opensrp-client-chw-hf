@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.activity;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -60,7 +61,7 @@ import org.smartregister.repository.AllSharedPreferences;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
-import java.text.DateFormat;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -257,9 +258,8 @@ public class PrEPPreferenceHistoryTest {
         TextView selectedTitle = row(rendered, "selected").findViewById(R.id.title);
         TextView adjacentTitle = row(rendered, "adjacent").findViewById(R.id.title);
         Locale appLocale = Locale.forLanguageTag(language);
-        DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, appLocale);
-        assertTrue(selectedTitle.getText().toString().endsWith(dateFormat.format(selected.getDate())));
-        assertTrue(adjacentTitle.getText().toString().endsWith(dateFormat.format(adjacent.getDate())));
+        assertTrue(selectedTitle.getText().toString().contains(" 09-12-2026 "));
+        assertTrue(adjacentTitle.getText().toString().contains(" 29-11-2026 "));
         ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", appLocale);
         String statusCaption = captions.getString(STATUS + "_prompt");
         String stoppingCaption = history.getString(R.string.prep_reasons_stopping_prep);
@@ -495,35 +495,45 @@ public class PrEPPreferenceHistoryTest {
                 obs(APPOINTMENT, " "), obs("visit_type", "synthetic-visit-type"));
         seedAppointmentVisit("absent-date", "2026-11-28T10:00:00Z",
                 obs("visit_type", "synthetic-visit-type"));
+        seedAppointmentVisit("invalid-date", "2026-11-26T10:00:00Z", obs(APPOINTMENT, "2027-02-29"));
+        seedAppointmentVisit("ambiguous-date", "2026-11-25T10:00:00Z", obs(APPOINTMENT, "01/02/2027"));
+        seedAppointmentVisit("duplicate-date", "2026-11-24T10:00:00Z",
+                obs(APPOINTMENT, "01-02-2027"), obs(APPOINTMENT, "03-02-2027"));
         List<String> originalEvents = List.of(historical.getJson(), oral.getJson(), len.getJson());
 
         View rendered = openHistory();
 
-        assertAppointment(rendered, historical, originalEvents.get(0), caption, "2026-10-31");
-        Visit selectedOral = assertAppointment(rendered, oral, originalEvents.get(1), caption, "2027-01-01");
+        assertAppointment(rendered, historical, originalEvents.get(0), caption, "2026-10-31", "31-10-2026");
+        Visit selectedOral = assertAppointment(rendered, oral, originalEvents.get(1), caption, "2027-01-01", "01-01-2027");
         assertSavedDetail(selectedOral, PrEPDispensing.DRUG, "tdf_ftc");
         assertSavedDetail(selectedOral, PrEPDispensing.DATE, "2026-11-29");
         assertSavedDetail(selectedOral, PrEPDispensing.DAYS, "30");
         assertSavedDetail(selectedOral, PrEPDispensing.PILLS, "30");
-        Visit selectedLen = assertAppointment(rendered, len, originalEvents.get(2), caption, "2026-12-25");
+        Visit selectedLen = assertAppointment(rendered, len, originalEvents.get(2), caption, "2026-12-25", "25-12-2026");
         assertSavedDetail(selectedLen, PrEPDispensing.DRUG, "len");
         assertSavedDetail(selectedLen, PrEPDispensing.DATE, "2026-11-28");
         assertSavedDetail(selectedLen, PrEPDispensing.DAYS, "30");
         assertEquals(List.of(), rowText(rendered, "blank-date"));
         assertEquals(List.of(), rowText(rendered, "absent-date"));
+        assertEquals(List.of(), rowText(rendered, "invalid-date"));
+        assertEquals(List.of(), rowText(rendered, "ambiguous-date"));
+        assertEquals(List.of(), rowText(rendered, "duplicate-date"));
+        closeReadOnlyHistory(null);
     }
 
-    private Visit assertAppointment(View rendered, Visit original, String eventJson, String caption, String date) {
+    private Visit assertAppointment(View rendered, Visit original, String eventJson, String caption,
+                                    String storedDate, String displayedDate) {
         String id = original.getVisitId();
         Visit selected = history.loaded.stream().filter(visit -> id.equals(visit.getVisitId()))
                 .findFirst().orElseThrow();
         assertEquals(CLIENT, selected.getBaseEntityId());
         assertEquals("event-" + id, selected.getEventId());
         assertEquals("submission-" + id, selected.getFormSubmissionId());
-        assertEquals(eventJson, original.getJson());
-        assertEquals(eventJson, selected.getJson());
-        assertSavedDetail(selected, APPOINTMENT, date);
-        assertEquals(List.of(caption + "\n" + date + "\n"), rowText(rendered, id).stream()
+        byte[] eventBytes = eventJson.getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(eventBytes, original.getJson().getBytes(StandardCharsets.UTF_8));
+        assertArrayEquals(eventBytes, selected.getJson().getBytes(StandardCharsets.UTF_8));
+        assertSavedDetail(selected, APPOINTMENT, storedDate);
+        assertEquals(List.of(caption + "\n" + displayedDate + "\n"), rowText(rendered, id).stream()
                 .filter(text -> text.startsWith("Next Appointment Date:") || text.startsWith("Tarehe ya hudhurio lijalo:"))
                 .collect(Collectors.toList()));
         return selected;
@@ -534,7 +544,8 @@ public class PrEPPreferenceHistoryTest {
         assertEquals(1, savedDetails.size());
         assertEquals(selected.getVisitId(), savedDetails.get(0).getVisitId());
         assertEquals(key, savedDetails.get(0).getVisitKey());
-        assertEquals(expected, savedDetails.get(0).getDetails());
+        assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8),
+                savedDetails.get(0).getDetails().getBytes(StandardCharsets.UTF_8));
     }
 
     private void verifyHistory(String language, String question, String oral, String len, String other,
