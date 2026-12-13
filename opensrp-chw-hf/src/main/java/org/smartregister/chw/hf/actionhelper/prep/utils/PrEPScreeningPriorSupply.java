@@ -10,6 +10,7 @@ import com.google.gson.JsonParseException;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.DateTimeZone;
+import org.joda.time.Days;
 import org.joda.time.LocalDate;
 import org.joda.time.format.ISODateTimeFormat;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
@@ -19,8 +20,10 @@ import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.util.JsonFormUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Read-only lookup of the preceding PrEP supply from the local visit writer. */
@@ -38,6 +41,9 @@ public final class PrEPScreeningPriorSupply {
     private static final String DISPENSING_DATE = PrEPDispensing.DATE;
     private static final String[] FIELDS = {VISIT_TYPE, STATUS, STATUS_NOT_DISCONTINUED,
             STATUS_WAS_DISCONTINUED, DRUG, OTHER_DRUG, PILLS, DAYS, DISPENSING_DATE};
+    private static final String ROUTE = PrEPOralDispensing.ROUTE;
+    private static final String[] ORAL_FIELDS = {VISIT_TYPE, STATUS, STATUS_NOT_DISCONTINUED,
+            STATUS_WAS_DISCONTINUED, DRUG, OTHER_DRUG, PILLS, DAYS, DISPENSING_DATE, ROUTE};
     private static final String[] SELECTION_FIELDS = {VISIT_TYPE};
     private static final Gson PENDING_JSON = new Gson();
 
@@ -161,6 +167,10 @@ public final class PrEPScreeningPriorSupply {
     }
 
     private static Cursor readEvidence(SQLiteDatabase database, String clientId) {
+        return readEvidence(database, clientId, FIELDS);
+    }
+
+    private static Cursor readEvidence(SQLiteDatabase database, String clientId, String[] fields) {
         // Read the state, row and relevant details in one snapshot. A markerless row must
         // be visible here so it can prevent a fallback to a possibly stale earlier supply.
         String query = "SELECT v.rowid, v.visit_id, v.form_submission_id, v.visit_date, v.visit_json, "
@@ -169,10 +179,57 @@ public final class PrEPScreeningPriorSupply {
                 + "WHERE matching.visit_id = v.visit_id OR matching.form_submission_id = v.form_submission_id), v.processed "
                 + "FROM " + VisitRepository.VISIT_TABLE + " v LEFT JOIN prep_visit_state s ON s.visit_id = v.visit_id "
                 + "LEFT JOIN " + VisitDetailsRepository.VISIT_DETAILS_TABLE + " d ON d.visit_id = v.visit_id "
-                + "AND d.visit_key IN ('" + String.join("','", FIELDS) + "') "
+                + "AND d.visit_key IN ('" + String.join("','", fields) + "') "
                 + "WHERE v.base_entity_id = ? AND v.visit_type = ? ORDER BY v.rowid";
 
         return database.rawQuery(query, new String[]{clientId, ENCOUNTER});
+    }
+
+    /** Zero is the editable default when no exact preceding oral supply can be proved. */
+    public static int oralPillsLeft(SQLiteDatabase database, String clientId, String visitId, String submissionId,
+                                   long now) {
+        if (!hasLocalState(database)) {
+            return 0;
+        }
+        DateTimeZone zone = DateTimeZone.forID("Africa/Dar_es_Salaam");
+        LocalDate today = new LocalDate(now, zone);
+        VisitEvidence selected = null;
+        List<VisitEvidence> history = new ArrayList<>();
+        try (Cursor cursor = readEvidence(database, clientId, ORAL_FIELDS)) {
+            boolean hasRow = cursor.moveToFirst();
+            while (hasRow) {
+                VisitEvidence visit = new VisitEvidence(cursor, visitId, ORAL_FIELDS);
+                hasRow = visit.readDetails(cursor, cursor.getLong(0));
+                if (visit.selection) {
+                    selected = visit;
+                } else if (!"0".equals(visit.state)) {
+                    history.add(visit);
+                }
+            }
+        }
+        if (selected == null || !selected.isSelectedDraft(clientId, submissionId, now, today, zone) || !selected.unique) {
+            return 0;
+        }
+
+        long latest = 0;
+        int estimate = 0;
+        for (VisitEvidence visit : history) {
+            long orderedAt = visit.orderedAt();
+            if (orderedAt <= 0) {
+                return 0;
+            }
+            if (orderedAt > selected.visitDate || orderedAt > now || orderedAt < latest) {
+                continue;
+            }
+            Result result = visit.supplyResult(clientId, new LocalDate(orderedAt, zone));
+            if (result == Result.NO_VERIFIED_SUPPLY) {
+                continue;
+            }
+            estimate = orderedAt > latest && orderedAt < selected.visitDate
+                    ? visit.oralEstimate(result, today) : 0;
+            latest = orderedAt;
+        }
+        return estimate;
     }
 
     /** Exact submitted supply that still covers the clinic day of the selected ordinary draft. */
@@ -239,12 +296,18 @@ public final class PrEPScreeningPriorSupply {
         final boolean unique;
         final boolean processed;
         final boolean selection;
+        final String[] fields;
         final Map<String, String> details = new HashMap<>();
         boolean inconsistentDetails;
         boolean detailsWrittenAfterSubmit;
         boolean invalidSupplyConcept;
 
         VisitEvidence(Cursor cursor, String selectedVisitId) {
+            this(cursor, selectedVisitId, FIELDS);
+        }
+
+        VisitEvidence(Cursor cursor, String selectedVisitId, String[] fields) {
+            this.fields = fields;
             id = cursor.getString(1);
             submission = cursor.getString(2);
             visitDate = timestamp(cursor.getString(3));
@@ -300,7 +363,7 @@ public final class PrEPScreeningPriorSupply {
             try {
                 Obs observation = JsonFormUtils.gson.fromJson(cursor.getString(10), Obs.class);
                 String recorded = observation == null ? null : singleValue(observation);
-                if (supplyField(key) && !codedField(observation, key)) {
+                if ((supplyField(key) || ROUTE.equals(key)) && !codedField(observation, key)) {
                     invalidSupplyConcept = true;
                 }
                 String projected = recorded;
@@ -330,7 +393,7 @@ public final class PrEPScreeningPriorSupply {
             }
             try {
                 Event event = JsonFormUtils.gson.fromJson(eventJson, Event.class);
-                String[] fields = selection ? SELECTION_FIELDS : FIELDS;
+                String[] fields = selection ? SELECTION_FIELDS : this.fields;
                 if (matches(event, clientId) && canonicalInstant(event, eventJson) == visitDate
                         && details.equals(observations(event, fields)) && matchesPending(clientId, fields)) {
                     return details;
@@ -355,6 +418,18 @@ public final class PrEPScreeningPriorSupply {
             return event != null && clientId.equals(event.getBaseEntityId()) && ENCOUNTER.equals(event.getEventType())
                     && submission.equals(event.getFormSubmissionId()) && event.getEventDate() != null
                     && event.getObs() != null;
+        }
+
+        int oralEstimate(Result result, LocalDate today) {
+            return result.dueDate != null && hasCodedSupply()
+                    && "oral_prep".equals(details.get(ROUTE)) && "tdf_ftc".equals(details.get(DRUG))
+                    && provesCodedRoute(eventJson) && (processed || provesCodedRoute(pendingJson))
+                    ? Math.max(0, Days.daysBetween(today, result.dueDate).getDays()) : 0;
+        }
+
+        private boolean provesCodedRoute(String json) {
+            Event event = PENDING_JSON.fromJson(json, Event.class);
+            return "oral_prep".equals(PrEPSuppliedAppointment.value(PrEPSuppliedAppointment.codedAnswer(event, ROUTE)));
         }
 
         boolean hasCodedSupply() {
@@ -423,7 +498,7 @@ public final class PrEPScreeningPriorSupply {
     }
 
     private static boolean codedField(Obs obs, String key) {
-        return (DRUG.equals(key) || DISPENSING_DATE.equals(key) || DAYS.equals(key)) && obs != null
+        return (DRUG.equals(key) || DISPENSING_DATE.equals(key) || DAYS.equals(key) || ROUTE.equals(key)) && obs != null
                 && key.equals(obs.getFormSubmissionField()) && key.equals(obs.getFieldCode())
                 && "concept".equals(obs.getFieldType());
     }

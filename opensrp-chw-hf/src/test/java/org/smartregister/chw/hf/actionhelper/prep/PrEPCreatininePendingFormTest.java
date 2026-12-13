@@ -67,6 +67,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
@@ -2620,6 +2621,134 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue370SavesAndReopensTheExactOralSupplyInEnglish() throws Exception {
+        assertIssue370SavedSupply("en");
+    }
+
+    @Test
+    public void issue370SavesAndReopensTheExactOralSupplyInKiswahili() throws Exception {
+        assertIssue370SavedSupply("sw");
+    }
+
+    private void assertIssue370SavedSupply(String language) throws Exception {
+        addSavedFollowUpColumns();
+        Instant now = Instant.now();
+        Instant last = now.minusSeconds(29 * 86400L);
+        DateTimeUtils.setCurrentMillisFixed(last.toEpochMilli());
+        String priorDate = PrEPSuppliedAppointment.format(PrEPScreeningHivHistory.clinicDay(last.toEpochMilli()));
+        Visit prior = draft("issue370-prior", "returning_client", obs("prep_status", "continuing"),
+                obs("prep_preferred_type", "oral_prep"), obs("prep_drug_offered", "tdf_ftc"),
+                obs("prep_pills_number", "35"), obs("prep_days_supplied", "30"), obs("prep_dispensing_date", priorDate));
+        String priorJson = new JSONObject(prior.getJson()).put("eventDate",
+                new DateTime(last.toEpochMilli(), DateTimeZone.UTC).toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ")).toString();
+        db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
+                new Object[]{priorJson, prior.getVisitId()});
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{prior.getVisitId()});
+
+        clock(now.toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        var day = PrEPScreeningHivHistory.clinicDay();
+        var today = java.time.LocalDate.parse(day.toString());
+        var draft = draft("issue370-selected", "returning_client", obs("client_weight", "60"),
+                obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
+                obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"), obs("condoms_given", "no"));
+        SQLiteDatabase sql = visits.getReadableDatabase();
+        String selectedJson = new JSONObject(draft.getJson()).put("eventDate",
+                new DateTime(draft.getDate().getTime(), DateTimeZone.UTC).toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ")).toString();
+        db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = ? WHERE visit_id = ?",
+                new Object[]{selectedJson, selectedJson, draft.getVisitId()});
+        assertEquals(1, PrEPScreeningPriorSupply.oralPillsLeft(
+                sql, CLIENT, draft.getVisitId(), draft.getFormSubmissionId(), DateTimeUtils.currentTimeMillis()));
+        assertEquals(0, PrEPScreeningPriorSupply.oralPillsLeft(
+                sql, CLIENT, draft.getVisitId(), prior.getFormSubmissionId(), DateTimeUtils.currentTimeMillis()));
+        Event ambiguous = GSON.fromJson(priorJson, Event.class);
+        ambiguous.getObs().stream().filter(obs -> "prep_preferred_type".equals(obs.getFormSubmissionField()))
+                .forEach(obs -> obs.setValues(List.of("len_injection")));
+        String ambiguousJson = new JSONObject(GSON.toJson(ambiguous))
+                .put("eventDate", new JSONObject(priorJson).getString("eventDate")).toString();
+        db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = ?", new Object[]{ambiguousJson, prior.getVisitId()});
+        assertEquals(0, PrEPScreeningPriorSupply.oralPillsLeft(
+                sql, CLIENT, draft.getVisitId(), draft.getFormSubmissionId(), DateTimeUtils.currentTimeMillis()));
+        db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = ?", new Object[]{priorJson, prior.getVisitId()});
+
+        Visit saved;
+        try (Screening visit = launch(draft, "returning_client", language)) {
+            openInitiation(visit, "returning_client");
+            try (var card = mountScreening(visit.host)) {
+                var form = card.get();
+                String prepared = form.getIntent().getStringExtra(Constants.JSON_FORM_EXTRA.JSON);
+                PrEPOralDispensingFormTest.startOral(form, "continuing", today);
+                assertEquals("1", PrEPOralDispensingFormTest.input(form, "prep_oral_pills_left").getText().toString());
+                PrEPOralDispensingFormTest.change(form, "prep_oral_pills_left", "0");
+                select(form, "prep_oral_fewer_pills_reason", "other");
+                PrEPOralDispensingFormTest.change(form, "prep_oral_fewer_pills_specify", "Synthetic reason");
+                PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "30");
+                PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date", today.plusDays(29));
+                JSONObject valid = PrEPPreferredTypeFormTest.save(form);
+
+                var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, visit.host, "visitInteractor");
+                JSONObject invalid = new JSONObject(valid.toString());
+                PrEPPreferredTypeFormTest.field(invalid, "next_visit_date")
+                        .put("value", PrEPSuppliedAppointment.format(day.plusDays(30)));
+                var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+                interactor.saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION, prepared, invalid.toString(),
+                        (result, visitId, id) -> outcome.set(result));
+                assertEquals(PrEPVisitInteractor.SaveOutcome.FAILED, outcome.get());
+                assertEquals(draft.getFormSubmissionId(), visit.submission());
+
+                JSONObject futureDispensing = new JSONObject(valid.toString());
+                PrEPPreferredTypeFormTest.field(futureDispensing, "prep_dispensing_date")
+                        .put("value", PrEPSuppliedAppointment.format(day.plusDays(1)));
+                interactor.saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION, prepared, futureDispensing.toString(),
+                        (result, visitId, id) -> outcome.set(result));
+                assertEquals(PrEPVisitInteractor.SaveOutcome.DISPENSING_DETAILS_REQUIRED, outcome.get());
+                assertEquals(draft.getFormSubmissionId(), visit.submission());
+
+                visit.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(visit.host.error, visit.host.error);
+                saved = visits.getPrEPVisit(CLIENT, visit.visitId, visit.submission());
+                assertNotEquals(draft.getFormSubmissionId(), saved.getFormSubmissionId());
+            }
+        }
+        assertEquals("0", answer(saved, "prep_oral_pills_left"));
+        assertEquals("other", answer(saved, "prep_oral_fewer_pills_reason"));
+        assertEquals("Synthetic reason", answer(saved, "prep_oral_fewer_pills_specify"));
+        assertEquals(PrEPSuppliedAppointment.format(day.plusDays(29)), answer(saved, "next_visit_date"));
+        assertEquals("initiation", GSON.fromJson(saved.getJson(), Event.class).getDetails().get("kituoniPrepAppointmentOwner"));
+        var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(saved.getVisitId()));
+        for (String key : List.of("prep_oral_pills_left", "prep_oral_fewer_pills_reason", "prep_oral_fewer_pills_specify")) {
+            assertEquals(answer(saved, key), savedDetails.get(key).get(0).getDetails());
+        }
+
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            openInitiation(reopened, "returning_client");
+            try (var card = mountScreening(reopened.host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                assertEquals("0", PrEPOralDispensingFormTest.input(form, "prep_oral_pills_left").getText().toString());
+                assertTrue(widget(form, RadioButton.class, "prep_oral_fewer_pills_reason", "other").isChecked());
+                assertEquals("Synthetic reason",
+                        PrEPOralDispensingFormTest.input(form, "prep_oral_fewer_pills_specify").getText().toString());
+                assertEquals(answer(saved, "next_visit_date"),
+                        PrEPOralDispensingFormTest.input(form, "next_visit_date").getText().toString());
+            }
+        }
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
+        Visit posted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(saved.getVisitId(), posted.getVisitId());
+        assertEquals("0", answer(posted, "prep_oral_pills_left"));
+        assertEquals("other", answer(posted, "prep_oral_fewer_pills_reason"));
+        assertEquals("Synthetic reason", answer(posted, "prep_oral_fewer_pills_specify"));
+        assertEquals(answer(saved, "next_visit_date"), answer(posted, "next_visit_date"));
+        var postedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(posted.getVisitId()));
+        for (String key : List.of("prep_oral_pills_left", "prep_oral_fewer_pills_reason", "prep_oral_fewer_pills_specify")) {
+            assertEquals(answer(posted, key), postedDetails.get(key).get(0).getDetails());
+        }
+    }
+
+    @Test
     public void issue369SavesAndReopensAnOralExtensionAndManualCountInEnglish() throws Exception {
         assertOralDispensingDraft("en", true);
     }
@@ -2648,7 +2777,7 @@ public class PrEPCreatininePendingFormTest {
                 }
                 if (PrEPOralDispensingFormTest.input(form, "next_visit_date").isShown()) {
                     PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date",
-                            clinicDate.plusDays(Integer.parseInt(pills)));
+                            clinicDate.plusDays(184));
                 }
                 JSONObject result = PrEPPreferredTypeFormTest.save(form);
                 assertEquals(clinicDate.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")),
@@ -2752,6 +2881,9 @@ public class PrEPCreatininePendingFormTest {
             noSideEffects.performClick();
             assertTrue("No side effects was selected", noSideEffects.isChecked());
             PrEPScreeningPresentationTest.settle(form);
+            if (widget(form, EditText.class, "next_visit_date", null).isShown()) {
+                PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date", today.plusDays(29));
+            }
             PrEPPreferredTypeFormTest.save(form);
             String previous = screening.submission();
             Visit previousScreening = visits.getPrEPVisit(CLIENT, screening.visitId, previous);
@@ -2785,7 +2917,7 @@ public class PrEPCreatininePendingFormTest {
         var prepared = opened.get();
         assertNotNull(prepared);
         var returned = new JSONObject(prepared.toString());
-        String appointment = PrEPSuppliedAppointment.format(day.plusDays(30));
+        String appointment = answer(oral, "next_visit_date");
         var date = getFieldJSONObject(returned.getJSONObject("step1").getJSONArray("fields"), "next_visit_date");
         assertNotNull("Other Services appointment field", date);
         date.put("value", appointment).put("is_visible", true);

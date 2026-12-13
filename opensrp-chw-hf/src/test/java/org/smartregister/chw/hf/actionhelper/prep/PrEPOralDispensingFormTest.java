@@ -21,6 +21,8 @@ import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensin
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.ROUTE;
 
 import android.app.Application;
+
+import com.vijay.jsonwizard.customviews.DatePickerDialog;
 import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.TextView;
@@ -34,7 +36,9 @@ import org.robolectric.annotation.Config;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 @RunWith(ParameterizedRobolectricTestRunner.class)
@@ -52,6 +56,148 @@ public class PrEPOralDispensingFormTest {
     @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
     public static Object[][] languages() {
         return new Object[][]{{"en"}, {"sw"}};
+    }
+
+    @Test
+    public void issue370DefaultsFacilityDateAndShowsTheOralAppointmentInInitiation() throws Exception {
+        JSONObject prepared = ordinary("initiated");
+        LocalDate clinicDay = LocalDate.now();
+        String today = clinicDay.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        prepared.getJSONObject("global").put("prep_supplied_appointment_day", today)
+                .put("prep_oral_supply_window", true);
+        try (var controller = open(prepared)) {
+            KvpJsonWizardFormActivity form = controller.get();
+            select(form, PRIMARY, "initiated");
+            next(form);
+            PrEPScreeningPresentationTest.settle(form);
+            select(form, ROUTE, "oral_prep");
+            select(form, DRUG, "tdf_ftc");
+            change(form, DAYS, "30");
+            assertEquals(today, input(form, "prep_dispensing_date").getText().toString());
+            assertEquals(copy("Filled in with today. Change it only if PrEP was given on another day.",
+                    "Tarehe ya leo imejazwa. Ibadilishe tu ikiwa PrEP ilitolewa siku nyingine."),
+                    widget(form, TextView.class, "prep_oral_dispensing_date_help", null).getText().toString());
+            assertFalse(input(form, "prep_oral_pills_left").isShown());
+            assertTrue(input(form, APPOINTMENT).isShown());
+        }
+    }
+
+    @Test
+    public void issue370UsesOnlyFourCalendarDaysAndClearsTheAppointmentWhenSupplyChanges() throws Exception {
+        JSONObject prepared = issue370ContinuingForm();
+        try (var controller = open(prepared)) {
+            KvpJsonWizardFormActivity form = controller.get();
+            LocalDate clinicDay = LocalDate.parse("2026-12-13");
+            startOral(form, "continuing", clinicDay);
+            assertEquals("1", input(form, "prep_oral_pills_left").getText().toString());
+            assertEquals(copy("Filled in by the app from the last visit. Confirm with the client and change it if needed.",
+                    "Idadi imejazwa na programu kutoka kwenye ziara iliyopita. Thibitisha na mteja na ubadilishe ikihitajika."),
+                    widget(form, TextView.class, "prep_oral_pills_left_help", null).getText().toString());
+
+            change(form, DAYS, "30");
+            change(form, PILLS, "35");
+            assertWindow(form, "2027-01-09", "2027-01-12");
+            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-09"));
+            assertEquals("09-01-2027", input(form, APPOINTMENT).getText().toString());
+            chooseDate(form, "prep_dispensing_date", clinicDay.minusDays(1));
+            assertEquals("", input(form, APPOINTMENT).getText().toString());
+            assertWindow(form, "2027-01-08", "2027-01-11");
+            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-11"));
+            change(form, DAYS, "31");
+            assertEquals("", input(form, APPOINTMENT).getText().toString());
+            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-12"));
+            change(form, "prep_oral_pills_left", "5");
+            assertEquals("", input(form, APPOINTMENT).getText().toString());
+            var prompt = widget(form, android.view.View.class, "prep_oral_more_pills_prompt", null);
+            assertTrue(prompt.isShown());
+
+            change(form, "prep_dispensing_date", "14-12-2026");
+            assertRejected(form, "prep_dispensing_date", copy("The dispensing date cannot be in the future",
+                    "Tarehe ya kutoa PrEP haiwezi kuwa ya baadaye"));
+            chooseDate(form, "prep_dispensing_date", clinicDay);
+            change(form, APPOINTMENT, "20-01-2027");
+            assertRejected(form, APPOINTMENT, copy("Choose a date in the allowed four-day window",
+                    "Chagua tarehe ndani ya siku nne zinazoruhusiwa"));
+            assertWindow(form, "2027-01-14", "2027-01-17");
+            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-17"));
+            assertEquals("17-01-2027", input(form, APPOINTMENT).getText().toString());
+            assertEquals("17-01-2027", field(save(form), APPOINTMENT).getString("value"));
+        }
+    }
+
+    @Test
+    public void issue370RequiresTheLocalizedFewerPillsReasonAndClearsStaleAnswers() throws Exception {
+        try (var controller = open(issue370ContinuingForm())) {
+            KvpJsonWizardFormActivity form = controller.get();
+            startOral(form, "continuing", LocalDate.parse("2026-12-13"));
+            change(form, DAYS, "30");
+            String reason = "prep_oral_fewer_pills_reason";
+            String specify = "prep_oral_fewer_pills_specify";
+            change(form, "prep_oral_pills_left", "0");
+            String[] codes = {"lost", "stolen", "damaged", "shared", "took_more_than_prescribed", "other"};
+            String[] labels = "sw".equals(language)
+                    ? new String[]{"Vimepotea", "Vimeibiwa", "Vimeharibika", "Amempa mtu mwingine", "Ametumia zaidi ya alivyoelekezwa", "Nyingine"}
+                    : new String[]{"Lost", "Stolen", "Damaged", "Shared with someone", "Took more than prescribed", "Other"};
+            for (int i = 0; i < codes.length; i++) {
+                assertEquals(labels[i], widget(form, RadioButton.class, reason, codes[i]).getText().toString());
+            }
+            assertRejected(form, reason, copy("Please select a reason", "Tafadhali chagua sababu"));
+            select(form, reason, "other");
+            assertRejected(form, specify, copy("Specify why the client has fewer pills",
+                    "Eleza kwa nini mteja ana vidonge pungufu"));
+            change(form, specify, "Synthetic reason");
+            select(form, reason, "lost");
+            assertEquals("", input(form, specify).getText().toString());
+            select(form, reason, "other");
+            change(form, specify, "Synthetic reason");
+            change(form, "prep_oral_pills_left", "1");
+            assertFalse(widget(form, RadioButton.class, reason, "other").isChecked());
+            assertFalse(input(form, specify).isShown());
+            assertEquals("", input(form, specify).getText().toString());
+        }
+    }
+
+    @Test
+    public void issue370HidesPillsLeftForRestartAndKeepsTheInjectablePath() throws Exception {
+        JSONObject prepared = ordinary("re_start");
+        prepared.getJSONObject("global").put("prep_supplied_appointment_day", "13-12-2026")
+                .put("prep_oral_supply_window", true).put("prep_oral_pills_estimate", 3);
+        try (var controller = open(prepared)) {
+            KvpJsonWizardFormActivity form = controller.get();
+            startOral(form, "re_start", LocalDate.parse("2026-12-13"));
+            assertFalse(input(form, "prep_oral_pills_left").isShown());
+            change(form, DAYS, "30");
+            assertWindow(form, "2027-01-08", "2027-01-11");
+            select(form, ROUTE, "len_injection");
+            select(form, DRUG, "len");
+            assertFalse(input(form, "prep_oral_pills_left").isShown());
+            assertFalse(input(form, APPOINTMENT).isShown());
+            JSONObject returned = save(form);
+            assertEquals("len", field(returned, DRUG).getString("value"));
+            assertEquals("", field(returned, "prep_oral_pills_left").optString("value"));
+        }
+    }
+
+    private JSONObject issue370ContinuingForm() throws Exception {
+        JSONObject prepared = ordinary("continuing");
+        prepared.getJSONObject("global").put("prep_supplied_appointment_day", "13-12-2026")
+                .put("prep_oral_supply_window", true).put("prep_oral_pills_estimate", 1);
+        field(prepared, "prep_oral_pills_left").put("value", "1");
+        return prepared;
+    }
+
+    private static void assertWindow(KvpJsonWizardFormActivity form, String earliest, String latest) {
+        input(form, APPOINTMENT).performClick();
+        DatePickerDialog dialog = (DatePickerDialog) form.getFragmentManager().findFragmentByTag("DatePickerFactory");
+        org.junit.Assert.assertNotNull(dialog);
+        assertEquals(LocalDate.parse(earliest), dateAt(dialog.getDatePicker().getMinDate()));
+        assertEquals(LocalDate.parse(latest), dateAt(dialog.getDatePicker().getMaxDate()));
+        dialog.dismiss();
+        form.getFragmentManager().executePendingTransactions();
+    }
+
+    private static LocalDate dateAt(long millis) {
+        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate();
     }
 
     @Test

@@ -113,7 +113,9 @@ name: step2_next_visit_date
 description: step2_next_visit_date
 priority: 1
 condition: "step1_prep_status != '' && step1_prep_status != 'discontinued_quit' && step1_prep_status != 'not_initiated'
-            && global_prep_supplied_appointment_day == '' && step2_prep_len_stock_out != 'yes'"
+            && (global_prep_supplied_appointment_day == '' || (global_prep_oral_supply_window == true
+                && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'))
+            && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true "
 ---
@@ -253,5 +255,65 @@ name: step2_prep_crcl_diabetes_pending
 description: show the medicines reminder below the Oral route when the result is pending
 priority: 1
 condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'diabetes_pending'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_pills_left
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_pills_left_help
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_fewer_pills_reason
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) >= 0
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) < global_prep_oral_pills_estimate"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_fewer_pills_specify
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) >= 0
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) < global_prep_oral_pills_estimate
+            && step2_prep_oral_fewer_pills_reason == 'other'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_more_pills_prompt
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) > global_prep_oral_pills_estimate"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_dispensing_date_help
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')"
 actions:
   - "isRelevant = true"

@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.actionhelper.prep.utils;
 
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing.DATE;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing.DAYS;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing.DRUG;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing.PILLS;
@@ -7,6 +8,10 @@ import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensin
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.PILLS_OVERRIDDEN;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.ROUTE;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.count;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.LEFT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.REASON;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.SPECIFY;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment.DATE_FIELD;
 
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -16,11 +21,14 @@ import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
+import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.interfaces.JsonApi;
 import com.vijay.jsonwizard.utils.Utils;
 import com.vijay.jsonwizard.utils.ValidationStatus;
 import com.vijay.jsonwizard.views.JsonFormFragmentView;
 
+import org.apache.commons.lang3.StringUtils;
+import org.joda.time.LocalDate;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.utils.JsonFormUtils;
@@ -39,8 +47,14 @@ public final class PrEPOralDispensingInputs {
     private final JSONObject global;
     private final int otherPillLimit;
     private final ResourceBundle copy;
+    private final boolean supplyWindowEnabled;
+    private final EditText left;
+    private final EditText dispensingDate;
+    private final EditText appointment;
+    private final EditText specify;
     private int previousDays;
     private boolean fillingPills;
+    private boolean initializedLeft;
 
     public PrEPOralDispensingInputs(JsonApi api, int otherPillLimit, ResourceBundle copy) {
         this.api = api;
@@ -50,9 +64,28 @@ public final class PrEPOralDispensingInputs {
         pills = (EditText) api.getFormDataView(DETAILS + ":" + PILLS);
         confirmation = (RadioGroup) api.getFormDataView(DETAILS + ":" + CONFIRMATION);
         global = api.getmJSONObject().optJSONObject("global");
+        supplyWindowEnabled = global.optBoolean(PrEPOralSupply.ENABLED);
+        left = input(api, LEFT);
+        dispensingDate = input(api, DATE);
+        appointment = input(api, DATE_FIELD);
+        specify = input(api, SPECIFY);
         previousDays = count(days.getText());
         watch(days, this::daysChanged);
         watch(pills, this::pillsChanged);
+        if (supplyWindowEnabled) {
+            prefillPillsLeft();
+            watch(left, () -> {
+                clearAppointment();
+                clearInapplicableReason();
+            });
+            watch(dispensingDate, () -> {
+                clearAppointment();
+                dispensingDate.setError(dispensingDateError());
+            });
+            if (left.isShown()) {
+                clearInapplicableReason();
+            }
+        }
         if (isOral()) {
             fillPillsFromDays();
             showErrors();
@@ -63,6 +96,8 @@ public final class PrEPOralDispensingInputs {
         if (CONFIRMATION.equals(key) && "no".equals(option) && confirmation.isShown()) {
             setOverridden(false);
             days.setText(Integer.toString(PrEPOralDispensing.STANDARD_DAYS));
+        } else if (supplyWindowEnabled && REASON.equals(key) && !"other".equals(option)) {
+            clearInput(specify, SPECIFY);
         } else if (ROUTE.equals(key) || DRUG.equals(key) || PrEPLenStockOut.STOCK.equals(key)) {
             if (isOral()) {
                 fillPillsFromDays();
@@ -70,12 +105,37 @@ public final class PrEPOralDispensingInputs {
                 clearConfirmation();
             }
             showErrors();
+            if (supplyWindowEnabled) {
+                clearAppointment();
+                prefillPillsLeft();
+                clearInapplicableReason();
+            }
+        }
+    }
+
+    public void keepAppointmentDay() {
+        if (supplyWindowEnabled && appointment.isShown()) {
+            appointment.setTag(R.id.locale_independent_value, text(appointment));
         }
     }
 
     public void validate(JsonFormFragmentView fragment, Map<String, ValidationStatus> invalid, String prefix) {
         addError(fragment, invalid, prefix + DAYS, days, daysError());
         addError(fragment, invalid, prefix + PILLS, pills, pillsError());
+        if (supplyWindowEnabled) {
+            addError(fragment, invalid, prefix + DATE, dispensingDate, dispensingDateError());
+            addError(fragment, invalid, prefix + LEFT, left,
+                    left.length() > 0 && PrEPOralSupply.pillsLeft(text(left)) < 0
+                            ? copy.getString("prep_oral_pills_left_invalid") : null);
+            addError(fragment, invalid, prefix + SPECIFY, specify,
+                    StringUtils.isBlank(text(specify)) ? copy.getString("prep_oral_fewer_pills_specify_required") : null);
+            if (appointment.isShown() && appointment.length() > 0) {
+                PrEPAppointmentWindow window = currentWindow(api);
+                if (window == null || !window.allows(PrEPScreeningHivHistory.parseFormDate(text(appointment)))) {
+                    addError(fragment, invalid, prefix + DATE_FIELD, appointment, copy.getString(PrEPOralSupply.WINDOW_ERROR));
+                }
+            }
+        }
     }
 
     private static void addError(JsonFormFragmentView fragment, Map<String, ValidationStatus> invalid,
@@ -112,6 +172,9 @@ public final class PrEPOralDispensingInputs {
         if (previousDays != value) {
             previousDays = value;
             clearConfirmation();
+            if (supplyWindowEnabled) {
+                clearAppointment();
+            }
         }
         if (value == 0 && isOral()) {
             clearValue(DAYS);
@@ -169,6 +232,65 @@ public final class PrEPOralDispensingInputs {
     private JSONObject field(String key) {
         return org.smartregister.util.JsonFormUtils.getFieldJSONObject(
                 api.getStep(DETAILS).optJSONArray("fields"), key);
+    }
+
+    static PrEPAppointmentWindow currentWindow(JsonApi api) {
+        EditText left = input(api, LEFT);
+        return PrEPOralSupply.window(clinicDay(api), text(input(api, DATE)), text(input(api, DAYS)),
+                left.isShown() ? PrEPOralSupply.pillsLeft(text(left)) : 0);
+    }
+
+    private static LocalDate clinicDay(JsonApi api) {
+        return PrEPScreeningHivHistory.parseFormDate(api.getmJSONObject().optJSONObject("global")
+                .optString(PrEPSuppliedAppointment.CLINIC_DAY));
+    }
+
+    private String dispensingDateError() {
+        LocalDate actual = PrEPScreeningHivHistory.parseFormDate(text(dispensingDate));
+        LocalDate today = clinicDay(api);
+        return actual != null && today != null && actual.isAfter(today)
+                ? copy.getString(PrEPOralSupply.FUTURE_ERROR) : null;
+    }
+
+    private void prefillPillsLeft() {
+        JSONObject status = org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                api.getStep("step1").optJSONArray("fields"), "prep_status");
+        if (!initializedLeft && isOral() && "continuing".equals(Utils.getValueAfterTranslation(status))) {
+            initializedLeft = true;
+            if (left.length() == 0) {
+                left.setText(global.optString(PrEPOralSupply.OPENED_LEFT,
+                        Integer.toString(global.optInt(PrEPOralSupply.ESTIMATE))));
+            }
+        }
+    }
+
+    private void clearInapplicableReason() {
+        int confirmed = PrEPOralSupply.pillsLeft(text(left));
+        if (!isOral() || confirmed < 0 || confirmed >= global.optInt(PrEPOralSupply.ESTIMATE)) {
+            clearRadioButtons(api.getFormDataView(DETAILS + ":" + REASON));
+            clearValue(REASON);
+            clearInput(specify, SPECIFY);
+        }
+    }
+
+    private void clearAppointment() {
+        clearInput(appointment, DATE_FIELD);
+        appointment.setTag(R.id.locale_independent_value, "");
+    }
+
+    private void clearInput(EditText input, String key) {
+        if (input.length() > 0) {
+            input.setText("");
+        }
+        clearValue(key);
+    }
+
+    private static EditText input(JsonApi api, String field) {
+        return (EditText) api.getFormDataView(DETAILS + ":" + field);
+    }
+
+    private static String text(EditText input) {
+        return input.getText().toString();
     }
 
     private void clearConfirmation() {

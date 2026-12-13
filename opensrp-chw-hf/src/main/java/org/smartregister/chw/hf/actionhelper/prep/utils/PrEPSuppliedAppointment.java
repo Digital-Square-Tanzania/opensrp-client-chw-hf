@@ -195,7 +195,7 @@ public final class PrEPSuppliedAppointment {
                 return blocked(Decision.CORRECT_SUPPLY, clinicDay);
             }
             Decision outcome = Decision.SUPPLIED;
-            if (window.getLatestDate().isBefore(clinicDay)) {
+            if (!PrEPOralSupply.usesWindow(event) && window.getLatestDate().isBefore(clinicDay)) {
                 outcome = Decision.ELAPSED_WINDOW;
             } else if (!window.hasSelectableDate()) {
                 // The last calendar date is today, so the original window has not fully passed.
@@ -368,7 +368,8 @@ public final class PrEPSuppliedAppointment {
                 || !("tdf_ftc".equals(medicine) || PrEPDispensing.LEN.equals(medicine))) {
             return null;
         }
-        return PrEPAppointmentWindow.fromSavedSupply(actualDay, clinicDay, days);
+        return PrEPOralSupply.usesWindow(event) ? PrEPOralSupply.window(event, clinicDay)
+                : PrEPAppointmentWindow.fromSavedSupply(actualDay, clinicDay, days);
     }
 
     private static LocalDate actualDay(Event event) {
@@ -379,6 +380,18 @@ public final class PrEPSuppliedAppointment {
         for (String field : Arrays.asList(DRUG, DATE, DAYS)) {
             if (!matchesDetail(draft, details, codedAnswer(event, field), field)) {
                 return false;
+            }
+        }
+        if (PrEPOralSupply.usesWindow(event)) {
+            String route = PrEPOralDispensing.ROUTE;
+            if (!matchesDetail(draft, details, codedAnswer(event, route), route)) {
+                return false;
+            }
+            for (String field : PrEPOralSupply.ANSWERS) {
+                if ((hasObservation(event, field) || details.containsKey(field))
+                        && !matchesDetail(draft, details, codedAnswer(event, field), field)) {
+                    return false;
+                }
             }
         }
         String other = PrEPDispensing.OTHER_DRUG;
@@ -526,7 +539,11 @@ public final class PrEPSuppliedAppointment {
         if (hasSavedDate() || window.allows(window.getSuggestedDate())) {
             appointment.put("value", hasSavedDate() ? savedDate : suggested);
         }
-        appointment.put("min_date", earliest).put("max_date", latest)
+        // Initiation owns the recorded oral date. Until the Other Services field is removed,
+        // it can only echo that exact answer and the writer ignores a second submission of it.
+        boolean lockedOralDate = window.getLatestDate().equals(window.getSuggestedDate()) && hasSavedDate();
+        appointment.put("min_date", lockedOralDate ? savedDate : earliest)
+                .put("max_date", lockedOralDate ? savedDate : latest)
                 .put("constraints", new JSONArray()
                         .put(dateConstraint("greaterThanEqualTo", earliest, error))
                         .put(dateConstraint("lessThanEqualTo", latest, error)));
@@ -600,7 +617,7 @@ public final class PrEPSuppliedAppointment {
                 || field.equalsIgnoreCase(observation.getFieldCode()));
     }
 
-    private static String value(Obs obs) {
+    static String value(Obs obs) {
         if (obs == null || obs.getValues() == null || obs.getValues().size() != 1
                 || !(obs.getValues().get(0) instanceof String)) {
             return null;

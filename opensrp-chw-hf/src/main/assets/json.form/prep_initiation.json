@@ -45,6 +45,8 @@
   "global": {
     "prep_visit_type": "",
     "prep_supplied_appointment_day": "",
+    "prep_oral_supply_window": false,
+    "prep_oral_pills_estimate": 0,
     "prep_exact_legacy_len": "no",
     "prep_ordinary_side_effects": false,
     "prep_crcl_earlier_results_available": false,
@@ -770,18 +772,121 @@
         }
       },
       {
-        "key": "prep_dispensing_date",
-        "openmrs_entity_parent": "",
+        "key": "prep_oral_pills_left",
+        "type": "edit_text",
         "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_dispensing_date",
-        "type": "date_picker",
-        "hint": "{{prep_dispensing_date_hint}}",
-        "expanded": false,
-        "max_date": "today",
+        "openmrs_entity_id": "prep_oral_pills_left",
+        "openmrs_entity_parent": "",
+        "hint": "{{prep_oral_pills_left}}",
         "v_required": {
           "value": "true",
-          "err": "{{prep_dispensing_date_required}}"
+          "err": "{{prep_oral_pills_left_required}}"
         },
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_oral_pills_left_invalid}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_oral_pills_left_help",
+        "type": "label",
+        "text": "{{prep_oral_pills_left_help}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_oral_fewer_pills_reason",
+        "type": "native_radio",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_oral_fewer_pills_reason",
+        "openmrs_entity_parent": "",
+        "label": "{{prep_oral_fewer_pills_reason}}",
+        "options": [
+          {
+            "key": "lost",
+            "text": "{{prep_oral_fewer_pills_reason_lost}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "lost"
+          },
+          {
+            "key": "stolen",
+            "text": "{{prep_oral_fewer_pills_reason_stolen}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "stolen"
+          },
+          {
+            "key": "damaged",
+            "text": "{{prep_oral_fewer_pills_reason_damaged}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "damaged"
+          },
+          {
+            "key": "shared",
+            "text": "{{prep_oral_fewer_pills_reason_shared}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "shared"
+          },
+          {
+            "key": "took_more_than_prescribed",
+            "text": "{{prep_oral_fewer_pills_reason_took_more_than_prescribed}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "took_more_than_prescribed"
+          },
+          {
+            "key": "other",
+            "text": "{{prep_oral_fewer_pills_reason_other}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "other"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_oral_fewer_pills_reason_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_oral_fewer_pills_specify",
+        "type": "edit_text",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_oral_fewer_pills_specify",
+        "openmrs_entity_parent": "",
+        "hint": "{{prep_oral_fewer_pills_specify}}",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_oral_fewer_pills_specify_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_oral_more_pills_prompt",
+        "type": "toaster_notes",
+        "text": "{{prep_oral_more_pills_prompt}}",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -884,6 +989,39 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
         "openmrs_entity_id": "",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_dispensing_date",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_dispensing_date",
+        "type": "date_picker",
+        "hint": "{{prep_dispensing_date_hint}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_dispensing_date_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_oral_dispensing_date_help",
+        "type": "label",
+        "text": "{{prep_oral_dispensing_date_help}}",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

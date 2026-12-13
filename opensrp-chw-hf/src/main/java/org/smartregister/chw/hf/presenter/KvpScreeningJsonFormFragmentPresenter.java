@@ -32,7 +32,10 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralAppointmentPicker;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensingInputs;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
@@ -94,6 +97,9 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         JsonApi api = formFragment.getJsonApi();
         clearNotScreenedCreatinineDate(api);
         PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
+        if (oralDispensingInputs != null) {
+            oralDispensingInputs.keepAppointmentDay();
+        }
         super.validateAndWriteValues();
         if (oralDispensingInputs != null) {
             oralDispensingInputs.validate(formFragment, getInvalidFields(), Utils.getFieldKeyPrefix(mStepName, getStepTitle()));
@@ -236,6 +242,18 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             Timber.e(e);
         }
 
+        JsonFormInteractor formInteractor = getInteractor();
+        JSONObject global = formFragment.getJsonApi().getmJSONObject().optJSONObject("global");
+        boolean oralSupplyDetails = isPrEPInitiationChecklistStep() && global != null
+                && global.optBoolean(PrEPOralSupply.ENABLED);
+        if (oralSupplyDetails) {
+            Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
+            ResourceBundle copy = ResourceBundle.getBundle("prep_initiation", locale);
+            formInteractor = new JsonFormInteractor(formInteractor.map);
+            formInteractor.map.put("date_picker", new PrEPOralAppointmentPicker(formFragment.getJsonApi(),
+                    copy.getString("prep_oral_supply_required")));
+        }
+        final JsonFormInteractor stepInteractor = formInteractor;
         try {
             mStepDetails = new JSONObject(step.toString());
             if (isPrEPInitiationChecklistStep()) {
@@ -243,6 +261,16 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                 JSONArray fields = mStepDetails.getJSONArray(FIELDS);
                 JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DAYS).remove("v_regex");
                 JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.PILLS).remove(V_MAX);
+                if (oralSupplyDetails) {
+                    JSONObject date = JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DATE);
+                    String clinicDay = global.getString(PrEPSuppliedAppointment.CLINIC_DAY);
+                    date.put("max_date", clinicDay);
+                    if (date.optString(VALUE).isEmpty()) {
+                        date.put(VALUE, clinicDay);
+                    }
+                    // The oral picker and mounted validator use the same live window as Save.
+                    JsonFormUtils.getFieldJSONObject(fields, PrEPSuppliedAppointment.DATE_FIELD).remove("constraints");
+                }
             }
             formFragment.getJsonApi().setNextStep(mStepName);
         } catch (JSONException e) {
@@ -256,7 +284,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                     dismissDialog(dialog);
                     return;
                 }
-                final List<View> views = getInteractor()
+                final List<View> views = stepInteractor
                         .fetchFormElements(mStepName, formFragment, mStepDetails, getView().getCommonListener(),
                                 false);
                 if (cleanupAndExit) {

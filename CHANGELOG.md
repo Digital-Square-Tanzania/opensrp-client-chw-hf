@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Carry confirmed pills left into the four-day oral PrEP appointment window and save the applicable fewer-pills reason (Facility #370, UCSW-525).
+
 - Correct the PrEP profile back caption and use the same English breastfeeding wording in PrEP Registration and MARP (Facility #377, UCSW-520).
 
 - Show bilingual waiting and missing collection date labels for pending PrEP hepatitis results while retaining the selected specimen and Record Results action (Facility #375, UCSW-521).
