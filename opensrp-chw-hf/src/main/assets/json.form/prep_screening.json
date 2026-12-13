@@ -70,6 +70,9 @@
     "prep_crcl_recorded_serum_raw": "",
     "prep_crcl_pending_mode": "",
     "prep_crcl_linked_normal": false,
+    "prep_crcl_reuse_enabled": false,
+    "prep_crcl_prior_window": "",
+    "prep_crcl_prior_diabetes": false,
     "prep_crcl_linked_due": false,
     "prep_crcl_new_visit": false,
     "prep_crcl_no_result_stage": "",
@@ -1660,6 +1663,54 @@
           }
         },
         "text": "{{prep_crcl_follow_up_note}}",
+        "toaster_type": "info"
+      },
+      {
+        "key": "prep_crcl_last_result",
+        "type": "toaster_notes",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity_parent": "",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "text": "{{prep_crcl_last_result}}",
+        "toaster_type": "info"
+      },
+      {
+        "key": "prep_crcl_result_stale",
+        "type": "toaster_notes",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity_parent": "",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "text": "{{prep_crcl_result_stale}}",
+        "toaster_type": "info"
+      },
+      {
+        "key": "prep_crcl_diabetes_stale",
+        "type": "toaster_notes",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "openmrs_entity_parent": "",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
+        "text": "{{prep_crcl_diabetes_stale}}",
         "toaster_type": "info"
       },
       {

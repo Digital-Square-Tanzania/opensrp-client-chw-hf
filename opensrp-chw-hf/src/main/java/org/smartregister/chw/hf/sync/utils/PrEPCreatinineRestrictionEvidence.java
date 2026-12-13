@@ -43,6 +43,7 @@ import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTI
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.DOCUMENTED;
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.OUTCOME;
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_AGE;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_DATE;
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_SEX;
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.RESULT_WEIGHT;
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.TARGET;
@@ -141,8 +142,11 @@ public final class PrEPCreatinineRestrictionEvidence {
         }
         Answers answers = key -> currentAnswer(observations, details, selectedDraft, screeningDay, key);
         String kidneyCode = null;
+        boolean serum = false;
         try {
-            if (answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE) == null) {
+            String known = answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE);
+            serum = isSerumKidneyAnswer(known) && !"lab".equals(answers.read("prep_crcl_method"));
+            if (known == null) {
                 kidneyCode = answers.read(KIDNEY);
             }
         } catch (JSONException | RuntimeException invalid) {
@@ -150,7 +154,6 @@ public final class PrEPCreatinineRestrictionEvidence {
         }
 
         PrEPDiabetesScreening.Assessment diabetes = diabetesAssessment(repository, selectedDraft, answers);
-        History history = verifiedHistory(repository, selectedDraft, clinicDay);
         Measurement current = null;
         boolean currentUnresolved = false;
         try {
@@ -158,8 +161,37 @@ public final class PrEPCreatinineRestrictionEvidence {
         } catch (JSONException | RuntimeException invalid) {
             currentUnresolved = true;
         }
+        if (serum) {
+            try {
+                String reused = answers.read(PrEPCreatinineReuse.REUSED);
+                String request = answers.read(PrEPCreatinineReuse.REQUEST);
+                long cutoff = details.get("client_weight").get(0).getUpdatedAt().getTime();
+                boolean diabetic = diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext)
+                        || PrEPCreatinineReuse.earlierDiabetes(repository, selectedDraft.getBaseEntityId(),
+                                selectedDraft.getVisitId(), cutoff - 1);
+                Measurement prior = reused == null
+                        ? PrEPCreatinineReuse.latest(repository, selectedDraft.getBaseEntityId(),
+                                selectedDraft.getVisitId(), cutoff, screeningDay)
+                        : PrEPCreatinineReuse.exact(repository, selectedDraft.getBaseEntityId(),
+                                selectedDraft.getVisitId(), cutoff, screeningDay, reused);
+                String window = PrEPCreatinineReuse.window(prior, screeningDay);
+                if (prior != null || reused != null || request != null) {
+                    Measurement active = currentUnresolved ? null : current;
+                    if (active == null && !currentUnresolved && "no".equals(request) && reused != null
+                            && PrEPCreatinineReuse.recent(window, diabetic)) {
+                        active = prior;
+                    }
+                    return new Evidence(active == null ? Finding.UNKNOWN : active.low() ? Finding.PRESENT : Finding.ABSENT,
+                            Finding.ABSENT, null, diabetes == null ? null : diabetes.status, active,
+                            diabetic && active != null && !active.low() ? active : null);
+                }
+            } catch (JSONException | RuntimeException invalid) {
+                // Keep the existing decision for an unverified Screening snapshot.
+            }
+        }
         return assess(kidneyCode, diabetes == null ? null : diabetes.diabetesContext,
-                diabetes == null ? null : diabetes.status, current, history, currentUnresolved, clinicDay);
+                diabetes == null ? null : diabetes.status, current, verifiedHistory(repository, selectedDraft, clinicDay),
+                currentUnresolved, clinicDay);
     }
 
     private static final class History {
@@ -241,12 +273,19 @@ public final class PrEPCreatinineRestrictionEvidence {
         String diabetes = answer(fields, "diabetes_screening");
         String glucose = answer(fields, "diabetes_glucose_screened");
         LocalDate day = LocalDate.parse(history.optString("day"));
+        String window = global.optString("prep_crcl_prior_window");
+        boolean reuseFlow = serumScreening && !window.isEmpty();
+        boolean diabetic = PrEPCreatinineReuse.diabetic(global.optBoolean("prep_crcl_prior_diabetes"),
+                diabetes, glucose, global.optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE));
+        boolean recent = PrEPCreatinineReuse.recent(window, diabetic);
+        String request = answer(fields, PrEPCreatinineReuse.REQUEST);
         String outcome = "";
         String collected = null;
         boolean unresolved = false;
         String mode = global.optString("prep_crcl_pending_mode");
         if (global.optBoolean("prep_crcl_numeric") && PrEPCreatinineCapture.hasReturnedResult(mode,
-                global.optString("prep_crcl_opened_pending_revision"), answer(fields, TESTED), answer(fields, GIVEN), kidney,
+                global.optString("prep_crcl_opened_pending_revision"),
+                PrEPCreatinineReuse.captureTested(recent, request, answer(fields, TESTED)), answer(fields, GIVEN), kidney,
                 answer(fields, MEDICINES), answer(fields, PrEPCreatinineCapture.DISPOSITION))) {
             outcome = PrEPScreeningCreatinineResult.outcome(method,
                     answer(fields, "prep_crcl_lab_ml_min"), global.optString("prep_crcl_age"),
@@ -263,17 +302,35 @@ public final class PrEPCreatinineRestrictionEvidence {
                 }
             }
         }
+        if (recent && !"yes".equals(request) && !"single".equals(mode)) {
+            outcome = "";
+            collected = null;
+            unresolved = false;
+        }
+        String rawResultDay = answer(fields, RESULT_DATE);
+        boolean documentedResult = false;
+        if (!outcome.isEmpty() && !rawResultDay.isEmpty()) {
+            try {
+                PrEPCreatinineCapture.resultDay(rawResultDay, collected, day);
+                documentedResult = true;
+            } catch (IllegalArgumentException invalidDate) {
+                unresolved = true;
+            }
+        }
         boolean low = "below_60".equals(outcome);
-        boolean hasCurrent = !unresolved && (collected != null && !outcome.isEmpty()
+        boolean hasCurrent = !unresolved && ((collected != null || documentedResult) && !outcome.isEmpty()
                 || low && ("single".equals(mode) || "no".equals(answer(fields, DOCUMENTED))));
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         unresolved |= !outcome.isEmpty() && !hasCurrent;
+        boolean priorLow = reuseFlow ? recent && "no".equals(request) && global.optBoolean("prep_crcl_prior_low")
+                : history.optBoolean("low");
         if ((!serumScreening && PrEPScreeningKidneyTreatment.hasKnownDisease(kidney))
-                || (hasCurrent ? low : !unresolved && history.optBoolean("low"))) {
+                || (hasCurrent ? low : !unresolved && priorLow)) {
             reasons.add(Reason.KIDNEY_DISEASE);
         }
-        boolean currentQualifies = hasCurrent && !low && day.isBefore(LocalDate.parse(collected).plusMonths(6));
-        if (Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(diabetes, glucose,
+        boolean currentQualifies = hasCurrent && !low && collected != null
+                && day.isBefore(LocalDate.parse(collected).plusMonths(6));
+        if (!reuseFlow && Boolean.TRUE.equals(PrEPScreeningDiabetes.diabetesContext(diabetes, glucose,
                 global.optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE)))
                 && !currentQualifies && !history.optBoolean("qualifying")
                 && !history.optBoolean("incomplete") && !unresolved) {
@@ -356,10 +413,12 @@ public final class PrEPCreatinineRestrictionEvidence {
                 && match.equals(GSON.fromJson(row.getJsonDetails(), JsonObject.class)));
         if (KIDNEY.equals(key) || PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE.equals(key)
                 || TESTED.equals(key) || GIVEN.equals(key)
-                || DOCUMENTED.equals(key) || "client_weight".equals(key)) {
+                || DOCUMENTED.equals(key) || "client_weight".equals(key) || RESULT_DATE.equals(key)
+                || PrEPCreatinineReuse.REQUEST.equals(key)) {
             require(key.equals(text(match, "fieldCode")) && "concept".equals(text(match, "fieldType")));
         } else if (CLEARANCE.equals(key) || OUTCOME.equals(key) || CAPTURE.equals(key) || TARGET.equals(key)
-                || COLLECTION_DAY.equals(key) || RESULT_AGE.equals(key) || RESULT_SEX.equals(key)
+                || COLLECTION_DAY.equals(key) || PrEPCreatinineReuse.REUSED.equals(key)
+                || RESULT_AGE.equals(key) || RESULT_SEX.equals(key)
                 || RESULT_WEIGHT.equals(key)) {
             require(key.equals(text(match, "fieldCode")) && "formsubmissionField".equals(text(match, "fieldType")));
         }
@@ -394,9 +453,12 @@ public final class PrEPCreatinineRestrictionEvidence {
         String collected = PrEPCreatinineCapture.documentedDay(answers.read(COLLECTION_DAY), clinicDay);
         String documentation = answers.read(DOCUMENTED);
         String target = answers.read(TARGET);
+        String savedResultDay = answers.read(RESULT_DATE);
+        LocalDate resultDay = savedResultDay == null ? null
+                : LocalDate.parse(PrEPCreatinineCapture.resultDay(savedResultDay, collected, clinicDay));
         if (target == null) {
             require(collected != null ? "yes".equals(documentation)
-                    : "no".equals(documentation) && "below_60".equals(result.outcome));
+                    : "no".equals(documentation) && ("below_60".equals(result.outcome) || resultDay != null));
         } else {
             SQLiteDatabase db = repository.getReadableDatabase();
             State specimen = PrEPCreatinineSpecimens.revision(db, visit.getBaseEntityId(), target);
@@ -404,13 +466,13 @@ public final class PrEPCreatinineRestrictionEvidence {
                     && !specimen.selection.sourceVisitId.equals(visit.getVisitId())
                     && PrEPCreatinineSpecimens.isCurrent(db, specimen.selection)
                     && (specimen.collectionDay == null
-                            ? collected == null ? "below_60".equals(result.outcome) && !"yes".equals(documentation)
+                            ? collected == null ? ("below_60".equals(result.outcome) || resultDay != null) && !"yes".equals(documentation)
                                     : "yes".equals(documentation)
                             : specimen.collectionProof != null && collected.equals(specimen.collectionDay)));
             verifyOrigin(db, specimen);
         }
         return new Measurement(collected == null ? null : LocalDate.parse(collected), result, visit.getVisitId(),
-                visit.getFormSubmissionId(), target, true, null);
+                visit.getFormSubmissionId(), target, true, resultDay);
     }
 
     private static boolean belongsToSelection(State state, Visit visit) {
@@ -480,6 +542,15 @@ public final class PrEPCreatinineRestrictionEvidence {
             }
             return verifyRecordedMeasurement(db, state, PrEPScreeningHivHistory.clinicDay(serviceTime));
         } catch (JSONException | RuntimeException unverified) {
+            return null;
+        }
+    }
+
+    static Measurement verifiedSpecimenResult(SQLiteDatabase db, State state, LocalDate clinicDay) {
+        try {
+            return PrEPCreatinineSpecimens.isCurrent(db, state.selection)
+                    ? verifyRecordedMeasurement(db, state, clinicDay) : null;
+        } catch (JSONException | RuntimeException invalid) {
             return null;
         }
     }
@@ -592,7 +663,7 @@ public final class PrEPCreatinineRestrictionEvidence {
                     require(submission.equals(disposition));
                 }
             }
-            for (String key : new String[]{CAPTURE, TESTED, GIVEN, TARGET, DOCUMENTED, COLLECTION_DAY, CLEARANCE, OUTCOME,
+            for (String key : new String[]{CAPTURE, TESTED, GIVEN, TARGET, DOCUMENTED, COLLECTION_DAY, CLEARANCE, OUTCOME, RESULT_DATE,
                     PrEPCreatinineLoss.DAY}) {
                 require(Objects.equals(PrEPCreatinineRegistration.answer(primary, key),
                         PrEPCreatinineRegistration.answer(local, key)));
@@ -629,6 +700,10 @@ public final class PrEPCreatinineRestrictionEvidence {
         boolean documented = "yes".equals(answers.read(DOCUMENTED));
         require(Objects.equals(state.collectionDay, day) && (day == null ? !documented : documented
                 || !newSpecimen && day.equals(previous.collectionDay) && previous.collectionProof != null));
+        String resultDay = answers.read(RESULT_DATE);
+        if (resultDay != null) {
+            PrEPCreatinineCapture.resultDay(resultDay, state.collectionDay, recorded);
+        }
         if (!newSpecimen) {
             JSONObject companion = PrEPCreatinineRegistration.storedEvent(db,
                     PrEPCreatinineRegistration.derivedCompanion(source.submissionId), state.selection.clientId,

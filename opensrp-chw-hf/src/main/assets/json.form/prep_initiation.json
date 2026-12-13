@@ -433,6 +433,32 @@
         }
       },
       {
+        "key": "prep_crcl_diabetes_stale",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_diabetes_stale}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_diabetes_pending",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_diabetes_pending}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "prep_crcl_medicines_pending",
         "type": "toaster_notes",
         "text": "{{prep_crcl_medicines_pending}}",

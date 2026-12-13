@@ -38,6 +38,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPLenStockOut;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPMedicineAdmission;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHepatitis;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHistory;
@@ -59,6 +60,7 @@ import org.smartregister.chw.hf.sync.utils.PrEPCreatinineFollowUp;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRegistration;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineReuse;
 import org.smartregister.chw.hf.sync.utils.PrEPVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
@@ -867,7 +869,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             && isActiveOrdinaryDraft(selected, now, zone)
                             && ("new_client".equals(clientVisitType)
                                 || PrEPScreeningInjectableRestriction.isFollowUpType(clientVisitType)));
-            if (global.optBoolean("prep_crcl_numeric") && global.optString("prep_crcl_pending_mode").isEmpty()) {
+            if (global.optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)
+                    && PrEPScreeningCreatinineResult.isSerum(global.optString("prep_crcl_entry_method"))) {
+                PrEPCreatinineReuse.prepare(launch, repository, clientId, visitId, saved, now.getTime(), context);
+            } else if (global.optBoolean("prep_crcl_numeric") && global.optString("prep_crcl_pending_mode").isEmpty()) {
                 global.put("prep_crcl_new_visit", exactEvent && "new_client".equals(clientVisitType)
                         && isSavedNewVisitType(saved));
                 PrEPCreatinineFollowUp.prepare(launch, repository, clientId, visitId, now.getTime(), context);
@@ -974,7 +979,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         if (isActiveOrdinaryDraft(selected, now, zone)
                                 && clinicDay.equals(verifiedDraftServiceDay(selected, now, zone, clinicDay))) {
                             copy.getJSONObject("global").put("prep_crcl_oral_reminder",
-                                    PrEPCreatinineCapture.oralReminder(exactDraft));
+                                    PrEPCreatinineReuse.oralReminder(visitRepository(), selected, exactDraft, now.getTime()));
                         }
                         PrEPCreatinineInitiation.prepare(copy, visitRepository(), selected, exactDraft,
                                 now.getTime());
@@ -1325,8 +1330,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 PrEPScreeningHypertension.discardInactiveTreatment(savedCard, prepared, cardFields);
-                PrEPCreatinineFollowUp.verifySave(savedCard, prepared, visitRepository(),
-                        visitId, now.getTime());
+                if (prepared.getJSONObject("global").optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)
+                        && PrEPScreeningCreatinineResult.isSerum(
+                                prepared.getJSONObject("global").optString("prep_crcl_entry_method"))) {
+                    PrEPCreatinineReuse.verifySave(savedCard, prepared, cardFields, visitRepository(), visitId, now.getTime());
+                } else {
+                    PrEPCreatinineFollowUp.verifySave(savedCard, prepared, visitRepository(), visitId, now.getTime());
+                }
                 PrEPCreatinineCapture.prepareSave(savedCard, prepared,
                         cardFields, clinicDay, visitRepository().getReadableDatabase());
                 if (!prepared.getJSONObject("global").optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)) {
@@ -1390,6 +1400,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     } else if (noSupply || PrEPLenStockOut.claimsNoSupply(event)) {
                         PrEPLenStockOut.clearOutcomeProof(cardFields);
                     }
+                    PrEPCreatinineReuse.validateReuse(visitRepository(), previous, event, now.getTime());
                     PrEPCreatinineInitiation.apply(savedCard, new JSONObject(card.preparedForm), visitRepository(),
                             previous, now.getTime(), cardFields);
                 }

@@ -92,6 +92,13 @@ public final class PrEPCreatinineCapture {
             }
             return;
         }
+        if (single == null && PrEPScreeningCreatinineResult.isSerum(global.optString(ENTRY_METHOD))) {
+            JSONObject resultDay = JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE);
+            resultDay.remove("v_required");
+            if (!changedSpecimen) {
+                resultDay.put("value", answer(saved, RESULT_DATE));
+            }
+        }
         if (single != null) {
             global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision)
                     .put("prep_crcl_opened_collection_day", single.collectionDay);
@@ -238,8 +245,22 @@ public final class PrEPCreatinineCapture {
             return;
         }
         String mode = global.optString(PENDING_MODE);
+        String request = answer(card, PrEPCreatinineReuse.REQUEST);
+        boolean reuse = "no".equals(request) && answer(card, PrEPCreatinineReuse.REUSED) != null;
+        boolean clinicianCollection = "yes".equals(request) && !global.optString("prep_crcl_prior_revision").isEmpty();
         boolean single = "single".equals(mode);
         String tested = answer(card, TESTED);
+        if (clinicianCollection && mode.isEmpty()) {
+            tested = "yes";
+            changed.add(TESTED);
+            card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField()));
+            addCoded(card, TESTED, tested);
+        } else if (reuse) {
+            changed.addAll(List.of(TESTED, "crcl_test_date", "crcl_results"));
+            card.getObs().removeIf(obs -> List.of(TESTED, "crcl_test_date", "crcl_results")
+                    .contains(obs.getFormSubmissionField()));
+            tested = null;
+        }
         boolean serumScreening = global.optBoolean(SERUM_SCREENING);
         boolean captureAllowed = serumScreening || (!"yes".equals(answer(card, "nephrotoxic_drugs"))
                 && !"not_treated".equals(answer(card, "kidney_disease")));
@@ -256,9 +277,12 @@ public final class PrEPCreatinineCapture {
         }
         PrEPCreatinineLoss.clearDerivedActions(card, changed);
         changed.addAll(List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE));
+        boolean freshResult = !single && captureAllowed && mode.isEmpty() && "yes".equals(tested)
+                && "yes".equals(answer(card, GIVEN));
         card.getObs().removeIf(obs -> (!single && DISPOSITION.equals(obs.getFormSubmissionField()))
                 || (!lost && NEW_SAMPLE.equals(obs.getFormSubmissionField()))
-                || (!returned && RESULT_DATE.equals(obs.getFormSubmissionField())));
+                || (!returned && !freshResult
+                        && RESULT_DATE.equals(obs.getFormSubmissionField())));
         boolean ordinaryCapture = mode.isEmpty() && captureAllowed && "yes".equals(tested);
         boolean screened = single && !lost || ordinaryCapture;
         if (!ordinaryCapture && "yes".equals(tested)) {
@@ -348,7 +372,7 @@ public final class PrEPCreatinineCapture {
             add(card, COLLECTION_DAY, PICKER_DATE.print(LocalDate.parse(day)));
         }
         if ("yes".equals(given)) {
-            if (returned) {
+            if (returned || answer(card, RESULT_DATE) != null) {
                 resultDay(answer(card, RESULT_DATE), day, clinicDay);
             }
             String method = global.optString(ENTRY_METHOD, "lab");
@@ -473,7 +497,7 @@ public final class PrEPCreatinineCapture {
                 || RESULT_WEIGHT.equals(obs.getFormSubmissionField());
     }
 
-    private static void add(Event card, String field, String value) {
+    static void add(Event card, String field, String value) {
         card.addObs(new Obs().withFormSubmissionField(field).withFieldCode(field).withFieldType("formsubmissionField")
                 .withFieldDataType("text").withParentCode("").withValue(value)
                 .withHumanReadableValues(Collections.emptyList()));

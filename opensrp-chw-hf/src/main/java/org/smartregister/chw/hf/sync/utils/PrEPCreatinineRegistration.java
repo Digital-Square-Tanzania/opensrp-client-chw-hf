@@ -570,6 +570,9 @@ public final class PrEPCreatinineRegistration {
         if (day != null && !documented) {
             throw new IllegalStateException("Missing documentary evidence for a creatinine collection day");
         }
+        if (result != null && evidence.read(PrEPCreatinineCapture.RESULT_DATE) != null) {
+            screeningResultDay(evidence, day, today);
+        }
         PrEPCreatinineSpecimens.Selection registration = PrEPCreatinineSpecimens.original(client, visit, submission, specimen);
         registerVerifiedCollection(db, companion, registration, day, result, local, resolvingInSameTransaction);
         return false;
@@ -694,10 +697,10 @@ public final class PrEPCreatinineRegistration {
 
     private static String screeningResultDay(Answers evidence, String collectionDay, LocalDate today) throws JSONException {
         String disposition = evidence.read(PrEPCreatinineCapture.DISPOSITION);
-        if (disposition == null) {
+        if (disposition == null && evidence.read(PrEPCreatinineCapture.RESULT_DATE) == null) {
             return null;
         }
-        if (!"returned".equals(disposition)) {
+        if (disposition != null && !"returned".equals(disposition)) {
             throw new IllegalArgumentException("The saved disposition does not record a returned creatinine result");
         }
         return PrEPCreatinineCapture.resultDay(evidence.read(PrEPCreatinineCapture.RESULT_DATE), collectionDay, today);
@@ -706,8 +709,7 @@ public final class PrEPCreatinineRegistration {
     /** Read the provider-entered date from the source that committed this exact specimen revision. */
     static LocalDate recordedResultDay(SQLiteDatabase db, PrEPCreatinineSpecimens.State selected) {
         PrEPCreatinineSpecimens.State state = beforeProfileCorrections(db, selected);
-        if (state == null || state.resultSource == null || state.previousRevision == null
-                || state.resultSource.visitId.equals(state.selection.sourceVisitId)) {
+        if (state == null || state.resultSource == null || state.previousRevision == null) {
             return null;
         }
         PrEPCreatinineSpecimens.ResultSource source = state.resultSource;
@@ -715,8 +717,32 @@ public final class PrEPCreatinineRegistration {
             JSONObject primary = storedEvent(db, source.submissionId, state.selection.clientId, PrEP_FOLLOWUP_VISIT);
             String day = screeningResultDay(key -> answer(primary, key), state.collectionDay,
                     PrEPScreeningHivHistory.clinicDay(source.recordedAt));
-            if (day == null || !state.previousRevision.equals(answer(primary, PrEPCreatinineCapture.TARGET))
-                    || DateTime.parse(primary.getString("eventDate")).getMillis() != source.recordedAt) {
+            if (day == null || DateTime.parse(primary.getString("eventDate")).getMillis() != source.recordedAt
+                    || !source.visitId.equals(primary.getJSONObject("details").opt(LINK_VISIT))) {
+                return null;
+            }
+            if (source.visitId.equals(state.selection.sourceVisitId)) {
+                if (source.submissionId.equals(state.selection.sourceSubmissionId)
+                        && "yes".equals(answer(primary, PrEPCreatinineCapture.CAPTURE))
+                        && "yes".equals(answer(primary, "tested_crcl"))
+                        && "yes".equals(answer(primary, "crcl_result_given"))
+                        && answer(primary, PrEPCreatinineCapture.DISPOSITION) == null
+                        && answer(primary, PrEPCreatinineCapture.TARGET) == null
+                        && state.selection.revision.equals(PrEPCreatinineSpecimens.original(state.selection.clientId,
+                                source.visitId, source.submissionId, state.selection.specimenId).next("result").revision)) {
+                    JSONObject companion = storedEvent(db, derivedCompanion(source.submissionId),
+                            state.selection.clientId, TEST_RESULTS_EVENT);
+                    JSONObject link = companion.getJSONObject("details");
+                    if (source.visitId.equals(link.opt(LINK_VISIT))
+                            && source.submissionId.equals(link.opt(LINK_SUBMISSION))
+                            && state.selection.specimenId.equals(answer(companion, "visit_id"))
+                            && "crcl".equals(answer(companion, "test_type"))) {
+                        return LocalDate.parse(day);
+                    }
+                }
+                return null;
+            }
+            if (!state.previousRevision.equals(answer(primary, PrEPCreatinineCapture.TARGET))) {
                 return null;
             }
             JSONObject companion = storedEvent(db, derivedCompanion(source.submissionId), state.selection.clientId,

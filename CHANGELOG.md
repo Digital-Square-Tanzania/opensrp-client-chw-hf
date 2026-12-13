@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Reuse dated, verified serum creatinine results in later PrEP Screening and show localized diabetes reminders for overdue results (Facility #349, UCSW-508).
+
 - Keep PrEP kidney screening available for clients taking medicines that affect the kidneys. Use localized reminders in Screening and Oral Initiation while retaining verified low-clearance restrictions (Facility #348, UCSW-503).
 
 - Validate PrEP Screening serum creatinine against the selected unit, recheck the reading after a unit change, and show localized errors (Facility #347, UCSW-501).

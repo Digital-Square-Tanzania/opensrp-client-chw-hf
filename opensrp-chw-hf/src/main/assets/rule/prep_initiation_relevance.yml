@@ -210,3 +210,19 @@ priority: 1
 condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'medicines_pending'"
 actions:
   - "isRelevant = true"
+
+---
+name: step2_prep_crcl_diabetes_stale
+description: show the medicines reminder below the Oral route when the result is pending
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'diabetes_stale'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_crcl_diabetes_pending
+description: show the medicines reminder below the Oral route when the result is pending
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'diabetes_pending'"
+actions:
+  - "isRelevant = true"
