@@ -267,6 +267,9 @@ public class PrEPOverdueQueryTest {
 
         KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
         KvpLibrary library = mock(KvpLibrary.class);
+        org.smartregister.Context context = mock(org.smartregister.Context.class);
+        when(context.applicationContext()).thenReturn(RuntimeEnvironment.getApplication());
+        when(library.context()).thenReturn(context);
         VisitRepository visits = mock(VisitRepository.class);
         when(visits.getReadableDatabase()).thenReturn(db);
         when(library.visitRepository()).thenReturn(visits);
