@@ -56,6 +56,7 @@ public final class PrEPCreatinineRestrictionEvidence {
     private static final String KIDNEY = "kidney_disease";
     private static final String TESTED = "tested_crcl";
     private static final String GIVEN = "crcl_result_given";
+    private static final String MEDICINES = "nephrotoxic_drugs";
 
     public enum Finding { PRESENT, ABSENT, UNKNOWN }
 
@@ -107,6 +108,11 @@ public final class PrEPCreatinineRestrictionEvidence {
     }
 
     private PrEPCreatinineRestrictionEvidence() {
+    }
+
+    /** The coded known-kidney answer identifies the serum Screening branch. */
+    public static boolean isSerumKidneyAnswer(String answer) {
+        return "yes".equals(answer) || "no".equals(answer);
     }
 
     public static Evidence evaluate(VisitRepository repository, Visit selectedDraft, Event acceptedEvent,
@@ -241,7 +247,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         String mode = global.optString("prep_crcl_pending_mode");
         if (global.optBoolean("prep_crcl_numeric") && PrEPCreatinineCapture.hasReturnedResult(mode,
                 global.optString("prep_crcl_opened_pending_revision"), answer(fields, TESTED), answer(fields, GIVEN), kidney,
-                answer(fields, "nephrotoxic_drugs"), answer(fields, PrEPCreatinineCapture.DISPOSITION))) {
+                answer(fields, MEDICINES), answer(fields, PrEPCreatinineCapture.DISPOSITION))) {
             outcome = PrEPScreeningCreatinineResult.outcome(method,
                     answer(fields, "prep_crcl_lab_ml_min"), global.optString("prep_crcl_age"),
                     global.optString("prep_crcl_sex"), weight,
@@ -273,7 +279,8 @@ public final class PrEPCreatinineRestrictionEvidence {
                 && !history.optBoolean("incomplete") && !unresolved) {
             reasons.add(Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
         }
-        if ("yes".equals(answer(fields, "nephrotoxic_drugs")) && !kidney.isEmpty() && !"not_treated".equals(kidney)) {
+        if (!(serumScreening && isSerumKidneyAnswer(kidney)) && "yes".equals(answer(fields, MEDICINES))
+                && !kidney.isEmpty() && !"not_treated".equals(kidney)) {
             reasons.add(Reason.NEPHROTOXIC_MEDICINE);
         }
         return reasons;
@@ -362,10 +369,12 @@ public final class PrEPCreatinineRestrictionEvidence {
     private static Measurement currentMeasurement(VisitRepository repository, Visit visit, Answers answers,
                                                    LocalDate clinicDay) throws JSONException {
         String tested = answers.read(TESTED);
-        if (tested == null || "no".equals(tested)
-                || (answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE) == null
-                    && "not_treated".equals(answers.read(KIDNEY)))
-                || "yes".equals(answers.read("nephrotoxic_drugs"))) {
+        if (tested == null || "no".equals(tested)) {
+            return null;
+        }
+        String knownKidney = answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE);
+        if ((knownKidney == null && "not_treated".equals(answers.read(KIDNEY)))
+                || ("yes".equals(answers.read(MEDICINES)) && !isSerumKidneyAnswer(knownKidney))) {
             // Old drafts can retain children of a withdrawn test. Earlier verified results still apply.
             return null;
         }

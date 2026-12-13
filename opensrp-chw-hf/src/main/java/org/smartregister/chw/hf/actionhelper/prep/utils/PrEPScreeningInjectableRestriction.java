@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.actionhelper.prep.utils;
 
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
 import com.google.gson.Gson;
@@ -102,8 +103,10 @@ public final class PrEPScreeningInjectableRestriction {
         } catch (RuntimeException invalidSnapshot) {
             return reasons;
         }
+        boolean serumScreening = PrEPCreatinineRestrictionEvidence.isSerumKidneyAnswer(
+                verifiedCurrentAnswer(draft, details, event, screeningDay, KNOWN_KIDNEY_DISEASE));
         for (Reason reason : Reason.values()) {
-            if (reason.field == null) {
+            if (reason.field == null || (reason == Reason.NEPHROTOXIC_MEDICINE && serumScreening)) {
                 continue;
             }
             String answer = singleCodedAnswer(event, reason.field);
