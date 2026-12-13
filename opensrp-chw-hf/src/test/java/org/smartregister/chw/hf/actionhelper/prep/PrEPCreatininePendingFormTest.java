@@ -1143,9 +1143,12 @@ public class PrEPCreatininePendingFormTest {
             assertEquals("yes", field(form.getmJSONObject(), "should_initiate").getString("value"));
             input.setText("35.0");
             settleGlucoseRules(form);
+            assertEquals("no", field(form.getmJSONObject(), "should_initiate").getString("value"));
+            input.setText("10");
+            settleGlucoseRules(form);
             below = screening.save();
         }
-        assertEquals("35.0", answer(below, weight));
+        assertEquals("10", answer(below, weight));
         assertEquals("no", answer(below, "should_initiate"));
         assertNull(answer(below, legacyWeight));
         assertTrue(details.getPrEPVisitDetails(below.getVisitId()).stream()
@@ -1155,10 +1158,10 @@ public class PrEPCreatininePendingFormTest {
         try (Screening screening = launch(below, "returning_client", language)) {
             var form = screening.form();
             EditText input = widget(form, EditText.class, weight, null);
-            assertEquals("35.0", input.getText().toString());
+            assertEquals("10", input.getText().toString());
             var fragment = (com.vijay.jsonwizard.fragments.JsonFormFragment)
                     form.getSupportFragmentManager().findFragmentById(com.vijay.jsonwizard.R.id.container);
-            for (String invalid : List.of("", "19.99", "250.01", "3..5")) {
+            for (String invalid : List.of("", "9", "301", "3..5")) {
                 input.setText(invalid);
                 settleGlucoseRules(form);
                 fragment.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
@@ -1168,16 +1171,16 @@ public class PrEPCreatininePendingFormTest {
                         .anyMatch(key -> key.endsWith(":" + weight)));
                 assertEquals(below.getFormSubmissionId(), screening.submission());
             }
-            input.setText("35.01");
+            input.setText("300");
             settleGlucoseRules(form);
             chooseGlucoseFixture(form, "acute_hiv", "no");
             above = screening.save();
         }
-        assertEquals("35.01", answer(above, weight));
+        assertEquals("300", answer(above, weight));
         assertEquals("yes", answer(above, "should_initiate"));
         assertNull(answer(above, legacyWeight));
         try (Screening screening = launch(above, "returning_client", language)) {
-            assertEquals("35.01", widget(screening.form(), EditText.class, weight, null).getText().toString());
+            assertEquals("300", widget(screening.form(), EditText.class, weight, null).getText().toString());
             screening.cancel();
             var visitType = mock(BaseKvpVisitAction.class);
             when(visitType.getActionStatus()).thenReturn(BaseKvpVisitAction.Status.COMPLETED);
@@ -1193,7 +1196,7 @@ public class PrEPCreatininePendingFormTest {
         processGlucoseFixture(submitted);
         Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
         assertTrue(processed.getProcessed());
-        assertEquals("35.01", answer(processed, weight));
+        assertEquals("300", answer(processed, weight));
         assertEquals("yes", answer(processed, "should_initiate"));
         assertNull(answer(processed, legacyWeight));
     }

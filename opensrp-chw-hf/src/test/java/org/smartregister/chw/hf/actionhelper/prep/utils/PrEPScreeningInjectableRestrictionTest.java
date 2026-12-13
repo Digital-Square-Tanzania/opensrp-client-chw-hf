@@ -300,7 +300,7 @@ public class PrEPScreeningInjectableRestrictionTest {
         assertTrue(acceptedFollowUp());
         assertEquals(Set.of(NEPHROTOXIC_MEDICINE), reasons());
 
-        for (String invalid : List.of("19.99", "250.01", "3..5", "")) {
+        for (String invalid : List.of("9", "301", "3..5", "")) {
             replace("client_weight", invalid);
             stage();
             assertFalse(acceptedFollowUp());

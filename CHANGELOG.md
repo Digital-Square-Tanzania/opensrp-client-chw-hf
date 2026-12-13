@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Ask for the client's weight before the kidney questions in PrEP Screening and accept 10–300 kg with localized validation (Facility #345, UCSW-496).
+
 - Enforce one pending PrEP creatinine specimen across visits and sync replay. Keep exact Test Results reconciliation for historical duplicates and commit loss and replacement together (Facility #342, UCSW-490).
 
 - Require an explicit disposition for a pending creatinine specimen in PrEP Screening. Record the returned result and its date, keep waiting specimens open, or close a lost specimen with an optional replacement (UCSW-490, Facility #342).
