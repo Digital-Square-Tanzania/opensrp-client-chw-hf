@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Use the agreed English and Kiswahili captions on the active PrEP HIV-positive closure action (Facility #355, UCSW-498).
+
 - Keep PrEP clients due for required HIV testing without booking a refill. Read the confirmed HIV result when determining who can receive further PrEP services (Facility #354–355, UCSW-498).
 
 - Use accepted PrEP visits for the Initiation status options, profile badge, register and monthly Missed Appointments Report. Stop follow-up after Discontinued and use the new appointment after Re-start (Facility #359, #364–366, UCSW-498).
