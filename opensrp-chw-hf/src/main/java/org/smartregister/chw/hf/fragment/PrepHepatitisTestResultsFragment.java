@@ -121,6 +121,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         boolean creatinine = PrepTestResults.CRCL.equals(type);
         boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
         boolean waiting = StringUtils.isBlank(result);
+        boolean showPendingHepatitis = waiting && !includeMarp && HepatitisCollectionDate.isHepatitis(type);
         boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30
                 && (!creatinine || PrepTestResults.isCreatinineCategory(result));
         PrepCreatinineResults.Selection exact = null;
@@ -140,13 +141,13 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         if (creatinine) {
             bindCreatinineCard(holder, exact, result, waiting);
         } else {
-            bindOtherResult(holder, row, type, result, testDate, prepResult);
+            bindOtherResult(holder, row, type, result, testDate, showPendingHepatitis);
         }
         holder.testType.setSingleLine(!creatinine);
         holder.testType.setMaxLines(creatinine ? Integer.MAX_VALUE : 1);
         holder.testResult.setSingleLine(!creatinine);
         holder.testResult.setMaxLines(creatinine ? Integer.MAX_VALUE : 1);
-        holder.testResultsWrapper.setVisibility(waiting && !creatinine ? View.GONE : View.VISIBLE);
+        holder.testResultsWrapper.setVisibility(!waiting || creatinine || showPendingHepatitis ? View.VISIBLE : View.GONE);
         boolean showAction = waiting ? !creatinine || !prepResult || exact != null : editable;
         holder.dueWrapper.setVisibility(showAction ? View.VISIBLE : View.GONE);
         holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
@@ -156,7 +157,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
     }
 
     private void bindOtherResult(TestResultsViewProvider.RegisterViewHolder holder, Map<String, String> row,
-                                 String type, String result, DateTime testDate, boolean prepResult) {
+                                 String type, String result, DateTime testDate, boolean showPendingHepatitis) {
         if (StringUtils.contains(type, PrepTestResults.HBV)) {
             holder.testType.setText(org.smartregister.chw.kvp.R.string.test_type_hepb);
         } else if (StringUtils.contains(type, PrepTestResults.HCV)) {
@@ -165,28 +166,24 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             holder.testType.setText(type);
         }
         boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
-        LocalDate collectionDay;
-        if (!hepatitis) {
-            collectionDay = testDate == null ? null : testDate.toLocalDate();
-        } else if (includeMarp) {
-            collectionDay = HepatitisCollectionDate.documentedDay(baseEntityId, row);
-        } else {
-            collectionDay = HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult);
-        }
-        boolean unverifiedHepatitis = hepatitis && collectionDay == null;
-        boolean hideDate = includeMarp && unverifiedHepatitis;
+        LocalDate collectionDay = hepatitis ? HepatitisCollectionDate.documentedDay(baseEntityId, row)
+                : (testDate == null ? null : testDate.toLocalDate());
+        boolean missingCollectionDay = hepatitis && collectionDay == null;
+        boolean hideDate = includeMarp && missingCollectionDay;
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
                 .setVisibility(hideDate ? View.GONE : View.VISIBLE);
-        boolean showUnverifiedLabel = unverifiedHepatitis && !hideDate;
-        if (showUnverifiedLabel) {
-            holder.testDate.setText(resultLabelContext(holder).getString(R.string.hepatitis_collection_date_unverified));
+        boolean showMissingDateLabel = missingCollectionDay && !hideDate;
+        if (showMissingDateLabel) {
+            holder.testDate.setText(resultLabelContext(holder).getString(R.string.prep_hepatitis_date_not_recorded));
         } else {
             holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
         }
         holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title).setVisibility(View.VISIBLE);
-        holder.testDate.setSingleLine(!showUnverifiedLabel);
-        holder.testDate.setMaxLines(showUnverifiedLabel ? Integer.MAX_VALUE : 1);
-        if ("negative".equalsIgnoreCase(result)) {
+        holder.testDate.setSingleLine(!showMissingDateLabel);
+        holder.testDate.setMaxLines(showMissingDateLabel ? Integer.MAX_VALUE : 1);
+        if (showPendingHepatitis) {
+            holder.testResult.setText(resultLabelContext(holder).getString(R.string.prep_hepatitis_waiting_for_result));
+        } else if ("negative".equalsIgnoreCase(result)) {
             holder.testResult.setText(R.string.prep_hepatitis_negative);
         } else if ("positive".equalsIgnoreCase(result)) {
             holder.testResult.setText(R.string.prep_hepatitis_positive);

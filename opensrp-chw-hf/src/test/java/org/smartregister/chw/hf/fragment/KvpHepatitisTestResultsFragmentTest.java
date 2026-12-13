@@ -203,17 +203,35 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
-    public void prepProfileShowsTheScreeningDayForTheExactPendingHbv() {
+    public void prepProfileShowsWaitingForResultWithTheExactRecordAction() {
+        RuntimeEnvironment.setQualifiers("en");
+        selectLanguage("en");
+        try (Fixture fixture = new Fixture(true)) {
+            for (String type : List.of(PrepTestResults.HBV, PrepTestResults.HCV)) {
+                Map<String, String> selected = fixture.bind("dated-" + type, type, null,
+                        "2026-12-01", "1", "documented-specimen");
+                assertCollectionDate(fixture, "01-12-2026");
+                assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
+                assertEquals("Waiting for result", fixture.row.testResult.getText().toString());
+                assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
+                assertEquals("Record Results", fixture.row.recordTestResults.getText().toString());
+                assertSame(selected, fixture.clickPrepRow().getColumnmaps());
+            }
+        }
+    }
+
+    @Test
+    public void prepLocalSpecimenDoesNotShowItsVisitTimestampAsCollectionDate() {
+        selectLanguage("en");
         inEastAfricaTime(() -> {
             try (Fixture fixture = new Fixture(true)) {
-                Map<String, String> selected = fixture.bind("screening-hep_b", PrepTestResults.HBV, null,
-                        LATE_EAT_WALL_TIME, "1", LOCAL_HEPATITIS_REVISION);
-                assertEquals("01-12-2026", fixture.row.testDate.getText().toString());
-                assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
-                assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
-                assertEquals(fixture.row.itemView.getContext().getString(org.smartregister.chw.hf.R.string.prep_record_test_results),
-                        fixture.row.recordTestResults.getText().toString());
-                assertSame(selected, fixture.clickPrepRow().getColumnmaps());
+                for (String type : List.of(PrepTestResults.HBV, PrepTestResults.HCV)) {
+                    for (String result : new String[]{null, "positive"}) {
+                        fixture.bind("screening-" + type, type, result, LATE_EAT_WALL_TIME,
+                                "1", LOCAL_HEPATITIS_REVISION);
+                        assertCollectionDate(fixture, "Date not recorded");
+                    }
+                }
             }
         });
     }
@@ -253,10 +271,10 @@ public class KvpHepatitisTestResultsFragmentTest {
         inEastAfricaTime(() -> {
             try (Fixture prep = new Fixture(true); Fixture legacy = new Fixture(false)) {
                 prep.bind("projected-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
-                assertEquals("Collection date unverified", prep.row.testDate.getText().toString());
+                assertCollectionDate(prep, "Date not recorded");
                 Map<String, String> linked = prep.bind("linked-hep_b", PrepTestResults.HBV, null,
                         LATE_EAT_WALL_TIME, KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
-                assertEquals("Collection date unverified", prep.row.testDate.getText().toString());
+                assertCollectionDate(prep, "Date not recorded");
                 assertSame(linked, prep.clickPrepRow().getColumnmaps());
                 prep.bind("linked-hep_c", PrepTestResults.HCV, null, "2026-12-02T01:00:00.000+05:00",
                         KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
@@ -294,25 +312,45 @@ public class KvpHepatitisTestResultsFragmentTest {
                  Fixture legacy = new Fixture(false)) {
                 for (String language : new String[]{"en", "sw"}) {
                     selectLanguage(language);
-                    String unverified = "sw".equals(language)
-                            ? "Tarehe ya ukusanyaji wa sampuli haijathibitishwa" : "Collection date unverified";
+                    String notRecorded = "sw".equals(language) ? "Tarehe haijarekodiwa" : "Date not recorded";
+                    String pending = "sw".equals(language) ? "Inasubiri majibu" : "Waiting for result";
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
-                        String missingDate = route == prep ? unverified : null;
+                        String missingDate = route == prep ? notRecorded : null;
                         for (String virus : new String[]{PrepTestResults.HBV, PrepTestResults.HCV}) {
-                            for (String result : new String[]{null, "positive"}) {
-                                route.bind("dated-" + virus, virus, result, "2026-12-01");
+                            for (String origin : List.of("1", KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT)) {
+                                String specimen = "dated-" + virus;
+                                route.bind(specimen, virus, null, "2026-12-01", origin, "registration");
                                 assertCollectionDate(route, "01-12-2026");
-                                route.bind("missing-" + virus, virus, result, (String) null);
-                                assertCollectionDate(route, missingDate);
-                                route.bind("dated-" + virus, virus, result, "2026-12-02");
-                                assertCollectionDate(route, "02-12-2026");
-                                Map<String, String> selected = route.bind("ambiguous-" + virus, virus,
-                                        result, LATE_EAT_WALL_TIME);
-                                assertCollectionDate(route, missingDate);
-                                assertEquals(result == null ? View.GONE : View.VISIBLE,
+                                assertEquals(route == prep ? View.VISIBLE : View.GONE,
                                         route.row.testResultsWrapper.getVisibility());
-                                assertSame(selected, ((CommonPersonObjectClient) route.row.recordTestResults.getTag())
-                                        .getColumnmaps());
+                                assertEquals(route == legacy ? View.GONE : View.VISIBLE,
+                                        route.row.dueWrapper.getVisibility());
+                                if (route == prep) {
+                                    assertEquals(pending, route.row.testResult.getText().toString());
+                                }
+
+                                route.bind(specimen, virus, "positive", "2026-12-01", origin, "result-revision");
+                                assertCollectionDate(route, "01-12-2026");
+                                assertEquals(View.VISIBLE, route.row.testResultsWrapper.getVisibility());
+                                if (route == prep) {
+                                    assertEquals(route.row.testResult.getContext().getString(
+                                                    org.smartregister.chw.hf.R.string.prep_hepatitis_positive),
+                                            route.row.testResult.getText().toString());
+                                }
+
+                                route.bind("missing-" + virus, virus, null, null, origin, "registration");
+                                assertCollectionDate(route, missingDate);
+                                if (route == prep) {
+                                    assertEquals(pending, route.row.testResult.getText().toString());
+                                    assertEquals(View.VISIBLE, route.row.dueWrapper.getVisibility());
+                                }
+                                Map<String, String> selected = route.bind("ambiguous-" + virus, virus, null,
+                                        LATE_EAT_WALL_TIME, origin, "registration");
+                                assertCollectionDate(route, missingDate);
+                                assertEquals(route == prep ? View.VISIBLE : View.GONE,
+                                        route.row.testResultsWrapper.getVisibility());
+                                assertSame(selected, ((CommonPersonObjectClient) route.row.recordTestResults
+                                        .getTag()).getColumnmaps());
                             }
                         }
                     }
@@ -409,7 +447,7 @@ public class KvpHepatitisTestResultsFragmentTest {
 
     @Test
     @Config(shadows = AllClientsMarpRegisterRouteTest.CipherDatabase.class)
-    public void marpHidesAVisitDerivedDateEvenWithAnExactSourceAndProjection() {
+    public void neitherProfileShowsAVisitDerivedDateEvenWithAnExactSourceAndProjection() {
         selectLanguage("en");
         inEastAfricaTime(() -> {
             KvpLibrary original = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
@@ -461,20 +499,20 @@ public class KvpHepatitisTestResultsFragmentTest {
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
                         Map<String, String> selected = route.bind(specimen, type, null, LATE_EAT_WALL_TIME,
                                 KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, registration);
-                        assertCollectionDate(route, route == prep ? "01-12-2026" : null);
+                        assertCollectionDate(route, route == prep ? "Date not recorded" : null);
                         assertEquals(View.VISIBLE, route.row.dueWrapper.getVisibility());
                         assertSame(selected, ((CommonPersonObjectClient) route.row.recordTestResults.getTag())
                                 .getColumnmaps());
 
                         route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", "foreign-revision");
-                        assertCollectionDate(route, route == prep ? "Collection date unverified" : null);
+                        assertCollectionDate(route, route == prep ? "Date not recorded" : null);
                     }
 
                     sqlite.execSQL("UPDATE event SET json = ? WHERE formSubmissionId = ?",
                             new Object[]{parentEvent.replace("21:21:", "20:21:"), parent});
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
                         route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
-                        assertCollectionDate(route, route == prep ? "Collection date unverified" : null);
+                        assertCollectionDate(route, route == prep ? "Date not recorded" : null);
                     }
 
                     // Same specimen and date bytes, but the retained visit and queued primary
@@ -486,7 +524,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                             new Object[]{utcParent.replace(".626Z", ".000Z"), parent});
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
                         route.bind(specimen, type, null, LATE_EAT_WALL_TIME, "2", registration);
-                        assertCollectionDate(route, route == prep ? "02-12-2026" : null);
+                        assertCollectionDate(route, route == prep ? "Date not recorded" : null);
                     }
                 }
             } finally {
@@ -518,9 +556,9 @@ public class KvpHepatitisTestResultsFragmentTest {
                 fixture.bind(second.row, PrepTestResults.CRCL, null, second.projectedDate, "1", second.projectionSubmission);
                 assertCreatinineRow(fixture, second, "Collection date · 01-12-2026\nSpecimen ID · lab-two");
                 fixture.bind("screening-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
-                assertEquals("Collection date unverified", fixture.row.testDate.getText().toString());
+                assertCollectionDate(fixture, "Date not recorded");
                 assertEquals(View.VISIBLE, fixture.row.itemView.findViewById(R.id.test_date_title).getVisibility());
-                assertEquals(View.GONE, fixture.row.testResultsWrapper.getVisibility());
+                assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
                 assertEquals(1, fixture.row.testType.getMaxLines());
                 assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
             }
