@@ -52,6 +52,7 @@ import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStartFormTest;
 import org.smartregister.chw.hf.dao.HfKvpDao;
+import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -222,6 +223,11 @@ public class PrEPVisitTypeSaveFormTest {
     @Test
     public void ordinaryScreeningCarriesExplicitHepatitisAnswers() throws Exception {
         setUpProvider(NEITHER);
+        var clinicDay = PrEPOtherServicesCodedReferralPrefill.referralDay(biomedical.getDate());
+        assertTrue(MarpVisitStatus.read(visits, CLIENT, clinicDay).isCompleteToday());
+        assertNotNull("The four saved MARP cards form a completed source",
+                PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
+                        type -> visits.getVisits(CLIENT, type), CLIENT, clinicDay));
         Event encounter = MarpPepVisitInteractor.readEvent(biomedical);
         JSONObject hepatitis = asset("kvp_hepatitis");
         for (String[] answer : new String[][]{{"hep_b_testing", "no"}, {"hep_c_testing", "yes"},
@@ -230,13 +236,21 @@ public class PrEPVisitTypeSaveFormTest {
             input.put("value", answer[1]);
             org.smartregister.util.JsonFormUtils.addObservation(encounter, input);
         }
-        biomedical.setJson(new com.google.gson.Gson().toJson(encounter));
+        // Keep the visit's exact date encoding when replacing its saved answers.
+        encounter.setEventDate(biomedical.getDate());
+        biomedical.setJson(NCUtil.eventToVisit(encounter, biomedical.getVisitId()).getJson());
+        writeBiomedicalRevision();
         assertEquals("no", observation(encounter, "hep_b_testing"));
         assertEquals("negative", observation(encounter, "hep_c_result"));
         assertNotNull("Complete source before PrEP launch",
                 PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
                         type -> visits.getVisits(CLIENT, type), CLIENT,
-                        PrEPOtherServicesCodedReferralPrefill.referralDay(biomedical.getDate())));
+                        clinicDay));
+        var nextDay = (Calendar) clinicDay.clone();
+        nextDay.add(Calendar.DATE, 1);
+        assertNull("The saved source must not carry into another clinic day",
+                PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
+                        type -> visits.getVisits(CLIENT, type), CLIENT, nextDay));
 
         Activity launcher = Robolectric.buildActivity(Activity.class).get();
         PrEPVisitActivity.startPrEPVisitActivity(launcher, CLIENT, false);
@@ -284,6 +298,7 @@ public class PrEPVisitTypeSaveFormTest {
         biomedical.setFormSubmissionId(corrected.getFormSubmissionId());
         biomedical.setJson(new JSONObject(new com.google.gson.Gson().toJson(corrected))
                 .put("eventDate", new JSONObject(biomedical.getJson()).getString("eventDate")).toString());
+        writeBiomedicalRevision();
 
         PrEPVisitActivity.continuePrEPVisitActivity(launcher, CLIENT, id, submission);
         ProviderVisit reopened = provider(shadowOf(launcher).getNextStartedActivity());
@@ -323,24 +338,15 @@ public class PrEPVisitTypeSaveFormTest {
         visits = new VisitRepository() {
             @Override public SQLiteDatabase getReadableDatabase() { return database; }
             @Override public SQLiteDatabase getWritableDatabase() { return database; }
-
-            @Override public List<Visit> getVisits(String client, String type) {
-                return CLIENT.equals(client) && KVP_BIO_MEDICAL_SERVICE_VISIT.equals(type)
-                        ? List.of(biomedical) : super.getVisits(client, type);
-            }
         };
-        if (biomedical != null) {
-            for (String type : companionTypes()) {
-                Event card = new Event().withBaseEntityId(CLIENT).withEventType(type)
-                        .withFormSubmissionId(type + "-submit").withEventDate(biomedical.getDate());
-                card.addObs(fixtureObservation("fixture_completed_card", "yes"));
-                Visit visit = NCUtil.eventToVisit(card, type + "-visit");
-                visit.setProcessed(true);
-                sqlite.execSQL("INSERT INTO visits(visit_id, base_entity_id, visit_type, form_submission_id, visit_json,"
-                            + " pre_processed, processed, visit_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 1, ?, ?, ?)",
-                    new Object[]{visit.getVisitId(), CLIENT, type, visit.getFormSubmissionId(), visit.getJson(),
-                            visit.getDate().getTime(), visit.getDate().getTime(), visit.getDate().getTime()});
-            }
+        visits.addVisit(biomedical);
+        for (String type : companionTypes()) {
+            Event card = new Event().withBaseEntityId(CLIENT).withEventType(type)
+                    .withFormSubmissionId(type + "-submit").withEventDate(biomedical.getDate());
+            card.addObs(fixtureObservation("fixture_completed_card", "yes"));
+            Visit visit = NCUtil.eventToVisit(card, type + "-visit");
+            visit.setProcessed(true);
+            visits.addVisit(visit);
         }
         var details = new VisitDetailsRepository() {
             @Override public SQLiteDatabase getReadableDatabase() { return database; }
@@ -354,6 +360,11 @@ public class PrEPVisitTypeSaveFormTest {
         KvpLibrary.init(context, null, 67, 32);
         ReflectionHelpers.setField(KvpLibrary.getInstance(), "visitRepository", visits);
         ReflectionHelpers.setField(KvpLibrary.getInstance(), "visitDetailsRepository", details);
+    }
+
+    private void writeBiomedicalRevision() {
+        sqlite.execSQL("UPDATE visits SET visit_json = ?, form_submission_id = ? WHERE visit_id = ?",
+                new Object[]{biomedical.getJson(), biomedical.getFormSubmissionId(), biomedical.getVisitId()});
     }
 
     private static ProviderVisit provider(Intent intent) {
