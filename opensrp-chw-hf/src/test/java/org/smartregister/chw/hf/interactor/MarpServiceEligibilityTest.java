@@ -9,6 +9,7 @@ import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_REGISTRATI
 import com.vijay.jsonwizard.utils.FormUtils;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpHealthEducationHelper;
@@ -221,7 +222,7 @@ public class MarpServiceEligibilityTest {
         return selected;
     }
 
-    private static Map<String, List<VisitDetail>> save(JSONObject form, String type) {
+    private static Map<String, List<VisitDetail>> save(JSONObject form, String type) throws JSONException {
         KvpLibrary.init(null, null, 67, 32);
         AllSharedPreferences preferences = new AllSharedPreferences(null) {
             @Override
