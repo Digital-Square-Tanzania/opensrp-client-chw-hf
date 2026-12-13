@@ -158,7 +158,7 @@ public class PrEPSelectedHistoryOtherServicesTest {
     }
 
     @Test
-    public void explicitPrepReplacementStaysSelectedOnAStagedReopen() throws Exception {
+    public void explicitStiReplacementStaysSelectedOnAStagedReopen() throws Exception {
         for (String language : List.of("en", "sw")) {
             Visit selected = seed(List.of("pep", "legal_service"), true);
             HistoryHostActivity history = selectedHistory(language, selected, SUBMISSION);
@@ -166,20 +166,20 @@ public class PrEPSelectedHistoryOtherServicesTest {
                 var form = wizard.get();
                 answerCondomsIfBlank(form);
                 choose(form, REFERRALS, "legal_service");
-                choose(form, REFERRALS, "prep");
+                choose(form, REFERRALS, "sti");
                 save(history, form);
             }
             try (var wizard = openWizard(history.openCard())) {
                 var form = wizard.get();
-                assertEquals(Set.of("prep"), selections(form.getmJSONObject(), REFERRALS));
+                assertEquals(Set.of("sti"), selections(form.getmJSONObject(), REFERRALS));
                 assertReferralPicker(form, language, true);
                 answerCondomsIfBlank(form);
                 save(history, form);
             }
             assertReadOnly();
             Visit replacement = stagedReplacement(selected);
-            assertEquals(List.of("prep"), obs(replacement, REFERRALS).getValues());
-            assertEquals("prep", replacement.getVisitDetails().get(REFERRALS).get(0).getDetails());
+            assertEquals(List.of("sti"), obs(replacement, REFERRALS).getValues());
+            assertEquals("sti", replacement.getVisitDetails().get(REFERRALS).get(0).getDetails());
             assertEquals(List.of("pep", "legal_service"), obs(selected, REFERRALS).getValues());
         }
     }
@@ -547,12 +547,14 @@ public class PrEPSelectedHistoryOtherServicesTest {
 
     private static void assertReferralPicker(KvpJsonWizardFormActivity form, String language, boolean checked)
             throws Exception {
-        var prep = PrEPPreferredTypeFormTest.widget(form, CheckBox.class, REFERRALS, "prep");
-        assertEquals(language.equals("en") ? "PrEP services" : "Huduma za PrEP", prep.getText().toString());
-        assertEquals(checked, prep.isChecked());
+        var sti = PrEPPreferredTypeFormTest.widget(form, CheckBox.class, REFERRALS, "sti");
+        assertEquals(language.equals("en") ? "Sexually transmitted infections (STIs)" : "Magonjwa ya ngono",
+                sti.getText().toString());
+        assertEquals(checked, sti.isChecked());
         var options = field(form.getmJSONObject(), REFERRALS).getJSONArray("options");
         for (int i = 0; i < options.length(); i++) {
             assertFalse("pep".equals(options.getJSONObject(i).getString("key")));
+            assertFalse("prep".equals(options.getJSONObject(i).getString("key")));
         }
     }
 

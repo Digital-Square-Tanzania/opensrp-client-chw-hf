@@ -27,6 +27,7 @@ import org.robolectric.annotation.Config;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
@@ -46,12 +47,12 @@ public class PrEPOtherServicesLocaleFormTest {
     private static final Map<String, String> EN_REFERRALS = Map.of(
             "rch", "Maternal and child health services", "psychosocial", "Mental health and psychosocial support",
             "legal_service", "Legal support services", "iga1", "Income-generating support services",
-            "prep", "PrEP services", "sti", "Sexually transmitted infections (STIs)", "vaccination",
+            "sti", "Sexually transmitted infections (STIs)", "vaccination",
             "Vaccination (Specify)", "other", "Other (Specify)", "none", "None");
     private static final Map<String, String> SW_REFERRALS = Map.of(
             "rch", "Huduma za Mama na mtoto", "psychosocial", "Afya ya akili na msaada wa kisaikolojia",
             "legal_service", "Huduma za msaada wa kisheria", "iga1", "Huduma za kuongeza kipato",
-            "prep", "Huduma za PrEP", "sti", "Magonjwa ya ngono", "vaccination", "Chanjo (Taja aina ya chanjo)",
+            "sti", "Magonjwa ya ngono", "vaccination", "Chanjo (Taja aina ya chanjo)",
             "other", "Nyingine (Taja)", "none", "Hakuna");
 
     private final Locale originalLocale = Locale.getDefault();
@@ -88,7 +89,9 @@ public class PrEPOtherServicesLocaleFormTest {
         assertEquals(device, application.getResources().getConfiguration().getLocales().get(0).getLanguage());
         assertEquals(app, NativeFormLangUtils.getLanguage(application));
         assertEquals(app, ResourceBundle.getBundle(BUNDLE, Locale.forLanguageTag(app)).getLocale().getLanguage());
-        try (var controller = PrEPPreferredTypeFormTest.open(form)) {
+        JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(
+                form, "Female", List.of(), Map.of(), false);
+        try (var controller = PrEPPreferredTypeFormTest.open(launch)) {
             var screen = controller.get();
             assertCaptions(screen, app, true);
             assertSpecify(screen, app);

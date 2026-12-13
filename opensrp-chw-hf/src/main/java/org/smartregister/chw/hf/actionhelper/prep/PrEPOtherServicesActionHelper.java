@@ -40,6 +40,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
     private static final String SERVICES = "services";
     private static final String REFERRALS = "services_and_referral";
     private static final String RCH = "rch";
+    private static final String LEGACY_PREP = "prep";
     private static final String REFERRAL_OTHER = "services_and_referral_other";
     private static final String LEGACY_PEP = "pep";
     private static final String OTHER = "other";
@@ -218,10 +219,6 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             }
             JSONArray options = field.getJSONArray("options");
             JSONObject maternal = uniqueByKey(options, RCH);
-            if (maternal == null) {
-                continue;
-            }
-
             Set<String> stored = storedChecklistCodes(observations, key);
             // On older visits the detail can be the only saved value. An explicit observation,
             // including a blank one, takes precedence over that projection.
@@ -233,21 +230,20 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
                 }
             }
 
-            boolean recordedMaternal = stored.contains(RCH);
-            boolean checkedMaternal = maternal.optBoolean("value");
-            if (!female && (!recordedMaternal || stagedHistoryEdit && !checkedMaternal)) {
-                for (int i = options.length() - 1; i >= 0; i--) {
-                    if (RCH.equals(options.getJSONObject(i).getString("key"))) {
-                        options.remove(i);
-                    }
-                }
-                JSONArray values = field.optJSONArray("value");
-                for (int i = values == null ? -1 : values.length() - 1; i >= 0; i--) {
-                    if (RCH.equals(values.optString(i))) {
-                        values.remove(i);
-                    }
-                }
-            } else if (recordedMaternal && !stagedHistoryEdit) {
+            boolean recordedMaternal = maternal != null && stored.contains(RCH);
+            if (maternal != null && !female
+                    && (!recordedMaternal || stagedHistoryEdit && !maternal.optBoolean("value"))) {
+                removeChecklistOption(field, options, RCH);
+            }
+
+            // Only a visit that already recorded PrEP services can reopen that coded selection.
+            JSONObject prep = REFERRALS.equals(key) ? uniqueByKey(options, LEGACY_PREP) : null;
+            boolean recordedPrep = prep != null && stored.contains(LEGACY_PREP);
+            if (prep != null && (!recordedPrep || stagedHistoryEdit && !prep.optBoolean("value"))) {
+                removeChecklistOption(field, options, LEGACY_PREP);
+            }
+
+            if (!stagedHistoryEdit && (recordedMaternal || recordedPrep)) {
                 // A detail projection can omit selections from a multi-answer observation.
                 stored.remove("none");
                 JSONArray values = new JSONArray();
@@ -264,6 +260,20 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             }
         }
         return copy;
+    }
+
+    private static void removeChecklistOption(JSONObject field, JSONArray options, String code) throws JSONException {
+        for (int i = options.length() - 1; i >= 0; i--) {
+            if (code.equals(options.getJSONObject(i).getString("key"))) {
+                options.remove(i);
+            }
+        }
+        JSONArray values = field.optJSONArray("value");
+        for (int i = values == null ? -1 : values.length() - 1; i >= 0; i--) {
+            if (code.equals(values.optString(i))) {
+                values.remove(i);
+            }
+        }
     }
 
     private static Set<String> storedChecklistCodes(List<Obs> observations, String key) {
