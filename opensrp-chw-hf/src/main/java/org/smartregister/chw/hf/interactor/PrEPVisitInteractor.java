@@ -1420,17 +1420,15 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (historyEdit) {
                     PrEPCreatinineCapture.preserveHistory(savedCard, cardFields, event);
                     cardFields.remove(PrEPScreeningWeightCriterion.LEGACY_FIELD);
-                } else {
-                    cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
-                }
-                if (screeningCorrection) {
-                    // Native Form clears this hidden control in the History editor.
+                    // Native Form clears this control if the specimen question is hidden in History.
                     JSONArray fields = new JSONObject(card.savedForm).getJSONObject(STEP1).getJSONArray(FIELDS);
                     JSONObject returned = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "tested_crcl");
                     if ((returned == null || !returned.optBoolean("is_visible", true))
                             && StringUtils.isBlank(singleAnswer(savedCard, "tested_crcl"))) {
                         cardFields.remove("tested_crcl");
                     }
+                } else {
+                    cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                 }
             }
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
@@ -2210,6 +2208,16 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         PrEPScreeningActionHelper actionHelper = new PrEPScreeningActionHelper(memberObject.getBaseEntityId());
         if (!historyEdit) {
             actionHelper.setFollowUpSelection(visitId, expectedSubmissionId);
+        } else if (selectedInitiationEvent != null) {
+            // Keep legacy cards on their original questions. Restore each modern section only
+            // when the selected submission actually answered its screening question.
+            actionHelper.setHistorySelection(visitId, expectedSubmissionId,
+                    StringUtils.equalsAny(singleAnswer(selectedInitiationEvent, PrEPScreeningDiabetes.STATUS),
+                            "screened", "not_screened", "already_has_diabetes"),
+                    StringUtils.equalsAny(singleAnswer(selectedInitiationEvent, "hypertension_screening"),
+                            "screened", "not_screened", "already_has_hypertension"),
+                    StringUtils.equalsAny(singleAnswer(selectedInitiationEvent, PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE),
+                            "yes", "no"));
         }
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.prep_screening))
                 .withOptional(true)

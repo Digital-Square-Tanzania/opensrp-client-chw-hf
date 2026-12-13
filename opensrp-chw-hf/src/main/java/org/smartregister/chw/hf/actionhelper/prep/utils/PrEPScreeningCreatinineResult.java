@@ -1,5 +1,7 @@
 package org.smartregister.chw.hf.actionhelper.prep.utils;
 
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.SERUM_SCREENING;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
 import org.json.JSONArray;
@@ -36,17 +38,26 @@ public final class PrEPScreeningCreatinineResult {
     }
 
     public static void prepare(JSONObject form, boolean ordinary) throws JSONException {
+        prepare(form, ordinary, false);
+    }
+
+    public static void prepare(JSONObject form, boolean ordinary, boolean savedKnownKidneyDisease) throws JSONException {
         JSONObject global = form.getJSONObject("global");
         global.put(PREFIX + "ordinary", ordinary);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         JSONObject legacy = getFieldJSONObject(fields, LEGACY_RESULT);
         boolean numeric = ordinary && (legacy == null || legacy.optString("value").isEmpty());
         global.put(PREFIX + "numeric", numeric);
+        if (savedKnownKidneyDisease) {
+            // Keep the question and medication relevance used by this saved Screening.
+            // History does not re-enter the specimen collection workflow.
+            global.put(SERUM_SCREENING, true);
+        }
         for (int index = fields.length() - 1; index >= 0; index--) {
             String key = fields.getJSONObject(index).getString("key");
-            if (numeric ? LEGACY_RESULT.equals(key)
-                    : key.startsWith(PREFIX) || "prep_known_kidney_disease".equals(key)
-                        || "prep_known_kidney_check".equals(key)) {
+            boolean specimenField = key.startsWith(PREFIX);
+            boolean modernKidneyQuestion = KNOWN_KIDNEY_DISEASE.equals(key) || "prep_known_kidney_check".equals(key);
+            if (numeric ? LEGACY_RESULT.equals(key) : specimenField || !savedKnownKidneyDisease && modernKidneyQuestion) {
                 fields.remove(index);
             }
         }

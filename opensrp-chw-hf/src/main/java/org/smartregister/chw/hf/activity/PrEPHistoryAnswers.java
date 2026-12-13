@@ -208,7 +208,21 @@ final class PrEPHistoryAnswers {
             String date = displayedDate(key);
             return date.isEmpty() ? List.of() : List.of(date);
         }
-        List<String> values = values(key, "check_box".equals(type));
+        // The visible BP inputs share the two canonical observations across both branches.
+        String savedKey = key;
+        switch (key) {
+            case "hypertension_systolic_screened":
+            case "hypertension_systolic_known":
+                savedKey = "hypertension_systolic";
+                break;
+            case "hypertension_diastolic_screened":
+            case "hypertension_diastolic_known":
+                savedKey = "hypertension_diastolic";
+                break;
+            default:
+                break;
+        }
+        List<String> values = values(savedKey, "check_box".equals(type));
         JSONArray options = field.optJSONArray("options");
         if (options == null) {
             return values;
@@ -490,7 +504,12 @@ final class PrEPHistoryAnswers {
     }
 
     private static boolean matches(String field, JSONObject obs) {
-        return field.equals(obs.opt("formSubmissionField")) && field.equals(obs.opt("fieldCode"));
+        if (!field.equals(obs.opt("formSubmissionField"))) {
+            return false;
+        }
+        Object code = obs.opt("fieldCode");
+        return field.equals(code) || ("diabetes_glucose_screened".equals(field)
+                || "diabetes_glucose_known".equals(field)) && "diabetes_glucose".equals(code);
     }
 
     private static boolean isHivField(String field) {

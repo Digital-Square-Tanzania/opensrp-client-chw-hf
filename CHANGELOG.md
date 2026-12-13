@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Reopen saved diabetes and blood pressure answers in PrEP Screening Edit and display the recorded systolic and diastolic values in selected Visit History (Facility #389, UCSW-538).
+
 - Validate systolic and diastolic readings in both PrEP Screening paths, with localized errors and the existing blood pressure warning thresholds (Facility #385, UCSW-533).
 
 - Ask about pregnancy and breastfeeding once in PrEP Visit Type. Use the saved Visit Type answer in Initiation and retain older coded answers in History (Facility #368, UCSW-530).

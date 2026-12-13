@@ -47,6 +47,9 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
     private final boolean allowMarpPrefill;
     private final boolean usesCondomCompletion;
     private boolean ordinaryScreening;
+    private boolean savedDiabetesScreening;
+    private boolean savedHypertensionScreening;
+    private boolean savedKnownKidneyDisease;
     private String selectedVisitId;
     private String selectedSubmissionId;
 
@@ -68,6 +71,16 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         this.ordinaryScreening = true;
         this.selectedVisitId = visitId;
         this.selectedSubmissionId = submissionId;
+    }
+
+    public void setHistorySelection(String visitId, String submissionId,
+                                    boolean savedDiabetesScreening, boolean savedHypertensionScreening,
+                                    boolean savedKnownKidneyDisease) {
+        this.selectedVisitId = visitId;
+        this.selectedSubmissionId = submissionId;
+        this.savedDiabetesScreening = savedDiabetesScreening;
+        this.savedHypertensionScreening = savedHypertensionScreening;
+        this.savedKnownKidneyDisease = savedKnownKidneyDisease;
     }
 
     @Override
@@ -92,13 +105,16 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
                     selectedVisitId, selectedSubmissionId);
             if ("PrEP Screening".equals(jsonObject.optString("encounter_type"))
                     && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(jsonObject.optString("properties_file_name"))) {
-                VisitRepository visits = ordinaryScreening ? KvpLibrary.getInstance().visitRepository() : null;
+                boolean editDiabetes = ordinaryScreening || savedDiabetesScreening;
+                boolean editHypertension = ordinaryScreening || savedHypertensionScreening;
+                VisitRepository visits = editDiabetes || editHypertension
+                        ? KvpLibrary.getInstance().visitRepository() : null;
                 long now = DateTimeUtils.currentTimeMillis();
-                PrEPScreeningDiabetes.prepare(jsonObject, details, ordinaryScreening, visits,
+                PrEPScreeningDiabetes.prepare(jsonObject, details, editDiabetes, visits,
                         baseEntityId, selectedVisitId, selectedSubmissionId, now);
-                PrEPScreeningHypertension.prepare(jsonObject, details, ordinaryScreening, visits,
+                PrEPScreeningHypertension.prepare(jsonObject, details, editHypertension, visits,
                         baseEntityId, selectedVisitId, selectedSubmissionId, now);
-                PrEPScreeningCreatinineResult.prepare(jsonObject, ordinaryScreening);
+                PrEPScreeningCreatinineResult.prepare(jsonObject, ordinaryScreening, savedKnownKidneyDisease);
             }
 
             Date hbvTestDate = HfKvpDao.getHbvTestDate(baseEntityId);
