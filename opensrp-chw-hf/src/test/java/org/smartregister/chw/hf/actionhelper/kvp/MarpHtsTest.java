@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.R;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHtsPrefill;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHtsPrefill;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
 import org.smartregister.chw.hf.interactor.KvpBioMedicalServiceInteractor;

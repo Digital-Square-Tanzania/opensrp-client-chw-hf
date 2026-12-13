@@ -3,7 +3,7 @@ package org.smartregister.chw.hf.utils;
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTimeZone;
 import org.joda.time.LocalDate;
-import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.sync.utils.PrEPProcessingReceipt;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;

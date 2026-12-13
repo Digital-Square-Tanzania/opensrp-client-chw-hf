@@ -51,7 +51,7 @@ import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.CoreLibrary;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningWeightCriterion;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPPreviousStartFormTest;

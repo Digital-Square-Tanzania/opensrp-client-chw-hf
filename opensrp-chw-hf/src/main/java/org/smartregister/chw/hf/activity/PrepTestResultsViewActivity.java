@@ -13,7 +13,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
 import org.smartregister.chw.core.utils.CoreJsonFormUtils;
 import org.smartregister.chw.hf.R;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.fragment.PrepHepatitisTestResultsFragment;

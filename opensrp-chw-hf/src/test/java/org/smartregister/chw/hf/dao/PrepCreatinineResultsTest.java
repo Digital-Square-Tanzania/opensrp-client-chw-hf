@@ -18,7 +18,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.CollectionProvenance;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Result;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Selection;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Submission;
 

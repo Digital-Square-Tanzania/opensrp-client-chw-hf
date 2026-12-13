@@ -38,6 +38,7 @@ import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 
@@ -288,7 +289,7 @@ public class PrEPPreferredTypeFormTest {
         }
     }
 
-    static ActivityController<KvpJsonWizardFormActivity> open(JSONObject form) {
+    public static ActivityController<KvpJsonWizardFormActivity> open(JSONObject form) {
         Form options = new Form();
         options.setWizard(true);
         options.setActionBarBackground(org.smartregister.chw.core.R.color.family_actionbar);
@@ -307,7 +308,7 @@ public class PrEPPreferredTypeFormTest {
         click(activity.findViewById(R.id.next));
     }
 
-    static void select(KvpJsonWizardFormActivity activity, String field, String option) {
+    public static void select(KvpJsonWizardFormActivity activity, String field, String option) {
         click(widget(activity, RadioButton.class, field, option));
     }
 
@@ -323,7 +324,7 @@ public class PrEPPreferredTypeFormTest {
         click(dialog.getView().findViewById(R.id.ok_button));
     }
 
-    static void assertRejected(KvpJsonWizardFormActivity activity, String key, String message) {
+    public static void assertRejected(KvpJsonWizardFormActivity activity, String key, String message) {
         menu(activity, R.id.action_save);
         assertNull(Shadow.<ShadowActivity>extract(activity).getResultIntent());
         assertTrue(fragment(activity).getPresenter().getInvalidFields().entrySet().stream()
@@ -331,7 +332,7 @@ public class PrEPPreferredTypeFormTest {
                         && message.equals(entry.getValue().getErrorMessage())));
     }
 
-    static JSONObject save(KvpJsonWizardFormActivity activity) throws Exception {
+    public static JSONObject save(KvpJsonWizardFormActivity activity) throws Exception {
         menu(activity, R.id.action_save);
         ShadowActivity result = Shadow.extract(activity);
         assertEquals(fragment(activity).getPresenter().getInvalidFields().keySet().toString(),
@@ -372,7 +373,7 @@ public class PrEPPreferredTypeFormTest {
         throw new AssertionError("Missing form field " + key);
     }
 
-    static <T extends View> T widget(KvpJsonWizardFormActivity activity, Class<T> type, String key, String option) {
+    public static <T extends View> T widget(KvpJsonWizardFormActivity activity, Class<T> type, String key, String option) {
         T result = findWidget(activity.findViewById(R.id.container), type, key, option);
         assertNotNull(key + " / " + option, result);
         return result;

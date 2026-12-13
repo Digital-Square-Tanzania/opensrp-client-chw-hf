@@ -52,20 +52,27 @@ import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
-import org.smartregister.chw.hf.sync.PrEPCreatinineLoss;
-import org.smartregister.chw.hf.sync.PrEPCreatinineProfileStore;
-import org.smartregister.chw.hf.sync.PrEPCreatinineRegistration;
-import org.smartregister.chw.hf.sync.PrEPCreatinineFollowUp;
-import org.smartregister.chw.hf.sync.PrEPCreatinineRestrictionEvidence;
-import org.smartregister.chw.hf.sync.PrEPCreatinineScreeningAlerts;
-import org.smartregister.chw.hf.sync.PrEPCreatinineSpecimens;
-import org.smartregister.chw.hf.sync.PrEPProcessingReceipt;
-import org.smartregister.chw.hf.sync.PrEPVisitRevisions;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineLoss;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineProfileStore;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRegistration;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineFollowUp;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineScreeningAlerts;
+import org.smartregister.chw.hf.sync.utils.PrEPCreatinineSpecimens;
+import org.smartregister.chw.hf.sync.utils.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.sync.utils.PrEPVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -681,7 +688,7 @@ public class PrEPCreatininePendingFormTest {
         }
         var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
                 org.smartregister.domain.Event.class,
-                Class.forName("org.smartregister.chw.hf.sync.PrEPCreatinineMutation$Decoder"));
+                Class.forName("org.smartregister.chw.hf.sync.utils.PrEPCreatinineMutation$Decoder"));
         apply.setAccessible(true);
         JSONObject wire = new JSONObject(GSON.toJson(companion));
         wire.remove("eventDate");
@@ -2923,7 +2930,7 @@ public class PrEPCreatininePendingFormTest {
                 new Object[]{companionId, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
                 org.smartregister.domain.Event.class,
-                Class.forName("org.smartregister.chw.hf.sync.PrEPCreatinineMutation$Decoder"));
+                Class.forName("org.smartregister.chw.hf.sync.utils.PrEPCreatinineMutation$Decoder"));
         apply.setAccessible(true);
         apply.invoke(null, db, companion, null);
         db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results (entity_id, base_entity_id, form_submission_id, test_results, test_date, test_type) VALUES (?, ?, ?, ?, ?, 'crcl')",
