@@ -444,7 +444,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 Map<String, List<VisitDetail>> savedDetails = loadDetails(saved);
                 Set<PrEPScreeningInjectableRestriction.Reason> reasons = initiationRestrictions(saved, savedDetails, now, zone);
                 if (!reasons.isEmpty()) {
-                    String warning = PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, context);
+                    String warning = PrEPInitiationRestrictionNotice.rejectionMessage(reasons, context);
                     appExecutors.mainThread().execute(() -> {
                         if (isScreeningSelectionCurrent(clientId, savedVisitId, savedSubmissionId, zone)
                                 && PrEPScreeningHivHistory.clinicDay(now.getTime()).equals(PrEPScreeningHivHistory.clinicDay())) {
@@ -522,10 +522,19 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 verifiedDraftServiceDay(draft, now, zone, clinicDay), clinicDay);
     }
 
-    private void validateOralInitiation(Event event, Visit draft, Map<String, List<VisitDetail>> savedDetails,
-                                        Date now, TimeZone zone) throws InjectableOnly {
-        if (!historyEdit && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)
-                && !initiationRestrictions(draft, savedDetails, now, zone).isEmpty()) {
+    private void validateInitiationRoute(Event event, Visit draft, Map<String, List<VisitDetail>> savedDetails,
+                                         Date now, TimeZone zone) throws InjectableOnly {
+        if (!historyEdit && (PrEPScreeningInjectableRestriction.hasInvalidLowClearanceRoute(event)
+                || PrEPScreeningInjectableRestriction.hasOralDispensingChoice(event))) {
+            requireAllowedInitiationRoute(event, initiationRestrictions(draft, savedDetails, now, zone));
+        }
+    }
+
+    private static void requireAllowedInitiationRoute(Event event,
+            Set<PrEPScreeningInjectableRestriction.Reason> reasons) throws InjectableOnly {
+        if ((!reasons.isEmpty() && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event))
+                || (reasons.contains(PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE)
+                    && PrEPScreeningInjectableRestriction.hasInvalidLowClearanceRoute(event))) {
             throw new InjectableOnly();
         }
     }
@@ -1220,7 +1229,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         boolean condomRule = previous == null || PrEPVisitsUtil.usesCondomCompletion(previous);
         boolean submitting = !historyEdit && action == PrEPVisitWrite.SUBMIT;
         boolean recoveringCollection = !historyEdit && PrEPVisitRevisions.isRefusedCollectionDraft(previous);
-        boolean submitInjectableOnly = submitting && !initiationRestrictions(previous, retained, now, zone).isEmpty();
+        Set<PrEPScreeningInjectableRestriction.Reason> submitRestrictions = submitting
+                ? initiationRestrictions(previous, retained, now, zone) : Collections.emptySet();
+        boolean submitInjectableOnly = !submitRestrictions.isEmpty();
         PrEPSuppliedAppointment savedSupply = submitting
                 ? suppliedAppointment(previous, retained, now, zone, () -> submitInjectableOnly)
                 : suppliedAppointment(previous, retained, now, zone);
@@ -1330,16 +1341,21 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 PrEPScreeningHypertension.discardInactiveTreatment(savedCard, prepared, cardFields);
-                if (prepared.getJSONObject("global").optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)
-                        && PrEPScreeningCreatinineResult.isSerum(
-                                prepared.getJSONObject("global").optString("prep_crcl_entry_method"))) {
-                    PrEPCreatinineReuse.verifySave(savedCard, prepared, cardFields, visitRepository(), visitId, now.getTime());
+                JSONObject global = prepared.getJSONObject("global");
+                boolean serumScreening = global.optBoolean(PrEPCreatinineCapture.SERUM_SCREENING);
+                boolean reusedLow = false;
+                if (serumScreening && PrEPScreeningCreatinineResult.isSerum(global.optString("prep_crcl_entry_method"))) {
+                    reusedLow = PrEPCreatinineReuse.verifySave(savedCard, prepared, cardFields,
+                            visitRepository(), visitId, now.getTime());
                 } else {
                     PrEPCreatinineFollowUp.verifySave(savedCard, prepared, visitRepository(), visitId, now.getTime());
                 }
                 PrEPCreatinineCapture.prepareSave(savedCard, prepared,
                         cardFields, clinicDay, visitRepository().getReadableDatabase());
-                if (!prepared.getJSONObject("global").optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)) {
+                if (serumScreening && (reusedLow || PrEPCreatinineCapture.hasCapturedLowSerumClearance(savedCard))) {
+                    clearIneligibleInitiationRoute(event, changedFields);
+                }
+                if (!serumScreening) {
                     PrEPScreeningKidneyTreatment.prepareSave(savedCard, prepared, new JSONObject(card.savedForm),
                             cardFields, visitRepository(), memberObject.getBaseEntityId(), previous, now.getTime());
                 } else {
@@ -1404,7 +1420,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     PrEPCreatinineInitiation.apply(savedCard, new JSONObject(card.preparedForm), visitRepository(),
                             previous, now.getTime(), cardFields);
                 }
-                validateOralInitiation(savedCard, previous, retained, now, zone);
+                validateInitiationRoute(savedCard, previous, retained, now, zone);
                 PrEPInitiationActionHelper.validateAllergyAnswers(savedCard, cardStatus,
                         singleAnswer(event, VISIT_TYPE_FIELD));
                 if (PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(savedCard, PrEPDispensing.DRUG))) {
@@ -1516,9 +1532,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     && !PrEPScreeningWeightCriterion.passes(singleAnswer(event, PrEPScreeningWeightCriterion.FIELD))) {
                 throw new IllegalStateException("Reopen PrEP Screening and save a valid measured weight");
             }
-            if (submitInjectableOnly && PrEPScreeningInjectableRestriction.hasOralInitiationChoice(event)) {
-                throw new InjectableOnly();
-            }
+            requireAllowedInitiationRoute(event, submitRestrictions);
             PrEPCreatinineInitiation.validateSubmit(event, visitRepository(), previous, now.getTime());
             SQLiteDatabase db = visitRepository().getReadableDatabase();
             if (!recoveringCollection) {
@@ -1619,6 +1633,24 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             PrEPMedicineAdmission.clearInheritedDecision(replacement);
         }
         return replacement;
+    }
+
+    private static void clearIneligibleInitiationRoute(Event event, Set<String> changed) {
+        Set<String> cleared = new HashSet<>();
+        if (PrEPScreeningInjectableRestriction.hasInvalidLowClearanceRoute(event)) {
+            cleared.addAll(Set.of("prep_preferred_type", "prep_preferred_type_other_specification"));
+        }
+        if (PrEPScreeningInjectableRestriction.hasOralDispensingChoice(event)) {
+            cleared.addAll(Set.of(PrEPDispensing.DRUG, PrEPDispensing.PILLS, PrEPDispensing.DATE, PrEPDispensing.DAYS));
+            if (event.getDetails() != null) {
+                event.getDetails().remove(PrEPSuppliedAppointment.ELAPSED_ADMISSION);
+            }
+        }
+        if (!cleared.isEmpty()) {
+            event.getObs().removeIf(obs -> cleared.contains(obs.getFormSubmissionField())
+                    || cleared.contains(obs.getFieldCode()));
+            changed.addAll(cleared);
+        }
     }
 
     private void clearCurrentInitiation(Event event, Set<String> changed) throws JSONException {

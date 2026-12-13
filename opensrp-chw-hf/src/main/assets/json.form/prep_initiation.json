@@ -48,6 +48,7 @@
     "prep_exact_legacy_len": "no",
     "prep_crcl_earlier_results_available": false,
     "prep_crcl_oral_reminder": "",
+    "prep_crcl_initiation_low_clearance": false,
     "prep_len_stock_out_available": false,
     "prep_allergy_reminder": "{{prep_allergy_reminder}}",
     "prep_allergy_other": "{{prep_allergy_other}}"
@@ -385,6 +386,19 @@
           "value": "true",
           "err": "{{prep_preferred_type_required}}"
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_initiation_low_clearance",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_initiation_low_clearance}}",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

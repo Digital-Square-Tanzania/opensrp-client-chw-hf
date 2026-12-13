@@ -113,6 +113,14 @@ public final class PrEPScreeningCreatinineResult {
                 ? serumEstimate(method, age, sex, weight, unit, umol, mgDl) : Collections.emptyMap();
     }
 
+    public static boolean screeningLowClearance(Object method, Object age, Object sex, Object weight,
+                                                String unit, Object umol, Object mgDl,
+                                                String recordedUnit, String recordedRaw) {
+        String raw = String.valueOf("umol_l".equals(unit) ? umol : mgDl);
+        return isSerum(method) && acceptsScreeningReading(unit, raw, recordedUnit, recordedRaw)
+                && "below_60".equals(outcome(method, null, age, sex, weight, unit, umol, mgDl));
+    }
+
     public static String outcome(Object method, Object lab, Object age, Object sex, Object weight,
                                  Object unit, Object umol, Object mgDl) {
         if (LAB.equals(method)) {

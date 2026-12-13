@@ -144,6 +144,13 @@ condition: "step1_prep_status == 'initiated' || step1_prep_status == 'continuing
 actions:
   - "isRelevant = true "
 ---
+name: step2_prep_crcl_initiation_low_clearance
+description: Explain the restricted route where PrEP route is asked
+priority: 1
+condition: "global_prep_crcl_initiation_low_clearance && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')"
+actions:
+  - "isRelevant = true"
+---
 name: step2_prep_preferred_type_other_specification
 description: prep_preferred_type_other_specification
 priority: 1

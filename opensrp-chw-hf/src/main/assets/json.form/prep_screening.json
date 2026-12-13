@@ -79,6 +79,7 @@
     "prep_crcl_no_result_due_day": "",
     "prep_crcl_repeat_due": false,
     "prep_crcl_repeat_alert_applicable": false,
+    "prep_crcl_prior_low": false,
     "prep_crcl_diabetes_due": false,
     "prep_crcl_yearly_due": false,
     "prep_crcl_known_collection": false,
@@ -1682,6 +1683,19 @@
         "toaster_type": "info"
       },
       {
+        "key": "prep_crcl_reused_low_clearance",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_low_clearance}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "prep_crcl_result_stale",
         "type": "toaster_notes",
         "openmrs_entity": "",
@@ -2231,6 +2245,19 @@
             }
           }
         },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_crcl_low_clearance",
+        "type": "toaster_notes",
+        "text": "{{prep_crcl_low_clearance}}",
+        "toaster_type": "warning",
         "relevance": {
           "rules-engine": {
             "ex-rules": {

@@ -13,13 +13,16 @@ final class PrEPInitiationOralOptions {
         if (!injectableOnly) {
             return;
         }
-
+        boolean lowClearance = form.getJSONObject("global").optBoolean("prep_crcl_initiation_low_clearance");
         JSONArray fields = form.getJSONObject("step2").getJSONArray("fields");
         for (int i = 0; i < fields.length(); i++) {
             JSONObject field = fields.getJSONObject(i);
             String key = field.getString("key");
             if ("prep_preferred_type".equals(key)) {
                 removeChoice(field, "oral_prep");
+                if (lowClearance) {
+                    removeChoice(field, "other");
+                }
             } else if ("prep_drug_offered".equals(key)) {
                 removeChoice(field, "tdf_ftc");
             }

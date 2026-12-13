@@ -28,7 +28,6 @@ import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.PrEPDiabetesScreening;
 import org.smartregister.clientandeventmodel.Event;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.EnumSet;
@@ -104,7 +103,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         }
 
         boolean low() {
-            return new BigDecimal(clearanceMlMin).compareTo(BigDecimal.valueOf(60)) < 0;
+            return "below_60".equals(result.outcome);
         }
     }
 
@@ -162,32 +161,30 @@ public final class PrEPCreatinineRestrictionEvidence {
             currentUnresolved = true;
         }
         if (serum) {
-            try {
-                String reused = answers.read(PrEPCreatinineReuse.REUSED);
-                String request = answers.read(PrEPCreatinineReuse.REQUEST);
-                long cutoff = details.get("client_weight").get(0).getUpdatedAt().getTime();
-                boolean diabetic = diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext)
-                        || PrEPCreatinineReuse.earlierDiabetes(repository, selectedDraft.getBaseEntityId(),
-                                selectedDraft.getVisitId(), cutoff - 1);
-                Measurement prior = reused == null
-                        ? PrEPCreatinineReuse.latest(repository, selectedDraft.getBaseEntityId(),
-                                selectedDraft.getVisitId(), cutoff, screeningDay)
-                        : PrEPCreatinineReuse.exact(repository, selectedDraft.getBaseEntityId(),
+            Measurement active = currentUnresolved ? null : current;
+            if (active == null && !currentUnresolved) {
+                try {
+                    String reused = answers.read(PrEPCreatinineReuse.REUSED);
+                    String request = answers.read(PrEPCreatinineReuse.REQUEST);
+                    if ("no".equals(request) && reused != null) {
+                        long cutoff = details.get("client_weight").get(0).getUpdatedAt().getTime();
+                        boolean diabetic = diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext)
+                                || PrEPCreatinineReuse.earlierDiabetes(repository, selectedDraft.getBaseEntityId(),
+                                        selectedDraft.getVisitId(), cutoff - 1);
+                        Measurement prior = PrEPCreatinineReuse.exact(repository, selectedDraft.getBaseEntityId(),
                                 selectedDraft.getVisitId(), cutoff, screeningDay, reused);
-                String window = PrEPCreatinineReuse.window(prior, screeningDay);
-                if (prior != null || reused != null || request != null) {
-                    Measurement active = currentUnresolved ? null : current;
-                    if (active == null && !currentUnresolved && "no".equals(request) && reused != null
-                            && PrEPCreatinineReuse.recent(window, diabetic)) {
-                        active = prior;
+                        if (PrEPCreatinineReuse.recent(PrEPCreatinineReuse.window(prior, screeningDay), diabetic)) {
+                            active = prior;
+                        }
                     }
-                    return new Evidence(active == null ? Finding.UNKNOWN : active.low() ? Finding.PRESENT : Finding.ABSENT,
-                            Finding.ABSENT, null, diabetes == null ? null : diabetes.status, active,
-                            diabetic && active != null && !active.low() ? active : null);
+                } catch (JSONException | RuntimeException invalid) {
+                    // A changed or incomplete source cannot supply a result for this Screening.
                 }
-            } catch (JSONException | RuntimeException invalid) {
-                // Keep the existing decision for an unverified Screening snapshot.
             }
+            Finding kidney = active == null ? Finding.UNKNOWN : active.low() ? Finding.PRESENT : Finding.ABSENT;
+            return new Evidence(kidney, Finding.ABSENT, null, diabetes == null ? null : diabetes.status, active,
+                    diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext) && active != null && !active.low()
+                            ? active : null);
         }
         return assess(kidneyCode, diabetes == null ? null : diabetes.diabetesContext,
                 diabetes == null ? null : diabetes.status, current, verifiedHistory(repository, selectedDraft, clinicDay),
@@ -322,10 +319,8 @@ public final class PrEPCreatinineRestrictionEvidence {
                 || low && ("single".equals(mode) || "no".equals(answer(fields, DOCUMENTED))));
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         unresolved |= !outcome.isEmpty() && !hasCurrent;
-        boolean priorLow = reuseFlow ? recent && "no".equals(request) && global.optBoolean("prep_crcl_prior_low")
-                : history.optBoolean("low");
-        if ((!serumScreening && PrEPScreeningKidneyTreatment.hasKnownDisease(kidney))
-                || (hasCurrent ? low : !unresolved && priorLow)) {
+        if (!serumScreening && (PrEPScreeningKidneyTreatment.hasKnownDisease(kidney)
+                || (hasCurrent ? low : !unresolved && history.optBoolean("low")))) {
             reasons.add(Reason.KIDNEY_DISEASE);
         }
         boolean currentQualifies = hasCurrent && !low && collected != null

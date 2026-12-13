@@ -428,6 +428,12 @@ public final class PrEPCreatinineCapture {
         }
     }
 
+    public static boolean hasCapturedLowSerumClearance(Event screening) {
+        return "yes".equals(answer(screening, CAPTURE)) && "yes".equals(answer(screening, GIVEN))
+                && PrEPScreeningCreatinineResult.isSerum(answer(screening, METHOD))
+                && "below_60".equals(answer(screening, OUTCOME));
+    }
+
     public static void preserveHistory(Event card, Set<String> changed, Event previous) {
         Set<String> fields = Set.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE, PrEPCreatinineLoss.LOST,
                 PrEPCreatinineLoss.REPLACE, PrEPCreatinineLoss.DAY);

@@ -26,11 +26,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
 import com.google.gson.Gson;
 import com.vijay.jsonwizard.customviews.DatePickerDialog;
+import com.vijay.jsonwizard.customviews.ToasterLinearLayout;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -45,6 +47,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadow.api.Shadow;
@@ -1673,16 +1676,271 @@ public class PrEPCreatininePendingFormTest {
             widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("150");
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(visibleText(form, "56 mL/min"));
-            assertRenalReason(form, PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE);
+            assertTrue(widget(form, ToasterLinearLayout.class, "prep_crcl_low_clearance", null).isShown());
             Visit saved = screening.save();
             assertEquals("below_60", answer(saved, "prep_crcl_exact_outcome"));
-            assertEquals(java.util.Set.of(PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE),
+            assertEquals(java.util.Set.of(PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE),
                     hypertensionRestrictionReadback(saved));
             var request = openIssue348Initiation(screening);
             var offered = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
             assertNoOralChoice(offered, "prep_preferred_type", "oral_prep");
             assertNoOralChoice(offered, "prep_drug_offered", "tdf_ftc");
         }
+    }
+
+    @Test
+    public void issue352English() throws Exception {
+        assertIssue352ReusedClearance("en", ISSUE_352_SCREENING_EN, ISSUE_352_INITIATION_EN);
+    }
+
+    @Test
+    public void issue352Kiswahili() throws Exception {
+        assertIssue352ReusedClearance("sw", ISSUE_352_SCREENING_SW, ISSUE_352_INITIATION_SW);
+    }
+
+    private static final String ISSUE_352_SCREENING_EN =
+            "Injectable PrEP only (not oral): reduced kidney function (CrCl below 60 mL/min)";
+    private static final String ISSUE_352_INITIATION_EN =
+            "Only injectable PrEP can be given: CrCl below 60 mL/min";
+    private static final String ISSUE_352_SCREENING_SW =
+            "PrEP ya sindano pekee (si vidonge): figo hazifanyi kazi vizuri (CrCl chini ya 60 mL/min)";
+    private static final String ISSUE_352_INITIATION_SW =
+            "PrEP ya sindano pekee ndiyo inaweza kutolewa: CrCl chini ya 60 mL/min";
+
+    private void assertIssue352ReusedClearance(String language, String warning, String note) throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        var prior = savedIssue349Result("issue-352-low", today.minusMonths(2), "umol_l", "150");
+        try (Screening screening = openIssue348Screening(language, "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            assertFalse(visibleText(form, warning));
+            select(form, "prep_crcl_clinician_requested", "no");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(form, "47 mL/min"));
+            assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
+            select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "prep_crcl_collection_documented", "yes");
+            select(form, GIVEN, "no");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(visibleText(form, warning));
+            select(form, GIVEN, "yes");
+            select(form, "prep_crcl_serum_unit", "mg_dl");
+            var raw = widget(form, EditText.class, "prep_crcl_serum_mg_dl", null);
+            raw.setText("0.8");
+            select(form, "prep_crcl_clinician_requested", "no");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(raw.isShown());
+            assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
+            Visit saved = screening.save();
+            assertEquals(prior.selection.revision, answer(saved, "prep_crcl_reused_result_revision"));
+            assertNull(answer(saved, "prep_crcl_serum_mg_dl"));
+            try (var reopened = launch(saved, "returning_client", language)) {
+                assertIssue352Warning(reopened.form(), "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
+                try (var route = openIssue352RestrictedRoute(openIssue348Initiation(reopened), note)) {
+                    select(route.get(), "prep_preferred_type", "len_injection");
+                    assertTrue(widget(route.get(), RadioButton.class, "prep_preferred_type", "len_injection").isChecked());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void issue352FreshEnglish() throws Exception {
+        assertIssue352FreshClearance("en", ISSUE_352_SCREENING_EN, ISSUE_352_INITIATION_EN,
+                "This client is eligible for PrEP");
+    }
+
+    @Test
+    public void issue352FreshKiswahili() throws Exception {
+        assertIssue352FreshClearance("sw", ISSUE_352_SCREENING_SW, ISSUE_352_INITIATION_SW,
+                "Mteja huyu anastahili kupewa PrEP.");
+    }
+
+    private void assertIssue352FreshClearance(String language, String warning, String note, String eligible)
+            throws Exception {
+        final String route = "prep_preferred_type";
+        Visit oral;
+        Visit waiting;
+        try (Screening screening = openIssue348Screening(language, "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            select(form, "tested_crcl", "yes");
+            select(form, "prep_crcl_collection_documented", "yes");
+            PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY,
+                    java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+            select(form, GIVEN, "no");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(visibleText(form, warning));
+            waiting = screening.save();
+            assertEquals("no", answer(waiting, GIVEN));
+            try (var reopened = launch(waiting, "returning_client", language)) {
+                assertFalse(visibleText(reopened.form(), warning));
+                assertIssue352OralAvailable(openIssue348Initiation(reopened));
+            }
+        }
+        try (var screening = launch(waiting, "returning_client", language)) {
+            var form = screening.form();
+            select(form, GIVEN, "yes");
+            select(form, "prep_crcl_serum_unit", "umol_l");
+            widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("75.8");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(form, "111 mL/min"));
+            assertTrue(visibleText(form, eligible));
+            assertFalse(visibleText(form, warning));
+            screening.save();
+            oral = assertIssue348OralSave(screening, "", "", "");
+        }
+
+        Visit injectable;
+        try (var screening = launch(oral, "returning_client", language)) {
+            var form = screening.form();
+            var reading = widget(form, EditText.class, "prep_crcl_serum_umol_l", null);
+            reading.setText("2001");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(visibleText(form, warning));
+            reading.setText("179");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(form, "47 mL/min"));
+            assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
+            assertTrue(visibleText(form, eligible));
+            assertFalse(visibleText(form, "kidney disease (CrCl below 60 mL/min or known)"));
+            Visit low = screening.save();
+            assertEquals("below_60", answer(low, "prep_crcl_exact_outcome"));
+            assertEquals(answer(oral, "prep_status"), answer(low, "prep_status"));
+            assertNull(answer(low, route));
+            assertNull(answer(low, "prep_drug_offered"));
+            assertNull(answer(low, "prep_pills_number"));
+            assertTrue(details.getPrEPVisitDetails(low.getVisitId()).stream()
+                    .noneMatch(row -> route.equals(row.getVisitKey())));
+            var request = openIssue348Initiation(screening);
+            var candidate = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+            var stale = new JSONObject(candidate.toString());
+            stale.getJSONObject("step1").put("fields", new JSONArray());
+            stale.getJSONObject("step2").put("fields",
+                    new JSONArray().put(visitTypeObservation(route, "oral_prep").put("is_visible", true)));
+            AtomicReference<PrEPVisitInteractor.SaveOutcome> outcome = new AtomicReference<>();
+            draftInteractor(low).saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION, candidate.toString(), stale.toString(),
+                    (result, visit, submission) -> outcome.set(result));
+            assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
+            assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, submitDraft(low));
+            assertTrue(visits.isPrEPVisitDraft(low.getVisitId()));
+            try (var initiation = openIssue352RestrictedRoute(request, note)) {
+                var step = initiation.get();
+                select(step, route, "len_injection");
+                select(step, "prep_medicine_allergy", "no");
+                select(step, "prep_drug_offered", "len");
+                widget(step, EditText.class, "prep_days_supplied", null).setText("30");
+                PrEPScreeningPresentationTest.settle(step);
+                PrEPPreferredTypeFormTest.chooseDate(step, "prep_dispensing_date",
+                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+                PrEPPreferredTypeFormTest.save(step);
+                screening.host.deliver(Shadow.<ShadowActivity>extract(step).getResultIntent());
+                idle();
+                assertNull(screening.host.error);
+                assertNotEquals(low.getFormSubmissionId(), screening.submission());
+                injectable = visits.getPrEPVisit(CLIENT, low.getVisitId(), screening.submission());
+                assertEquals("len_injection", answer(injectable, route));
+                assertEquals("len", answer(injectable, "prep_drug_offered"));
+            }
+        }
+        try (var screening = launch(injectable, "returning_client", language)) {
+            var reopened = openIssue348Initiation(screening);
+            var json = new JSONObject(reopened.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+            assertEquals("len_injection", getFieldJSONObject(json.getJSONObject("step2").getJSONArray("fields"), route)
+                    .getString("value"));
+        }
+        try (var screening = launch(injectable, "returning_client", language)) {
+            var form = screening.form();
+            assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
+            widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("140.22");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(form, "60 mL/min"));
+            assertFalse(visibleText(form, warning));
+            Visit sufficient = screening.save();
+            assertEquals("60", answer(sufficient, "prep_crcl_canonical_ml_min"));
+            assertIssue352OralAvailable(openIssue348Initiation(screening));
+        }
+    }
+
+    @Test
+    public void issue352StaleLowDoesNotRestrictOral() throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        savedIssue349Result("issue-352-stale-low", today.minusMonths(13), "umol_l", "150");
+        try (Screening screening = openIssue348Screening("sw", "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            select(form, "tested_crcl", "no");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(visibleText(form, ISSUE_352_SCREENING_SW));
+            assertFalse(widget(form, RadioButton.class, "prep_crcl_clinician_requested", "no").isShown());
+            Visit saved = screening.save();
+            assertNull(answer(saved, "prep_crcl_reused_result_revision"));
+            assertIssue352OralAvailable(openIssue348Initiation(screening));
+        }
+    }
+
+    private static void assertIssue352OralAvailable(ShadowActivity.IntentForResult request) throws Exception {
+        var opened = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+        var fields = opened.getJSONObject("step2").getJSONArray("fields");
+        var route = getFieldJSONObject(fields, "prep_preferred_type");
+        assertNotNull(getFieldJSONObject(route.getJSONArray("options"), "oral_prep"));
+        assertNotEquals("oral_prep", route.optString("value"));
+        assertFalse(opened.getJSONObject("global").getBoolean("prep_crcl_initiation_low_clearance"));
+    }
+
+    private static ActivityController<KvpJsonWizardFormActivity> openIssue352RestrictedRoute(
+            ShadowActivity.IntentForResult request, String note) throws Exception {
+        var opened = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+        var fields = opened.getJSONObject("step2").getJSONArray("fields");
+        var route = getFieldJSONObject(fields, "prep_preferred_type");
+        var options = route.getJSONArray("options");
+        assertEquals(1, options.length());
+        assertEquals("len_injection", options.getJSONObject(0).getString("key"));
+        var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, request.intent);
+        controller.get().setTheme(R.style.HFTheme_NoActionBar);
+        controller.setup();
+        try {
+            var form = controller.get();
+            var restart = widget(form, RadioButton.class, "prep_status_not_discontinued", "re_start");
+            if (!restart.isChecked()) select(form, "prep_status_not_discontinued", "re_start");
+            PrEPScreeningPresentationTest.settle(form);
+            var priorDate = "original_prep_initiation_date_for_continuing_clients";
+            var date = widget(form, EditText.class, priorDate, null);
+            if (date.isShown() && date.getText().length() == 0) {
+                PrEPPreferredTypeFormTest.chooseDate(form, priorDate, java.time.LocalDate.now().minusMonths(1));
+            }
+            PrEPPreferredTypeFormTest.next(form);
+            assertIssue352Warning(form, "prep_preferred_type", "prep_crcl_initiation_low_clearance", note);
+            var injectable = widget(form, RadioButton.class, "prep_preferred_type", "len_injection");
+            assertTrue(injectable.isShown());
+            assertFalse(injectable.isChecked());
+            return controller;
+        } catch (Exception | AssertionError failure) {
+            controller.close();
+            throw failure;
+        }
+    }
+
+    private static void assertIssue352Warning(KvpJsonWizardFormActivity form, String anchor, String key, String text)
+            throws Exception {
+        var note = widget(form, ToasterLinearLayout.class, key, null);
+        assertTrue(note.isShown());
+        var panel = note.findViewById(com.vijay.jsonwizard.R.id.toaster_notes_layout);
+        var icon = (ImageView) note.findViewById(com.vijay.jsonwizard.R.id.toaster_notes_image);
+        assertEquals(com.vijay.jsonwizard.R.drawable.toaster_notes_warning,
+                Shadows.shadowOf(panel.getBackground()).getCreatedFromResId());
+        assertEquals(com.vijay.jsonwizard.R.drawable.ic_icon_warning,
+                Shadows.shadowOf(icon.getDrawable()).getCreatedFromResId());
+        assertTrue(visibleText(form, text));
+        String step = "prep_preferred_type".equals(anchor) ? "step2" : "step1";
+        var fields = form.getmJSONObject().getJSONObject(step).getJSONArray("fields");
+        for (int index = 1; index < fields.length(); index++) {
+            if (key.equals(fields.getJSONObject(index).getString("key"))) {
+                assertEquals(anchor, fields.getJSONObject(index - 1).getString("key"));
+                return;
+            }
+        }
+        throw new AssertionError("Warning missing from " + step);
     }
 
     @Test

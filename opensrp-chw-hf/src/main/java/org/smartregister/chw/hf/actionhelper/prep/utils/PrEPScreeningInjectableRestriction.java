@@ -37,6 +37,7 @@ public final class PrEPScreeningInjectableRestriction {
     private static final String RESULT = PrEPScreeningHivHistory.RESULT;
 
     public enum Reason {
+        LOW_CLEARANCE(null),
         KIDNEY_DISEASE(null),
         DIABETES_WITHOUT_QUALIFYING_CLEARANCE(null),
         DIABETES_TREATMENT("diabetes_treatment", "discontinued", "referred"),
@@ -121,7 +122,8 @@ public final class PrEPScreeningInjectableRestriction {
                     PrEPCreatinineRestrictionEvidence.evaluate(
                             repository, draft, event, details, renalServiceDay, screeningDay, clinicDay);
             if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
-                reasons.add(Reason.KIDNEY_DISEASE);
+                reasons.add(serumScreening && renal.numericKidneyEvidence != null
+                        ? Reason.LOW_CLEARANCE : Reason.KIDNEY_DISEASE);
             }
             if (renal.diabetesWithoutQualifyingClearance == Finding.PRESENT) {
                 reasons.add(Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
@@ -379,15 +381,22 @@ public final class PrEPScreeningInjectableRestriction {
 
     /** Detects the two prohibited Initiation choices without matching the allergy checklist. */
     public static boolean hasOralInitiationChoice(Event event) {
-        if (event == null || event.getObs() == null) {
-            return false;
-        }
-        for (Obs obs : event.getObs()) {
-            if (hasChoice(obs, "prep_preferred_type", "oral_prep") || hasChoice(obs, PrEPDispensing.DRUG, "tdf_ftc")) {
-                return true;
-            }
-        }
-        return false;
+        return hasInitiationChoice(event, "prep_preferred_type", "oral_prep") || hasOralDispensingChoice(event);
+    }
+
+    public static boolean hasOralDispensingChoice(Event event) {
+        return hasInitiationChoice(event, PrEPDispensing.DRUG, "tdf_ftc");
+    }
+
+    public static boolean hasInvalidLowClearanceRoute(Event event) {
+        return hasInitiationChoice(event, "prep_preferred_type", "oral_prep")
+                || PrEPDispensing.isDispensing(event)
+                    && !"len_injection".equals(singleCodedAnswer(event, "prep_preferred_type"));
+    }
+
+    private static boolean hasInitiationChoice(Event event, String field, String code) {
+        return event != null && event.getObs() != null
+                && event.getObs().stream().anyMatch(obs -> hasChoice(obs, field, code));
     }
 
     private static boolean hasChoice(Obs obs, String field, String code) {

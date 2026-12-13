@@ -203,8 +203,9 @@ public final class PrEPCreatinineReuse {
         return recent ? "yes".equals(request) ? "yes" : "" : tested;
     }
 
-    public static void verifySave(Event card, JSONObject prepared, Set<String> changed, VisitRepository repository,
-                                  String visit, long now) throws JSONException {
+    /** Returns whether the prepared and reverified recent result was selected and is below 60. */
+    public static boolean verifySave(Event card, JSONObject prepared, Set<String> changed, VisitRepository repository,
+                                     String visit, long now) throws JSONException {
         JSONObject global = prepared.getJSONObject("global");
         String request = PrEPCreatinineCapture.answer(card, REQUEST);
         String preparedRevision = global.optString(REVISION);
@@ -219,15 +220,18 @@ public final class PrEPCreatinineReuse {
         card.getObs().removeIf(obs -> REUSED.equals(obs.getFormSubmissionField()));
         if (!recent(window(prior, day), diabetes) || "multiple".equals(global.optString("prep_crcl_pending_mode"))) {
             card.getObs().removeIf(obs -> REQUEST.equals(obs.getFormSubmissionField()));
-            return;
+            return false;
         }
         if (!prior.specimenRevision.equals(preparedRevision) || !("yes".equals(request) || "no".equals(request))) {
             throw new IllegalStateException("Review the latest creatinine result and clinician request before saving");
         }
         changed.add(PrEPCreatinineInitiation.LINK);
-        if ("no".equals(request) && !"returned".equals(
-                PrEPCreatinineCapture.answer(card, PrEPCreatinineCapture.DISPOSITION))) {
+        boolean returningPending = "single".equals(global.optString("prep_crcl_pending_mode"))
+                && "returned".equals(PrEPCreatinineCapture.answer(card, PrEPCreatinineCapture.DISPOSITION));
+        if ("no".equals(request) && !returningPending) {
             PrEPCreatinineCapture.add(card, REUSED, prior.specimenRevision);
+            return prior.low();
         }
+        return false;
     }
 }
