@@ -544,8 +544,8 @@
           "err": "{{prep_diabetes_glucose_numeric}}"
         },
         "v_regex": {
-          "value": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)?$",
-          "err": "{{prep_diabetes_glucose_numeric}}"
+          "value": "^(?:0*(?:\\.[6-9][0-9]*|(?:[1-9]|[12][0-9]|3[0-4])(?:\\.[0-9]*)?|35(?:\\.0*)?))?$",
+          "err": "{{prep_diabetes_glucose_range}}"
         },
         "v_max_length": {
           "value": "5",
