@@ -1,6 +1,8 @@
 package org.smartregister.chw.hf.dao;
 
 import android.app.Application;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.view.View;
 import android.widget.RelativeLayout;
@@ -32,6 +34,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -331,14 +334,16 @@ public class PrEPOverdueQueryTest {
         }
 
         for (String language : List.of("en", "sw")) {
-            RuntimeEnvironment.setQualifiers(language);
             PrEPProfileActivity profile = Robolectric.buildActivity(PrEPProfileActivity.class).get();
+            Configuration configuration = new Configuration(profile.getResources().getConfiguration());
+            configuration.setLocale(Locale.forLanguageTag(language));
+            Context localized = profile.createConfigurationContext(configuration);
             MemberObject member = mock(MemberObject.class);
             when(member.getBaseEntityId()).thenReturn(id);
             ReflectionHelpers.setField(profile, "memberObject", member);
             for (String field : List.of("prep_status", "textViewRecordKvp", "textViewContinue", "manualProcessVisit",
                     "textViewVisitDone", "textViewVisitDoneEdit")) {
-                ReflectionHelpers.setField(profile, field, new TextView(profile));
+                ReflectionHelpers.setField(profile, field, new TextView(localized));
             }
             for (String field : List.of("visitInProgress", "visitDone")) {
                 ReflectionHelpers.setField(profile, field, new RelativeLayout(profile));
