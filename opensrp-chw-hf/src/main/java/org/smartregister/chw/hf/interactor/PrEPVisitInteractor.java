@@ -1108,24 +1108,25 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
             Calendar serviceDay = marpPrefillDay(destination, now, zone);
-            if (serviceDay == null) {
-                return prepared;
-            }
             VisitRepository repository = visitRepository();
+            boolean cardAlreadySaved = PrEPOtherServicesActionHelper.hasSavedCard(
+                    prepared, savedObservations, savedDetailKeys);
+            Map<String, List<VisitDetail>> referral = Collections.emptyMap();
+            Calendar referralDay = PrEPOtherServicesCodedReferralPrefill.referralDay(
+                    destination == null ? now : destination.getDate());
+            if (referralDay != null && !stockOut && PrEPOtherServicesActionHelper.canSuggestReferral(prepared)
+                    && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isReferralField)) {
+                referral = referralSuggestion(repository, clientId, referralDay, prepared, cardAlreadySaved);
+            }
+            if (serviceDay == null) {
+                return PrEPOtherServicesActionHelper.withMarpSuggestions(prepared, Collections.emptyMap(), referral);
+            }
             Map<String, List<VisitDetail>> condoms = Collections.emptyMap();
             if (!PrEPOtherServicesActionHelper.hasPreparedCondomAnswers(prepared)
                     && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isCondomField)) {
                 condoms = PrEPOtherServicesCondomPrefill.project(
                         repository.getVisits(clientId, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT),
                         clientId, serviceDay);
-            }
-            boolean cardAlreadySaved = PrEPOtherServicesActionHelper.hasSavedCard(
-                    prepared, savedObservations, savedDetailKeys);
-            Map<String, List<VisitDetail>> referral = Collections.emptyMap();
-            Calendar referralDay = PrEPOtherServicesCodedReferralPrefill.currentReferralDay(now, serviceDay);
-            if (referralDay != null && !stockOut && PrEPOtherServicesActionHelper.canSuggestReferral(prepared)
-                    && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isReferralField)) {
-                referral = referralSuggestion(repository, clientId, referralDay, prepared, cardAlreadySaved);
             }
             Map<String, List<VisitDetail>> services = Collections.emptyMap();
             if (!cardAlreadySaved) {
@@ -1146,22 +1147,25 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
     private Map<String, List<VisitDetail>> referralSuggestion(VisitRepository repository, String clientId,
             Calendar serviceDay, JSONObject prepared, boolean cardAlreadySaved) {
-        Map<String, List<VisitDetail>> vmmc = Collections.emptyMap();
         try {
-            if (MarpVisitStatus.read(repository, clientId, serviceDay).isCompleteToday()) {
-                List<Visit> visits = repository.getVisits(clientId, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT);
-                if (cardAlreadySaved) {
-                    // Preserve the legacy single-VMMC suggestion. A saved card owns its mixed referral choices.
-                    return PrEPOtherServicesVmmcPrefill.project(visits, clientId, serviceDay, true);
-                }
-                vmmc = PrEPOtherServicesVmmcPrefill.project(visits, clientId, serviceDay);
-                return PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
-                        prepared, vmmc, visits, clientId, serviceDay, context);
+            Visit source = PrEPOtherServicesCodedReferralPrefill.latestCompletedSource(
+                    type -> repository.getVisits(clientId, type), clientId, serviceDay);
+            if (source == null) {
+                return Collections.emptyMap();
             }
+            List<Visit> visits = Collections.singletonList(source);
+            Map<String, List<VisitDetail>> vmmc = PrEPOtherServicesVmmcPrefill.project(
+                    visits, clientId, serviceDay, cardAlreadySaved);
+            // A saved card with no referral answer only receives the existing single-VMMC suggestion.
+            if (cardAlreadySaved && vmmc.isEmpty()) {
+                return Collections.emptyMap();
+            }
+            return PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
+                    prepared, vmmc, visits, clientId, serviceDay, context);
         } catch (RuntimeException e) {
             Timber.d("PrEP Other Services referral suggestion unavailable (%s)", e.getClass().getSimpleName());
         }
-        return vmmc;
+        return Collections.emptyMap();
     }
 
     private Map<String, List<VisitDetail>> servicesSuggestion(VisitRepository repository, String clientId,

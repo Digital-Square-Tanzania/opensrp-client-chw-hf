@@ -2,8 +2,6 @@ package org.smartregister.chw.hf.interactor;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT;
 
@@ -110,28 +108,6 @@ public class PrEPOtherServicesVaccinationReferralPrefillTest {
             assertEquals(Set.of("sti"), checkedReferralCodes(reopened));
             assertFalse(PrEPOtherServicesActionHelper.canSuggestReferral(reopened));
         }
-    }
-
-    @Test
-    public void usesTheClinicDayAcrossMidnightAndSuppressesSuggestionsForAnEarlierDraft() throws Exception {
-        Instant now = Instant.parse("2026-12-12T21:01:00Z"); // 00:01 the next clinic day
-        Calendar serviceDay = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-        serviceDay.setTime(Date.from(now));
-        Calendar referralDay = PrEPOtherServicesCodedReferralPrefill.currentReferralDay(Date.from(now), serviceDay);
-        assertNotNull(referralDay);
-        Visit previous = source(SOURCE, "legal_service");
-        previous.setDate(Date.from(now.minusSeconds(120)));
-        Visit today = source(SOURCE, "mat");
-        today.setDate(Date.from(now));
-        Context context = selectLanguage("en", "sw");
-        assertTrue(PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
-                prepared(), Map.of(), List.of(previous), CLIENT, referralDay, context).isEmpty());
-        assertProjection(PrEPOtherServicesCodedReferralPrefill.withAdditionalReferrals(
-                prepared(), Map.of(), List.of(previous, today), CLIENT, referralDay, context),
-                Set.of("other"), null, "MAT");
-
-        serviceDay.setTime(previous.getDate());
-        assertNull(PrEPOtherServicesCodedReferralPrefill.currentReferralDay(Date.from(now), serviceDay));
     }
 
     @Test
