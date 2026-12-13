@@ -145,6 +145,7 @@ public class PrEPCreatininePendingFormTest {
         assumeTrue("Use the host SQLite adapter via the focused runner",
                 Boolean.getBoolean("prep.renal.restriction.host"));
         clock("2026-12-03T10:15:00.550Z");
+        Class.forName("org.sqlite.JDBC");
         db = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
         visits = new VisitRepository() {
             @Override public SQLiteDatabase getReadableDatabase() { return db; }
@@ -1140,14 +1141,13 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void requiredHivDeclineSavesWithoutOpeningRefillCards() throws Exception {
+        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         Visit selected = draft("required-hiv-decline", "returning_client",
                 obs("prep_status", "continuing"), obs("next_visit_date", "31-12-2027"));
         try (Screening screening = launch(selected, "returning_client", "en")) {
-            answerRenalPrerequisites(screening.form());
-            finishEligibleAnswers(screening.form());
-            select(screening.form(), "tested_crcl", "no");
+            fillScreeningForHivTest(screening.form());
             for (String answer : List.of("not_tested", "refused_testing", "refused_results")) {
                 select(screening.form(), "prep_hiv_testing", answer);
                 assertTrue(visibleText(screening.form(), "Not eligible: HIV test is required at this visit"));
@@ -1170,12 +1170,11 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void firstConfirmedHivPositiveSavesCtcAndNoAppointment() throws Exception {
+        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         try (Screening screening = launch(draft("positive-first", "new_client"), "new_client", "sw")) {
-            answerRenalPrerequisites(screening.form());
-            finishEligibleAnswers(screening.form());
-            select(screening.form(), "tested_crcl", "no");
+            fillScreeningForHivTest(screening.form());
             select(screening.form(), "prep_hiv_result", "positive");
             select(screening.form(), "prep_ctc_enrolled", "no");
             Visit saved = screening.save();
@@ -1207,6 +1206,29 @@ public class PrEPCreatininePendingFormTest {
             } else {
                 assertNull(action);
             }
+        }
+    }
+
+    private void addSavedFollowUpColumns() {
+        db.execSQL("ALTER TABLE event ADD COLUMN eventDate TEXT");
+        for (String field : List.of("kvp_visit_date", "next_visit_date", "prep_status", "reasons_stopping_prep",
+                "prep_pills_number", "last_interacted_with")) {
+            db.execSQL("ALTER TABLE ec_prep_followup ADD COLUMN " + field + " TEXT");
+        }
+    }
+
+    private void fillScreeningForHivTest(KvpJsonWizardFormActivity form) {
+        select(form, "diabetes_screening", "not_screened");
+        select(form, "hypertension_screening", "not_screened");
+        if (widget(form, RadioButton.class, "prep_known_kidney_disease", "no").isShown()) {
+            select(form, "prep_known_kidney_disease", "no");
+        }
+        if (widget(form, RadioButton.class, "nephrotoxic_drugs", "no").isShown()) {
+            select(form, "nephrotoxic_drugs", "no");
+        }
+        finishEligibleAnswers(form);
+        if (widget(form, RadioButton.class, "tested_crcl", "no").isShown()) {
+            select(form, "tested_crcl", "no");
         }
     }
 

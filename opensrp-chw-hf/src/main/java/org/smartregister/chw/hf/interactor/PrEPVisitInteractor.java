@@ -1737,12 +1737,15 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     private void clearCurrentInitiation(Event event, Set<String> changed) throws JSONException {
         JSONObject initiation = FormUtils.getFormUtils().getFormJson(Constants.PrEP_FOLLOWUP_FORMS.INITIATION);
         JSONArray fields = KvpJsonFormUtils.kvpFormFields(initiation);
+        Set<String> initiationFields = new HashSet<>();
         for (int index = 0; index < fields.length(); index++) {
-            changed.add(fields.getJSONObject(index).getString(KEY));
+            initiationFields.add(fields.getJSONObject(index).getString(KEY));
         }
-        changed.add(PrEPCreatinineInitiation.LINK);
-        PrEPLenStockOut.clearOutcomeProof(changed);
-        event.getObs().removeIf(obs -> changed.contains(obs.getFormSubmissionField()) || changed.contains(obs.getFieldCode()));
+        initiationFields.add(PrEPCreatinineInitiation.LINK);
+        PrEPLenStockOut.clearOutcomeProof(initiationFields);
+        event.getObs().removeIf(obs -> initiationFields.contains(obs.getFormSubmissionField())
+                || initiationFields.contains(obs.getFieldCode()));
+        changed.addAll(initiationFields);
         if (event.getDetails() != null) {
             event.getDetails().remove(PrEPInitiationDate.PROOF);
             event.getDetails().remove(PrEPSuppliedAppointment.ELAPSED_ADMISSION);
