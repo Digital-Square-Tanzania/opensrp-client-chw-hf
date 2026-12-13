@@ -50,7 +50,7 @@ final class PrEPHistoryAnswers {
     private static final String HIV_RESULT = "prep_hiv_result";
     private static final String CTC_ENROLLED = "prep_ctc_enrolled";
     private static final Pattern ISO_DAY = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
-    private static final Pattern TOKEN = Pattern.compile("\\{\\{([^{}]+)}}");
+    private static final Pattern TOKEN = Pattern.compile("\\{\\{([^{}]+)\\}\\}");
     private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
     private static final Set<String> INPUTS = Set.of("native_radio", "check_box", "edit_text", "mask_edit_text",
             "date_picker", "spinner", "extended_radio_button", "number_selector");
