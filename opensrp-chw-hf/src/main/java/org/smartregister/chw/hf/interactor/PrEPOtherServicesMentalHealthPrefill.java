@@ -22,6 +22,7 @@ final class PrEPOtherServicesMentalHealthPrefill {
     static final String DESTINATION_SERVICES = "services";
     private static final String MENTAL_HEALTH = "mental_health";
     private static final String RCH = "rch";
+    private static final String NONE = "none";
 
     private PrEPOtherServicesMentalHealthPrefill() {
     }
@@ -40,6 +41,9 @@ final class PrEPOtherServicesMentalHealthPrefill {
         }
         if (hasEditableOption(options, RCH)) {
             available.add(RCH);
+        }
+        if (hasEditableOption(options, NONE)) {
+            available.add(NONE);
         }
         return project(visits, clientId, serviceDay, available);
     }
@@ -75,8 +79,12 @@ final class PrEPOtherServicesMentalHealthPrefill {
             return Collections.emptyMap();
         }
 
+        List<Object> savedValues = exactServiceValues(event.getObs());
+        if (savedValues.contains(NONE) && !Collections.singletonList(NONE).equals(savedValues)) {
+            return Collections.emptyMap();
+        }
         List<String> codes = new ArrayList<>(available);
-        codes.retainAll(exactServiceValues(event.getObs()));
+        codes.retainAll(savedValues);
         if (codes.isEmpty()) {
             return Collections.emptyMap();
         }

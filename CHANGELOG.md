@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Carry a recorded Other Services None selection from completed same-day MARP into PrEP independently of referrals (Facility #361, UCSW-539).
+
 - Open PrEP Visit History on Android with an ICU-compatible translation token delimiter (Facility #358, #372–374, #378 and #389, UCSW-539).
 
 - Keep the live PrEP Screening notice consistent with the saved serum creatinine decision when a high glucose reading is present (Facility #349, #352 and #386, UCSW-539).

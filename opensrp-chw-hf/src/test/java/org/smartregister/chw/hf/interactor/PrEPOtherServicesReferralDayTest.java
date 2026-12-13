@@ -13,6 +13,7 @@ import com.google.gson.Gson;
 
 import org.json.JSONObject;
 import org.junit.Test;
+import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
@@ -133,6 +134,35 @@ public class PrEPOtherServicesReferralDayTest {
                 prepared, Map.of(), List.of(latest), CLIENT, day, null);
         assertEquals(1, projected.size());
         assertEquals("none", projected.get("services_and_referral").get(0).getDetails());
+    }
+
+    @Test
+    public void projectsExplicitNoOtherServicesSeparatelyFromReferrals() throws Exception {
+        Date date = Date.from(AFTER_MIDNIGHT);
+        var day = PrEPOtherServicesCodedReferralPrefill.referralDay(date);
+        JSONObject prepared = new JSONObject(Files.readString(
+                Path.of("src/main/assets/json.form/prep_other_services.json")));
+        Visit source = referral("mat-without-services", AFTER_MIDNIGHT, "mat");
+        Event event = GSON.fromJson(source.getJson(), Event.class);
+        Obs servicesAnswer = new Obs().withFormSubmissionField("other_services_provided")
+                .withFieldCode("other_services_provided").withValues(new ArrayList<>(List.of("none")));
+        event.addObs(servicesAnswer);
+        source.setJson(GSON.toJson(event));
+        Visit exact = latest(completedCards(AFTER_MIDNIGHT, source), date);
+        assertSame(source, exact);
+        var services = PrEPOtherServicesMentalHealthPrefill.project(prepared, List.of(exact), CLIENT, day);
+        assertTrue("The explicit service None must carry independently of MAT referral", services.containsKey("services"));
+        assertEquals("none", services.get("services").get(0).getDetails());
+        JSONObject launch = PrEPOtherServicesActionHelper.withMarpSuggestions(prepared, Map.of(), Map.of(), services);
+        JSONObject field = JsonFormUtils.getFieldJSONObject(launch.getJSONObject("step1").getJSONArray("fields"), "services");
+        assertEquals("none", field.getJSONArray("value").getString(0));
+        assertTrue(PrEPOtherServicesMentalHealthPrefill.project(launch, List.of(exact), CLIENT, day).isEmpty());
+        assertTrue(PrEPOtherServicesMentalHealthPrefill.project(
+                prepared, List.of(exact), CLIENT,
+                PrEPOtherServicesCodedReferralPrefill.referralDay(Date.from(BEFORE_MIDNIGHT))).isEmpty());
+        servicesAnswer.getValues().add("mental_health");
+        source.setJson(GSON.toJson(event));
+        assertTrue(PrEPOtherServicesMentalHealthPrefill.project(prepared, List.of(source), CLIENT, day).isEmpty());
     }
 
     @Test
