@@ -2,8 +2,12 @@ package org.smartregister.chw.hf.actionhelper.prep;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.shadows.ShadowLooper.idleMainLooper;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.assertRejected;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.chooseDate;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.field;
@@ -20,9 +24,11 @@ import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensin
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.PILLS_OVERRIDDEN;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.ROUTE;
 
+import android.app.AlertDialog;
 import android.app.Application;
-
-import com.vijay.jsonwizard.customviews.DatePickerDialog;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.TextView;
@@ -33,12 +39,13 @@ import org.junit.runner.RunWith;
 import org.robolectric.ParameterizedRobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPresentationTest;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 @RunWith(ParameterizedRobolectricTestRunner.class)
@@ -47,6 +54,7 @@ public class PrEPOralDispensingFormTest {
     private static final String PRIMARY = "prep_status_not_discontinued";
     private static final String ALTERNATE = "prep_status_was_discontinued";
     private static final String APPOINTMENT = "next_visit_date";
+    private static final DateTimeFormatter FORM_DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy");
     private final String language;
 
     public PrEPOralDispensingFormTest(String language) {
@@ -83,7 +91,7 @@ public class PrEPOralDispensingFormTest {
     }
 
     @Test
-    public void issue370UsesOnlyFourCalendarDaysAndClearsTheAppointmentWhenSupplyChanges() throws Exception {
+    public void issue371UsesOnlyFourCalendarDaysAndClearsTheAppointmentWhenSupplyChanges() throws Exception {
         JSONObject prepared = issue370ContinuingForm();
         try (var controller = open(prepared)) {
             KvpJsonWizardFormActivity form = controller.get();
@@ -94,18 +102,58 @@ public class PrEPOralDispensingFormTest {
                     "Idadi imejazwa na programu kutoka kwenye ziara iliyopita. Thibitisha na mteja na ubadilishe ikihitajika."),
                     widget(form, TextView.class, "prep_oral_pills_left_help", null).getText().toString());
 
+            EditText appointment = input(form, APPOINTMENT);
+            TextView help = widget(form, TextView.class, "prep_oral_appointment_empty_days", null);
+            assertTrue(appointment.getHint().toString().contains(copy("Next visit date", "Tarehe ya hudhurio lijalo")));
+            assertTrue(help.isShown());
+            assertEquals(copy("Enter the days dispensed first.", "Ingiza kwanza siku zilizotolewa."),
+                    help.getText().toString());
+            var lastDialog = ShadowAlertDialog.getLatestAlertDialog();
+            appointment.performClick();
+            assertSame(lastDialog, ShadowAlertDialog.getLatestAlertDialog());
+            var fields = form.getStep("step2").getJSONArray("fields");
+            for (int index = 0; index < fields.length(); index++) {
+                if ("prep_dispensing_date".equals(fields.getJSONObject(index).getString("key"))) {
+                    assertEquals(APPOINTMENT, fields.getJSONObject(index + 1).getString("key"));
+                    assertEquals("prep_oral_appointment_empty_days", fields.getJSONObject(index + 2).getString("key"));
+                }
+            }
+
             change(form, DAYS, "30");
+            assertFalse(help.isShown());
+            assertRejected(form, APPOINTMENT, copy("Please enter the next visit date",
+                    "Tafadhali weka tarehe ya hudhurio lijalo"));
             change(form, PILLS, "35");
             assertWindow(form, "2027-01-09", "2027-01-12");
-            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-09"));
-            assertEquals("09-01-2027", input(form, APPOINTMENT).getText().toString());
+            AlertDialog january = openCalendar(form);
+            assertEquals(copy("Mon/Tue/Wed/Thu/Fri/Sat/Sun", "Jtt/Jnn/Jtn/Alh/Ijm/Jms/Jpl"),
+                    weekdayHeadings(january));
+            assertFalse(january.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+            assertFalse(day(january, "08-01-2027").isEnabled());
+            assertFalse(day(january, "13-01-2027").isEnabled());
+            day(january, "08-01-2027").performClick();
+            assertFalse(january.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+            assertNotEquals(day(january, "11-01-2027").getCurrentTextColor(),
+                    day(january, "09-01-2027").getCurrentTextColor());
+            assertEquals(day(january, "10-01-2027").getCurrentTextColor(),
+                    day(january, "09-01-2027").getCurrentTextColor());
+            day(january, "09-01-2027").performClick();
+            january.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            idleMainLooper();
+            assertEquals("", appointment.getText().toString());
+            chooseAppointment(form, LocalDate.parse("2027-01-10"));
+            assertEquals(copy("Sun, 10-01-2027", "Jpl, 10-01-2027"), appointment.getText().toString());
+            appointment.performLongClick();
+            assertEquals("", appointment.getText().toString());
+            chooseAppointment(form, LocalDate.parse("2027-01-09"));
+            assertEquals(copy("Sat, 09-01-2027", "Jms, 09-01-2027"), appointment.getText().toString());
             chooseDate(form, "prep_dispensing_date", clinicDay.minusDays(1));
             assertEquals("", input(form, APPOINTMENT).getText().toString());
             assertWindow(form, "2027-01-08", "2027-01-11");
-            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-11"));
+            chooseAppointment(form, LocalDate.parse("2027-01-11"));
             change(form, DAYS, "31");
             assertEquals("", input(form, APPOINTMENT).getText().toString());
-            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-12"));
+            chooseAppointment(form, LocalDate.parse("2027-01-12"));
             change(form, "prep_oral_pills_left", "5");
             assertEquals("", input(form, APPOINTMENT).getText().toString());
             var prompt = widget(form, android.view.View.class, "prep_oral_more_pills_prompt", null);
@@ -119,8 +167,8 @@ public class PrEPOralDispensingFormTest {
             assertRejected(form, APPOINTMENT, copy("Choose a date in the allowed four-day window",
                     "Chagua tarehe ndani ya siku nne zinazoruhusiwa"));
             assertWindow(form, "2027-01-14", "2027-01-17");
-            chooseDate(form, APPOINTMENT, LocalDate.parse("2027-01-17"));
-            assertEquals("17-01-2027", input(form, APPOINTMENT).getText().toString());
+            chooseAppointment(form, LocalDate.parse("2027-01-17"));
+            assertEquals(copy("Sun, 17-01-2027", "Jpl, 17-01-2027"), input(form, APPOINTMENT).getText().toString());
             assertEquals("17-01-2027", field(save(form), APPOINTMENT).getString("value"));
         }
     }
@@ -186,18 +234,122 @@ public class PrEPOralDispensingFormTest {
         return prepared;
     }
 
-    private static void assertWindow(KvpJsonWizardFormActivity form, String earliest, String latest) {
-        input(form, APPOINTMENT).performClick();
-        DatePickerDialog dialog = (DatePickerDialog) form.getFragmentManager().findFragmentByTag("DatePickerFactory");
-        org.junit.Assert.assertNotNull(dialog);
-        assertEquals(LocalDate.parse(earliest), dateAt(dialog.getDatePicker().getMinDate()));
-        assertEquals(LocalDate.parse(latest), dateAt(dialog.getDatePicker().getMaxDate()));
-        dialog.dismiss();
-        form.getFragmentManager().executePendingTransactions();
+    @Test
+    public void issue371NavigatesAcrossTheMonthAndYearWithoutChoosingADate() throws Exception {
+        try (var controller = open(issue370ContinuingForm())) {
+            KvpJsonWizardFormActivity form = controller.get();
+            startOral(form, "continuing", LocalDate.parse("2026-12-13"));
+            change(form, DAYS, "20");
+            AlertDialog dialog = openCalendar(form);
+            assertEquals(List.of("30-12-2026", "31-12-2026"), selectableDays(dialog));
+            assertFalse(day(dialog, "29-12-2026").isEnabled());
+            assertTrue(hasText(dialog, copy("December 2026", "Desemba 2026")));
+            navigate(dialog, copy("Next month", "Mwezi ujao"));
+            assertTrue(hasText(dialog, copy("January 2027", "Januari 2027")));
+            assertEquals(List.of("01-01-2027", "02-01-2027"), selectableDays(dialog));
+            assertFalse(day(dialog, "03-01-2027").isEnabled());
+            assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+            day(dialog, "02-01-2027").performClick();
+            navigate(dialog, copy("Next month", "Mwezi ujao"));
+            assertTrue(selectableDays(dialog).isEmpty());
+            navigate(dialog, copy("Previous month", "Mwezi uliopita"));
+            assertTrue(day(dialog, "02-01-2027").isSelected());
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            idleMainLooper();
+            assertEquals("02-01-2027", field(save(form), APPOINTMENT).getString("value"));
+        }
     }
 
-    private static LocalDate dateAt(long millis) {
-        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate();
+    private static void assertWindow(KvpJsonWizardFormActivity form, String earliest, String latest) {
+        AlertDialog dialog = openCalendar(form);
+        var expected = new ArrayList<String>();
+        for (LocalDate day = LocalDate.parse(earliest); !day.isAfter(LocalDate.parse(latest)); day = day.plusDays(1)) {
+            expected.add(FORM_DATE.format(day));
+        }
+        assertEquals(expected, selectableDays(dialog));
+        dialog.dismiss();
+    }
+
+    static void chooseAppointment(KvpJsonWizardFormActivity form, LocalDate date) {
+        AlertDialog dialog = openCalendar(form);
+        String wanted = FORM_DATE.format(date);
+        if (calendarViews(dialog).stream().noneMatch(view -> describesDay(view, wanted))) {
+            boolean sw = "sw".equals(com.vijay.jsonwizard.utils.NativeFormLangUtils.getLanguage(form));
+            navigate(dialog, sw ? "Mwezi ujao" : "Next month");
+        }
+        Button button = day(dialog, wanted);
+        assertTrue(button.isEnabled());
+        button.performClick();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        idleMainLooper();
+    }
+
+    private static AlertDialog openCalendar(KvpJsonWizardFormActivity form) {
+        assertTrue(input(form, APPOINTMENT).performClick());
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dialog);
+        assertTrue(dialog.isShowing());
+        return dialog;
+    }
+
+    private static List<String> selectableDays(AlertDialog dialog) {
+        var selected = new ArrayList<String>();
+        for (View view : calendarViews(dialog)) {
+            if (view instanceof Button && view.isEnabled() && view.getContentDescription() != null) {
+                String[] description = view.getContentDescription().toString().split(", ");
+                if (description.length == 2) {
+                    selected.add(description[1]);
+                }
+            }
+        }
+        return selected;
+    }
+
+    private static Button day(AlertDialog dialog, String wanted) {
+        return (Button) calendarViews(dialog).stream().filter(view -> describesDay(view, wanted))
+                .findFirst().orElseThrow();
+    }
+
+    private static boolean describesDay(View view, String wanted) {
+        return view.getContentDescription() != null && view.getContentDescription().toString().endsWith(", " + wanted);
+    }
+
+    private static String weekdayHeadings(AlertDialog dialog) {
+        var names = new ArrayList<String>();
+        for (View view : calendarViews(dialog)) {
+            if (view instanceof TextView && ((TextView) view).getText().toString().matches("[A-Za-z]{3}")) {
+                if (!(view instanceof Button)) {
+                    names.add(((TextView) view).getText().toString());
+                }
+            }
+        }
+        return String.join("/", names);
+    }
+
+    private static boolean hasText(AlertDialog dialog, String text) {
+        return calendarViews(dialog).stream().anyMatch(view -> view instanceof TextView
+                && text.contentEquals(((TextView) view).getText()));
+    }
+
+    private static void navigate(AlertDialog dialog, String description) {
+        calendarViews(dialog).stream().filter(view -> description.equals(view.getContentDescription()))
+                .findFirst().orElseThrow().performClick();
+    }
+
+    private static List<View> calendarViews(AlertDialog dialog) {
+        var views = new ArrayList<View>();
+        addViews(dialog.getWindow().getDecorView(), views);
+        return views;
+    }
+
+    private static void addViews(View view, List<View> views) {
+        views.add(view);
+        if (view instanceof ViewGroup) {
+            var group = (ViewGroup) view;
+            for (int index = 0; index < group.getChildCount(); index++) {
+                addViews(group.getChildAt(index), views);
+            }
+        }
     }
 
     @Test

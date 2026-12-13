@@ -49,7 +49,6 @@
     "encounter_location": ""
   },
   "global": {
-    "prep_supplied_appointment_guidance": "{{prep_supplied_appointment_guidance}}",
     "prep_supplied_appointment_range_error": "{{prep_supplied_appointment_range_error}}",
     "next_visit_date_future": "{{next_visit_date_future}}",
     "prep_appointment_correct_supply": "{{prep_appointment_correct_supply}}",

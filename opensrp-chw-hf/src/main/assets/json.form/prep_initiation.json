@@ -998,6 +998,18 @@
         }
       },
       {
+        "key": "prep_oral_dispensing_date_help",
+        "type": "label",
+        "text": "{{prep_oral_dispensing_date_help}}",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "prep_dispensing_date",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1019,9 +1031,43 @@
         }
       },
       {
-        "key": "prep_oral_dispensing_date_help",
+        "key": "next_visit_date",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "next_visit_date",
+        "type": "date_picker",
+        "hint": "{{prep_initiation_next_visit_date}}",
+        "expanded": false,
+        "min_date": "today",
+        "max_date": "today+1y",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_initiation_next_visit_date_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        },
+        "constraints": [
+          {
+            "type": "date",
+            "ex": "greaterThanEqualTo(., step2:minimum_date_for_next_visit)",
+            "err": "{{prep_initiation_next_visit_date_range}}"
+          },
+          {
+            "type": "date",
+            "ex": "lessThanEqualTo(., step2:maximum_date_for_next_visit)",
+            "err": "{{prep_initiation_next_visit_date_range}}"
+          }
+        ]
+      },
+      {
+        "key": "prep_oral_appointment_empty_days",
         "type": "label",
-        "text": "{{prep_oral_dispensing_date_help}}",
+        "text": "{{prep_oral_appointment_empty_days}}",
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -1418,40 +1464,6 @@
             }
           }
         }
-      },
-      {
-        "key": "next_visit_date",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "next_visit_date",
-        "type": "date_picker",
-        "hint": "{{prep_initiation_next_visit_date}}",
-        "expanded": false,
-        "min_date": "today",
-        "max_date": "today+1y",
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_initiation_next_visit_date_required}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_initiation_relevance.yml"
-            }
-          }
-        },
-        "constraints": [
-          {
-            "type": "date",
-            "ex": "greaterThanEqualTo(., step2:minimum_date_for_next_visit)",
-            "err": "{{prep_initiation_next_visit_date_range}}"
-          },
-          {
-            "type": "date",
-            "ex": "lessThanEqualTo(., step2:maximum_date_for_next_visit)",
-            "err": "{{prep_initiation_next_visit_date_range}}"
-          }
-        ]
       }
     ]
   }

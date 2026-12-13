@@ -136,7 +136,8 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
                 ? "yes".equals(completionAnswer) || "no".equals(completionAnswer)
                 : StringUtils.isNotBlank(completionAnswer);
         if (suppliedAppointment != null) {
-            complete = complete && suppliedAppointment.hasSavedDate() && suppliedAppointment.allows(appointment);
+            complete = complete && suppliedAppointment.hasSavedDate()
+                    && (suppliedAppointment.initiationOwnsDate() || suppliedAppointment.allows(appointment));
         } else if (needsAppointment) {
             complete = complete && StringUtils.isNotBlank(appointment);
         }

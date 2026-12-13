@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Choose the oral PrEP next visit in Initiation using a localized four-day calendar and weekday display (Facility #371, UCSW-526).
+
 - Carry confirmed pills left into the four-day oral PrEP appointment window and save the applicable fewer-pills reason (Facility #370, UCSW-525).
 
 - Correct the PrEP profile back caption and use the same English breastfeeding wording in PrEP Registration and MARP (Facility #377, UCSW-520).

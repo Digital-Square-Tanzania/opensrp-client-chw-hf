@@ -73,6 +73,14 @@ public final class PrEPOralDispensingInputs {
         watch(days, this::daysChanged);
         watch(pills, this::pillsChanged);
         if (supplyWindowEnabled) {
+            LocalDate savedDay = PrEPOralAppointmentPicker.selectedDay(appointment);
+            if (savedDay != null) {
+                appointment.setText(PrEPOralAppointmentPicker.displayDay(savedDay, copy));
+            }
+            appointment.setOnLongClickListener(view -> {
+                clearAppointment();
+                return true;
+            });
             prefillPillsLeft();
             watch(left, () -> {
                 clearAppointment();
@@ -113,12 +121,6 @@ public final class PrEPOralDispensingInputs {
         }
     }
 
-    public void keepAppointmentDay() {
-        if (supplyWindowEnabled && appointment.isShown()) {
-            appointment.setTag(R.id.locale_independent_value, text(appointment));
-        }
-    }
-
     public void validate(JsonFormFragmentView fragment, Map<String, ValidationStatus> invalid, String prefix) {
         addError(fragment, invalid, prefix + DAYS, days, daysError());
         addError(fragment, invalid, prefix + PILLS, pills, pillsError());
@@ -131,7 +133,9 @@ public final class PrEPOralDispensingInputs {
                     StringUtils.isBlank(text(specify)) ? copy.getString("prep_oral_fewer_pills_specify_required") : null);
             if (appointment.isShown() && appointment.length() > 0) {
                 PrEPAppointmentWindow window = currentWindow(api);
-                if (window == null || !window.allows(PrEPScreeningHivHistory.parseFormDate(text(appointment)))) {
+                LocalDate day = PrEPOralAppointmentPicker.selectedDay(appointment);
+                if (window == null || !window.allows(day)
+                        || !PrEPOralAppointmentPicker.displayDay(day, copy).equals(text(appointment))) {
                     addError(fragment, invalid, prefix + DATE_FIELD, appointment, copy.getString(PrEPOralSupply.WINDOW_ERROR));
                 }
             }
@@ -274,8 +278,8 @@ public final class PrEPOralDispensingInputs {
     }
 
     private void clearAppointment() {
-        clearInput(appointment, DATE_FIELD);
         appointment.setTag(R.id.locale_independent_value, "");
+        clearInput(appointment, DATE_FIELD);
     }
 
     private void clearInput(EditText input, String key) {

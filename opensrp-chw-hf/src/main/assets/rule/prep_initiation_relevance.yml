@@ -119,6 +119,16 @@ condition: "step1_prep_status != '' && step1_prep_status != 'discontinued_quit' 
 actions:
   - "isRelevant = true "
 ---
+name: step2_prep_oral_appointment_empty_days
+description: Show next-visit help before oral days are entered
+priority: 1
+condition: "global_prep_oral_supply_window == true
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes' && step2_prep_days_supplied == ''"
+actions:
+  - "isRelevant = true "
+---
 name: step2_prep_adherence
 description: step2_prep_adherence
 priority: 1

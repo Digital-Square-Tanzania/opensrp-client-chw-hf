@@ -1766,7 +1766,7 @@ public class PrEPCreatininePendingFormTest {
                 assertTrue(visibleText(reopened.form(), check));
             }
             Visit oral = assertIssue348OralSave(screening, "medicines_not_screened", "prep_crcl_medicines_check", check);
-            Visit appointment = saveIssue348Appointment(oral);
+            Visit appointment = saveOtherServicesWithoutReplacingInitiationAppointment(oral);
             assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(appointment));
             Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
             assertEquals(oral.getVisitId(), submitted.getVisitId());
@@ -2621,16 +2621,16 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void issue370SavesAndReopensTheExactOralSupplyInEnglish() throws Exception {
-        assertIssue370SavedSupply("en");
+    public void issue371SavesAndReopensTheExactOralSupplyInEnglish() throws Exception {
+        assertIssue371SavedSupply("en");
     }
 
     @Test
-    public void issue370SavesAndReopensTheExactOralSupplyInKiswahili() throws Exception {
-        assertIssue370SavedSupply("sw");
+    public void issue371SavesAndReopensTheExactOralSupplyInKiswahili() throws Exception {
+        assertIssue371SavedSupply("sw");
     }
 
-    private void assertIssue370SavedSupply(String language) throws Exception {
+    private void assertIssue371SavedSupply(String language) throws Exception {
         addSavedFollowUpColumns();
         Instant now = Instant.now();
         Instant last = now.minusSeconds(29 * 86400L);
@@ -2683,7 +2683,7 @@ public class PrEPCreatininePendingFormTest {
                 select(form, "prep_oral_fewer_pills_reason", "other");
                 PrEPOralDispensingFormTest.change(form, "prep_oral_fewer_pills_specify", "Synthetic reason");
                 PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "30");
-                PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date", today.plusDays(29));
+                PrEPOralDispensingFormTest.chooseAppointment(form, today.plusDays(29));
                 JSONObject valid = PrEPPreferredTypeFormTest.save(form);
 
                 var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, visit.host, "visitInteractor");
@@ -2731,10 +2731,13 @@ public class PrEPCreatininePendingFormTest {
                 assertTrue(widget(form, RadioButton.class, "prep_oral_fewer_pills_reason", "other").isChecked());
                 assertEquals("Synthetic reason",
                         PrEPOralDispensingFormTest.input(form, "prep_oral_fewer_pills_specify").getText().toString());
-                assertEquals(answer(saved, "next_visit_date"),
-                        PrEPOralDispensingFormTest.input(form, "next_visit_date").getText().toString());
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertTrue(appointment.getText().toString().endsWith(", " + answer(saved, "next_visit_date")));
+                assertEquals(answer(saved, "next_visit_date"), appointment.getTag(
+                        com.vijay.jsonwizard.R.id.locale_independent_value));
             }
         }
+        saved = saveOtherServicesWithoutReplacingInitiationAppointment(saved);
         assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
         Visit posted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
         assertEquals(saved.getVisitId(), posted.getVisitId());
@@ -2746,6 +2749,7 @@ public class PrEPCreatininePendingFormTest {
         for (String key : List.of("prep_oral_pills_left", "prep_oral_fewer_pills_reason", "prep_oral_fewer_pills_specify")) {
             assertEquals(answer(posted, key), postedDetails.get(key).get(0).getDetails());
         }
+        assertEquals(day.plusDays(29).toString(), postedDetails.get("next_visit_date").get(0).getDetails());
     }
 
     @Test
@@ -2776,8 +2780,7 @@ public class PrEPCreatininePendingFormTest {
                     PrEPOralDispensingFormTest.change(form, "prep_pills_number", pills);
                 }
                 if (PrEPOralDispensingFormTest.input(form, "next_visit_date").isShown()) {
-                    PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date",
-                            clinicDate.plusDays(184));
+                    PrEPOralDispensingFormTest.chooseAppointment(form, clinicDate.plusDays(184));
                 }
                 JSONObject result = PrEPPreferredTypeFormTest.save(form);
                 assertEquals(clinicDate.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")),
@@ -2882,7 +2885,7 @@ public class PrEPCreatininePendingFormTest {
             assertTrue("No side effects was selected", noSideEffects.isChecked());
             PrEPScreeningPresentationTest.settle(form);
             if (widget(form, EditText.class, "next_visit_date", null).isShown()) {
-                PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date", today.plusDays(29));
+                PrEPOralDispensingFormTest.chooseAppointment(form, today.plusDays(29));
             }
             PrEPPreferredTypeFormTest.save(form);
             String previous = screening.submission();
@@ -2899,7 +2902,7 @@ public class PrEPCreatininePendingFormTest {
         }
     }
 
-    private Visit saveIssue348Appointment(Visit oral) throws Exception {
+    private Visit saveOtherServicesWithoutReplacingInitiationAppointment(Visit oral) throws Exception {
         var interactor = draftInteractor(oral);
         var context = RuntimeEnvironment.getApplication();
         var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(oral.getVisitId()));
@@ -2919,8 +2922,18 @@ public class PrEPCreatininePendingFormTest {
         var returned = new JSONObject(prepared.toString());
         String appointment = answer(oral, "next_visit_date");
         var date = getFieldJSONObject(returned.getJSONObject("step1").getJSONArray("fields"), "next_visit_date");
-        assertNotNull("Other Services appointment field", date);
-        date.put("value", appointment).put("is_visible", true);
+        if (supply.initiationOwnsDate()) {
+            assertNull("Initiation-owned appointment is absent from Other Services", date);
+            assertNull(getFieldJSONObject(returned.getJSONObject("step1").getJSONArray("fields"),
+                    "prep_appointment_guidance"));
+            var condoms = getFieldJSONObject(returned.getJSONObject("step1").getJSONArray("fields"), "condoms_given");
+            if (condoms != null) {
+                condoms.put("value", "no").put("is_visible", true);
+            }
+        } else {
+            assertNotNull("Legacy Other Services appointment", date);
+            date.put("value", appointment).put("is_visible", true);
+        }
         var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
         var submission = new AtomicReference<String>();
         interactor.saveCard(Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES, prepared.toString(), returned.toString(),

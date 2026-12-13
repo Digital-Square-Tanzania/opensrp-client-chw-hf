@@ -97,9 +97,6 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         JsonApi api = formFragment.getJsonApi();
         clearNotScreenedCreatinineDate(api);
         PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
-        if (oralDispensingInputs != null) {
-            oralDispensingInputs.keepAppointmentDay();
-        }
         super.validateAndWriteValues();
         if (oralDispensingInputs != null) {
             oralDispensingInputs.validate(formFragment, getInvalidFields(), Utils.getFieldKeyPrefix(mStepName, getStepTitle()));
@@ -250,8 +247,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
             ResourceBundle copy = ResourceBundle.getBundle("prep_initiation", locale);
             formInteractor = new JsonFormInteractor(formInteractor.map);
-            formInteractor.map.put("date_picker", new PrEPOralAppointmentPicker(formFragment.getJsonApi(),
-                    copy.getString("prep_oral_supply_required")));
+            formInteractor.map.put("date_picker", new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
         }
         final JsonFormInteractor stepInteractor = formInteractor;
         try {
