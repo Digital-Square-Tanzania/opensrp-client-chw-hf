@@ -277,6 +277,8 @@ public class MarpPrepRegistrationReadbackTest {
         Visit amendment = visit(KVP_BIO_MEDICAL_SERVICE_VISIT, 26, "negative");
         amendment.setFormSubmissionId(revision);
         amendment.setProcessed(false);
+        amendment.setCreatedAt(original.getDate());
+        amendment.setUpdatedAt(TODAY.getTime());
         amendment.setJson(amended.toString());
         amendment.setPreProcessedJson(staged.toString());
         MarpBiomedicalVisitRevisions.replaceLocal(visits, original, amendment, amendedEvent);
