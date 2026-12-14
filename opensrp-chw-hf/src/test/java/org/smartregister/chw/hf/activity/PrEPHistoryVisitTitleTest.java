@@ -25,6 +25,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.ParameterizedRobolectricTestRunner;
 import org.robolectric.Robolectric;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.annotation.Config;
 import org.smartregister.chw.anc.AncLibrary;
 import org.smartregister.chw.anc.domain.Visit;
@@ -36,7 +37,6 @@ import org.smartregister.chw.hf.activity.PrEPPreferenceHistoryTest.HistoryActivi
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.util.LangUtils;
 
-import java.lang.reflect.Field;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,6 +52,13 @@ public class PrEPHistoryVisitTitleTest {
     private static final long FIRST_VISIT = 1_800_000_000_000L;
     private static final long DAY = 86_400_000L;
 
+    private final String language;
+    private final String initial;
+    private final String followUp;
+    private final String restart;
+    private final String notInitiatedReason;
+    private AncLibrary previousAncLibrary;
+
     @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
     public static Object[][] languages() {
         return new Object[][]{
@@ -60,13 +67,6 @@ public class PrEPHistoryVisitTitleTest {
                         "Hudhurio la Kuanza Tena PrEP", "Dawa zimeisha"},
         };
     }
-
-    private final String language;
-    private final String initial;
-    private final String followUp;
-    private final String restart;
-    private final String notInitiatedReason;
-    private AncLibrary previousAncLibrary;
 
     public PrEPHistoryVisitTitleTest(String language, String initial, String followUp, String restart,
                                     String notInitiatedReason) {
@@ -277,10 +277,8 @@ public class PrEPHistoryVisitTitleTest {
     }
 
     private static AncLibrary swapAncLibrary(AncLibrary library) throws ReflectiveOperationException {
-        Field instance = AncLibrary.class.getDeclaredField("instance");
-        instance.setAccessible(true);
-        AncLibrary previous = (AncLibrary) instance.get(null);
-        instance.set(null, library);
+        AncLibrary previous = ReflectionHelpers.getStaticField(AncLibrary.class, "instance");
+        ReflectionHelpers.setStaticField(AncLibrary.class, "instance", library);
         return previous;
     }
 }

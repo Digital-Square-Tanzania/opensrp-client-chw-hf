@@ -422,33 +422,41 @@ public class PrEPScreeningPresentationTest {
                 assertEquals(sw ? "Uzito wa mteja (kg)" : "Client weight (kg)", weight.getString("hint"));
                 assertEquals(required, weight.getJSONObject("v_required").getString("err"));
                 answerOrdinaryEligibility(activity);
-                for (String valid : List.of("10", "30", "34.9", "35", "35.0", "35.1", "65", "300", "35.0")) {
-                    enter(activity, "client_weight", valid);
-                    assertEquals(valid, weight.getString("value"));
-                    if ("65".equals(valid)) {
-                        assertTrue(row(activity, "kidney_disease").isShown());
-                    }
-                    boolean passes = List.of("35", "35.0", "35.1", "65", "300").contains(valid);
-                    assertEquals(valid, passes ? "yes" : "no", field(activity, "should_initiate").getString("value"));
-                    assertEquals(valid, passes, row(activity, "acute_hiv").isShown());
-                    assertEquals(valid, passes, row(activity, "prompt_for_prep_eligibility").isShown());
-                    assertEquals(valid, !passes, row(activity, "prompt_for_prep_ineligibility").isShown());
-                }
-
-                for (String invalid : List.of("", "9", "301", "6500")) {
-                    enter(activity, "client_weight", "60");
-                    settle(activity);
-                    assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
-                    enter(activity, "client_weight", invalid);
-                    settle(activity);
-                    assertFalse(invalid, row(activity, "acute_hiv").isShown());
-                    assertFalse(invalid, row(activity, "prompt_for_prep_eligibility").isShown());
-                    assertFalse(invalid, row(activity, "prompt_for_prep_ineligibility").isShown());
-                    String decision = field(activity, "should_initiate").optString("value");
-                    assertFalse("yes".equals(decision) || "no".equals(decision));
-                    assertRejected(activity, "client_weight", invalid.isEmpty() ? required : outOfRange);
-                }
+                checkValidWeights(activity, weight);
+                checkInvalidWeights(activity, required, outOfRange);
             }
+        }
+    }
+
+    private void checkValidWeights(KvpJsonWizardFormActivity activity, JSONObject weight) throws Exception {
+        for (String valid : List.of("10", "30", "34.9", "35", "35.0", "35.1", "65", "300", "35.0")) {
+            enter(activity, "client_weight", valid);
+            assertEquals(valid, weight.getString("value"));
+            if ("65".equals(valid)) {
+                assertTrue(row(activity, "kidney_disease").isShown());
+            }
+            boolean passes = List.of("35", "35.0", "35.1", "65", "300").contains(valid);
+            assertEquals(valid, passes ? "yes" : "no", field(activity, "should_initiate").getString("value"));
+            assertEquals(valid, passes, row(activity, "acute_hiv").isShown());
+            assertEquals(valid, passes, row(activity, "prompt_for_prep_eligibility").isShown());
+            assertEquals(valid, !passes, row(activity, "prompt_for_prep_ineligibility").isShown());
+        }
+    }
+
+    private void checkInvalidWeights(KvpJsonWizardFormActivity activity, String required, String outOfRange)
+            throws Exception {
+        for (String invalid : List.of("", "9", "301", "6500")) {
+            enter(activity, "client_weight", "60");
+            settle(activity);
+            assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
+            enter(activity, "client_weight", invalid);
+            settle(activity);
+            assertFalse(invalid, row(activity, "acute_hiv").isShown());
+            assertFalse(invalid, row(activity, "prompt_for_prep_eligibility").isShown());
+            assertFalse(invalid, row(activity, "prompt_for_prep_ineligibility").isShown());
+            String decision = field(activity, "should_initiate").optString("value");
+            assertFalse("yes".equals(decision) || "no".equals(decision));
+            assertRejected(activity, "client_weight", invalid.isEmpty() ? required : outOfRange);
         }
     }
 

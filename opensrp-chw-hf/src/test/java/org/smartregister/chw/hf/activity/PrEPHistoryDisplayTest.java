@@ -109,15 +109,15 @@ public class PrEPHistoryDisplayTest {
     @Test
     @Config(qualifiers = "sw")
     public void groupsTheSelectedEnglishVisitInFormOrder() throws Exception {
-        verifyGroups("en", "PrEP Visit Type", "PrEP Screening", "PrEP Initiation", "PrEP Other Services",
+        verifyGroups("en", List.of("PrEP Visit Type", "PrEP Screening", "PrEP Initiation", "PrEP Other Services"),
                 "Diabetes screening", "Client weight (kg)", "Nephrotoxic", "No", "None");
     }
 
     @Test
     @Config(qualifiers = "en")
     public void groupsTheSelectedKiswahiliVisitInFormOrder() throws Exception {
-        verifyGroups("sw", "Aina ya Hudhurio la PrEP", "Uchunguzi wa ustahili wa dawa kinga",
-                "Kuanzisha dawa kinga (PrEP)", "Huduma nyingine za PrEP",
+        verifyGroups("sw", List.of("Aina ya Hudhurio la PrEP", "Uchunguzi wa ustahili wa dawa kinga",
+                "Kuanzisha dawa kinga (PrEP)", "Huduma nyingine za PrEP"),
                 "Uchunguzi wa Kisukari", "Uzito wa mteja (kg)", "dawa zinazoathiri figo", "Hapana", "Hakuna");
     }
 
@@ -179,8 +179,8 @@ public class PrEPHistoryDisplayTest {
                 .collect(Collectors.toList());
     }
 
-    private void verifyGroups(String language, String visitType, String screening, String initiation,
-                              String otherServices, String diabetes, String weight, String nephrotoxic, String no, String none)
+    private void verifyGroups(String language, List<String> headings, String diabetes, String weight,
+                              String nephrotoxic, String no, String none)
             throws Exception {
         Visit partial = seed("older", VISIT_TIME, observation("condoms_given", "yes"),
                 observation("prep_preferred_type", "oral_prep"), observation("visit_type", "new_client"),
@@ -212,15 +212,15 @@ public class PrEPHistoryDisplayTest {
         List<String> fullRows = details(cards.getChildAt(0));
         List<String> partialRows = details(cards.getChildAt(1));
         System.out.println(language + " full " + fullRows + " partial " + partialRows);
-        assertEquals(List.of(visitType, screening, initiation, otherServices),
+        assertEquals(headings,
                 fullRows.stream().filter(row -> !row.contains("\n")).collect(Collectors.toList()));
-        assertEquals(List.of(visitType, initiation),
+        assertEquals(List.of(headings.get(0), headings.get(2)),
                 partialRows.stream().filter(row -> !row.contains("\n")).collect(Collectors.toList()));
         assertTrue(fullRows.toString(), position(fullRows, diabetes) < position(fullRows, weight));
         assertTrue(position(fullRows, weight) < position(fullRows, nephrotoxic));
-        assertTrue(position(fullRows, "09-12-2026") < fullRows.indexOf(initiation));
+        assertTrue(position(fullRows, "09-12-2026") < fullRows.indexOf(headings.get(2)));
         assertTrue(position(fullRows, "12-12-2026") < position(fullRows, "11-01-2027"));
-        assertTrue(position(fullRows, "11-01-2027") < fullRows.indexOf(otherServices));
+        assertTrue(position(fullRows, "11-01-2027") < fullRows.indexOf(headings.get(3)));
         assertEquals(1, fullRows.stream().filter(row -> row.endsWith("\n11-01-2027")).count());
         assertTrue(fullRows.stream().anyMatch(row -> row.endsWith("\n" + no)));
         assertTrue(fullRows.stream().anyMatch(row -> row.endsWith("\n" + none)));

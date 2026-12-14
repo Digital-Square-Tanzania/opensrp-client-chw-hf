@@ -33,10 +33,7 @@ public final class PrEPScreeningHepatitis {
         for (String virus : new String[]{"hbv", "hcv"}) {
             String type = resultType(virus);
             String linkKey = PrEPMarpHepatitis.key(type);
-            String existingLink = PrEPCarriedAnswers.detail(saved, linkKey);
-            if (!existingLink.isEmpty()) {
-                form.put(linkKey, existingLink);
-            }
+            boolean hasSavedLink = restoreSavedLink(form, saved, linkKey);
             if (source == null) {
                 continue;
             }
@@ -44,15 +41,10 @@ public final class PrEPScreeningHepatitis {
             String tested = PrEPCarriedAnswers.answer(source, type + "_testing");
             String resultGiven = PrEPCarriedAnswers.answer(source, type + "_result_given");
             String result = PrEPCarriedAnswers.answer(source, type + "_result");
-            if (!isResult(result)) {
-                result = "";
-            }
+            result = validResultOrEmpty(result);
             PrEPMarpHepatitis.Source specimen = null;
             if ("yes".equals(tested)) {
-                specimen = PrEPMarpHepatitis.sameDay(db, clientId, type, day.getTime(), day.getTimeZone());
-                if (specimen != null && !specimen.rowId.equals(sourceVisit.getVisitId() + "-" + type)) {
-                    specimen = null;
-                }
+                specimen = exactSourceSpecimen(db, sourceVisit, clientId, type, day);
                 // A verified result entered on the exact waiting specimen can complete the panel.
                 if (!"yes".equals(resultGiven) && specimen != null && isResult(specimen.result)) {
                     resultGiven = "yes";
@@ -64,33 +56,66 @@ public final class PrEPScreeningHepatitis {
                 continue;
             }
 
-            if (!"yes".equals(resultGiven) && !"no".equals(resultGiven)) {
-                resultGiven = "";
-            }
+            resultGiven = normalizedResultGiven(resultGiven);
             if (!"yes".equals(resultGiven)) {
                 result = "";
             }
-            if ("yes".equals(tested) && (resultGiven.isEmpty() || "yes".equals(resultGiven) && result.isEmpty())
-                    && !PrEPCarriedAnswers.answer(saved, virus + "_result_given").isEmpty()) {
-                // An incomplete upstream edit cannot clear a result already saved in Screening.
+            if (wouldClearSavedResult(saved, virus, tested, resultGiven, result)) {
                 continue;
             }
-            String revision = source.getFormSubmissionId();
-            if (specimen != null) {
-                revision += ":" + specimen.revision;
-            }
+            String revision = sourceRevision(source, specimen);
             String[] keys = keys(virus);
             boolean filled = PrEPCarriedAnswers.offer(form, fields, saved, details, revision,
-                    keys, new String[]{tested, resultGiven, result}, !existingLink.isEmpty());
+                    keys, new String[]{tested, resultGiven, result}, hasSavedLink);
             if (!filled) {
                 continue;
             }
-            global.put("should_record_" + virus + "_tests", true);
-            form.remove(linkKey);
-            if (specimen != null && ("no".equals(resultGiven)
-                    || ("yes".equals(resultGiven) && specimen.result.equals(result)))) {
-                form.put(linkKey, specimen.link());
-            }
+            applyCarriedLink(form, global, virus, linkKey, resultGiven, result, specimen);
+        }
+    }
+
+    private static boolean restoreSavedLink(JSONObject form, Event saved, String linkKey) throws JSONException {
+        String existingLink = PrEPCarriedAnswers.detail(saved, linkKey);
+        if (!existingLink.isEmpty()) {
+            form.put(linkKey, existingLink);
+        }
+        return !existingLink.isEmpty();
+    }
+
+    private static String sourceRevision(Event source, PrEPMarpHepatitis.Source specimen) {
+        String revision = source.getFormSubmissionId();
+        if (specimen != null) {
+            revision += ":" + specimen.revision;
+        }
+        return revision;
+    }
+
+    private static PrEPMarpHepatitis.Source exactSourceSpecimen(SQLiteDatabase db, Visit sourceVisit,
+                                                                String clientId, String type, Calendar day) {
+        PrEPMarpHepatitis.Source specimen = PrEPMarpHepatitis.sameDay(db, clientId, type,
+                day.getTime(), day.getTimeZone());
+        return specimen == null || specimen.rowId.equals(sourceVisit.getVisitId() + "-" + type) ? specimen : null;
+    }
+
+    private static String normalizedResultGiven(String resultGiven) {
+        return "yes".equals(resultGiven) || "no".equals(resultGiven) ? resultGiven : "";
+    }
+
+    private static boolean wouldClearSavedResult(Event saved, String virus, String tested, String resultGiven,
+                                                  String result) {
+        // An incomplete upstream edit cannot clear a result already saved in Screening.
+        return "yes".equals(tested) && (resultGiven.isEmpty() || "yes".equals(resultGiven) && result.isEmpty())
+                && !PrEPCarriedAnswers.answer(saved, virus + "_result_given").isEmpty();
+    }
+
+    private static void applyCarriedLink(JSONObject form, JSONObject global, String virus, String linkKey,
+                                         String resultGiven, String result, PrEPMarpHepatitis.Source specimen)
+            throws JSONException {
+        global.put("should_record_" + virus + "_tests", true);
+        form.remove(linkKey);
+        if (specimen != null && ("no".equals(resultGiven)
+                || ("yes".equals(resultGiven) && specimen.result.equals(result)))) {
+            form.put(linkKey, specimen.link());
         }
     }
 
@@ -115,6 +140,10 @@ public final class PrEPScreeningHepatitis {
                 target.getDetails().remove(linkKey);
             }
         }
+    }
+
+    private static String validResultOrEmpty(String result) {
+        return isResult(result) ? result : "";
     }
 
     private static boolean isResult(String value) {
@@ -142,15 +171,20 @@ public final class PrEPScreeningHepatitis {
             if (StringUtils.isBlank(existing) && !hasAnswer(savedCard, testedKey)) {
                 continue;
             }
-            String returnedKey = virus + "_result_given";
-            if (!sameAnswer(prepared, saved, testedKey) || !sameAnswer(prepared, saved, returnedKey)
-                    || ("yes".equals(CoreJsonFormUtils.getValue(prepared, returnedKey))
-                    && !sameAnswer(prepared, saved, virus + "_results"))) {
-                throw new IllegalStateException("A linked MARP specimen cannot be changed from PrEP Screening");
-            }
+            requireUnchangedLinkedResult(virus, prepared, saved, testedKey);
             if (StringUtils.isBlank(existing)) {
                 visit.addDetails(key, selected);
             }
+        }
+    }
+
+    private static void requireUnchangedLinkedResult(String virus, JSONObject prepared, JSONObject saved,
+                                                     String testedKey) {
+        String returnedKey = virus + "_result_given";
+        if (!sameAnswer(prepared, saved, testedKey) || !sameAnswer(prepared, saved, returnedKey)
+                || ("yes".equals(CoreJsonFormUtils.getValue(prepared, returnedKey))
+                && !sameAnswer(prepared, saved, virus + "_results"))) {
+            throw new IllegalStateException("A linked MARP specimen cannot be changed from PrEP Screening");
         }
     }
 

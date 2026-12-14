@@ -211,14 +211,7 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
                                    PrepCreatinineResults.Selection exact, String projectedResult, boolean waiting) {
         holder.testType.setText(localized.getString(R.string.prep_creatinine_test_type));
 
-        String day = exact == null ? null : exact.collectionLabel(null);
-        String identifier = exact == null ? null : exact.identifierLabel(null);
-        String details = day == null ? "" : localized.getString(R.string.prep_specimen_collection_date, day);
-        if (identifier != null) {
-            details += (details.isEmpty() ? "" : "\n")
-                    + localized.getString(R.string.prep_creatinine_specimen_identifier, identifier);
-        }
-        bindDate(holder, details);
+        bindCreatinineSpecimenDetails(holder, localized, exact);
 
         CharSequence display = projectedResult;
         // Legacy result forms stored a category key. Their threshold captions are the same in both languages.
@@ -232,20 +225,36 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
         } else if (exact != null && exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
             display = localized.getString(R.string.prep_creatinine_lab_confirmed_lost);
         } else if (exact != null && exact.result != null) {
-            SpannableStringBuilder reading = new SpannableStringBuilder(
-                    localized.getString(R.string.prep_creatinine_card_clearance, exact.result.displayedClearance()));
-            reading.setSpan(new StyleSpan(Typeface.BOLD), 0, reading.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            String serumReading = exact.result.serumReading();
-            if (serumReading != null) {
-                reading.append('\n').append(localized.getString(R.string.prep_serum_creatinine_result, serumReading));
-            }
-            String resultDay = exact.resultDateLabel();
-            if (resultDay != null) {
-                reading.append('\n').append(localized.getString(R.string.prep_creatinine_result_date, resultDay));
-            }
-            display = reading;
+            display = creatinineResultText(localized, exact);
         }
         holder.testResult.setText(display);
+    }
+
+    private void bindCreatinineSpecimenDetails(TestResultsViewProvider.RegisterViewHolder holder, Context localized,
+                                               PrepCreatinineResults.Selection exact) {
+        String day = exact == null ? null : exact.collectionLabel(null);
+        String identifier = exact == null ? null : exact.identifierLabel(null);
+        String details = day == null ? "" : localized.getString(R.string.prep_specimen_collection_date, day);
+        if (identifier != null) {
+            details += (details.isEmpty() ? "" : "\n")
+                    + localized.getString(R.string.prep_creatinine_specimen_identifier, identifier);
+        }
+        bindDate(holder, details);
+    }
+
+    private CharSequence creatinineResultText(Context localized, PrepCreatinineResults.Selection exact) {
+        SpannableStringBuilder reading = new SpannableStringBuilder(
+                localized.getString(R.string.prep_creatinine_card_clearance, exact.result.displayedClearance()));
+        reading.setSpan(new StyleSpan(Typeface.BOLD), 0, reading.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        String serumReading = exact.result.serumReading();
+        if (serumReading != null) {
+            reading.append('\n').append(localized.getString(R.string.prep_serum_creatinine_result, serumReading));
+        }
+        String resultDay = exact.resultDateLabel();
+        if (resultDay != null) {
+            reading.append('\n').append(localized.getString(R.string.prep_creatinine_result_date, resultDay));
+        }
+        return reading;
     }
 
     @Override

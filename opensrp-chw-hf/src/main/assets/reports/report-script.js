@@ -15,27 +15,26 @@ function loadData(reportKey, reportType, replaceRows = false) {
       element.innerHTML = data.nameValuePairs[key];
     }
   });
-    if(typeof data!== undefined && data !== ""){
-      const reportData = data.nameValuePairs.reportData.values;
-      const target = replaceRows ? document.createDocumentFragment() : tableBody;
+  if (typeof data !== undefined && data !== "") {
+    const reportData = data.nameValuePairs.reportData.values;
+    const target = replaceRows ? document.createDocumentFragment() : tableBody;
 
-      reportData.forEach((dataPoint) => {
-          //append to the table body a row with data
-          const row = document.createElement("tr");
-          const dataPointKeys = Object.keys(dataPoint.nameValuePairs);
-          dataPointKeys.forEach((key) => {
-              const cell = document.createElement("td");
-              cell.innerHTML = dataPoint.nameValuePairs[key];
-              row.appendChild(cell);
-          }
-          );
-          target.appendChild(row);
+    reportData.forEach((dataPoint) => {
+      //append to the table body a row with data
+      const row = document.createElement("tr");
+      const dataPointKeys = Object.keys(dataPoint.nameValuePairs);
+      dataPointKeys.forEach((key) => {
+        const cell = document.createElement("td");
+        cell.innerHTML = dataPoint.nameValuePairs[key];
+        row.appendChild(cell);
       });
-      if (replaceRows) {
-        tableBody.textContent = "";
-        tableBody.appendChild(target);
-      }
+      target.appendChild(row);
+    });
+    if (replaceRows) {
+      tableBody.textContent = "";
+      tableBody.appendChild(target);
     }
+  }
   reportPeriod.innerHTML = Android.getDataPeriod(reportKey);
   reportingFacility.innerHTML = Android.getReportingFacility();
 }

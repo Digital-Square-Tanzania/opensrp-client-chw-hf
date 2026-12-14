@@ -249,31 +249,35 @@ public class KvpHtsActionHelper implements BaseKvpVisitAction.KvpVisitActionHelp
             if (savingSuggestion) {
                 MarpHtsSuggestion.removeFromPayload(form, hiv_status);
             }
-            // Discard the retired display control if returned by a form opened before the upgrade.
-            for (int i = fields.length() - 1; i >= 0; i--) {
-                if ("verify_marp_hts_suggestion".equals(fields.getJSONObject(i).optString("key"))) {
-                    fields.remove(i);
-                }
-            }
-            JSONObject ctcServices = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
-            JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
-            JSONObject date = JsonFormUtils.getFieldJSONObject(fields, MarpHts.TEST_DATE);
-            if (date != null && (!"yes".equals(testedHiv) || !MarpHts.isReceivedTestResult(hiv_status)
-                    || PrEPScreeningHivHistory.parseFormDate(date.optString(VALUE)) == null
-                    || PrEPScreeningHivHistory.isFutureDate(date.optString(VALUE), PrEPScreeningHivHistory.clinicDay()))) {
-                date.remove(VALUE);
-            }
-            if (!MarpHts.isPositiveResult(hiv_status)) {
-                ctcServices.remove(VALUE);
-            }
-            if (!MarpHts.isCtcEnrolled(ctcServices.optString(VALUE))) {
-                ctcNumber.remove(VALUE);
-            } else if (ctcNumber.has(VALUE)) {
-                ctcNumber.put(VALUE, MarpHts.formatCtcId(ctcNumber.getString(VALUE)));
-            }
+            prepareStandardPayload(fields);
             baseKvpVisitAction.setProcessedJsonPayload(form.toString());
         } catch (JSONException e) {
             Timber.e(e, "Unable to prepare the MARP HTS payload");
+        }
+    }
+
+    private void prepareStandardPayload(JSONArray fields) throws JSONException {
+        // Discard the retired display control if returned by a form opened before the upgrade.
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            if ("verify_marp_hts_suggestion".equals(fields.getJSONObject(i).optString("key"))) {
+                fields.remove(i);
+            }
+        }
+        JSONObject ctcServices = JsonFormUtils.getFieldJSONObject(fields, CTC_SERVICES);
+        JSONObject ctcNumber = JsonFormUtils.getFieldJSONObject(fields, CTC_NUMBER);
+        JSONObject date = JsonFormUtils.getFieldJSONObject(fields, MarpHts.TEST_DATE);
+        if (date != null && (!"yes".equals(testedHiv) || !MarpHts.isReceivedTestResult(hiv_status)
+                || PrEPScreeningHivHistory.parseFormDate(date.optString(VALUE)) == null
+                || PrEPScreeningHivHistory.isFutureDate(date.optString(VALUE), PrEPScreeningHivHistory.clinicDay()))) {
+            date.remove(VALUE);
+        }
+        if (!MarpHts.isPositiveResult(hiv_status)) {
+            ctcServices.remove(VALUE);
+        }
+        if (!MarpHts.isCtcEnrolled(ctcServices.optString(VALUE))) {
+            ctcNumber.remove(VALUE);
+        } else if (ctcNumber.has(VALUE)) {
+            ctcNumber.put(VALUE, MarpHts.formatCtcId(ctcNumber.getString(VALUE)));
         }
     }
 

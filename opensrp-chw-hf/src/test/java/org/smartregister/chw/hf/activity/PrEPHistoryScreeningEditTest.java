@@ -44,6 +44,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.smartregister.CoreLibrary;
@@ -70,12 +71,11 @@ import org.smartregister.sync.CloudantDataHandler;
 import org.smartregister.chw.kvp.util.AppExecutors;
 import org.smartregister.util.LangUtils;
 
-import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
@@ -97,7 +97,7 @@ public class PrEPHistoryScreeningEditTest {
     private final VisitDetailsRepository details = mock(VisitDetailsRepository.class);
     private final org.smartregister.chw.anc.repository.VisitRepository historyVisits =
             mock(org.smartregister.chw.anc.repository.VisitRepository.class);
-    private final Map<Field, Object> replacedSingletons = new HashMap<>();
+    private final List<Runnable> restoreSingletons = new ArrayList<>();
 
     @Before
     public void installRepositories() throws Exception {
@@ -138,16 +138,14 @@ public class PrEPHistoryScreeningEditTest {
     }
 
     @After
-    public void restoreRepositories() throws Exception {
-        for (var slot : replacedSingletons.entrySet()) {
-            slot.getKey().set(null, slot.getValue());
-        }
+    public void restoreRepositories() {
+        restoreSingletons.forEach(Runnable::run);
     }
 
-    private void replaceSingleton(Class<?> owner, String name, Object singleton) throws Exception {
-        Field slot = field(owner, name);
-        replacedSingletons.put(slot, slot.get(null));
-        slot.set(null, singleton);
+    private void replaceSingleton(Class<?> owner, String name, Object singleton) {
+        Object previous = ReflectionHelpers.getStaticField(owner, name);
+        restoreSingletons.add(() -> ReflectionHelpers.setStaticField(owner, name, previous));
+        ReflectionHelpers.setStaticField(owner, name, singleton);
     }
 
     @Test
@@ -361,7 +359,8 @@ public class PrEPHistoryScreeningEditTest {
     @Test
     public void ordinaryScreeningKeepsPressureWhenGlucoseIsCorrected() throws Exception {
         for (String language : List.of("en", "sw")) {
-            saveOrdinaryScreeningAfterVisitType(language, false, true);
+            Visit saved = saveOrdinaryScreeningAfterVisitType(language, false, true);
+            assertEquals("80", answer(saved, DIASTOLIC));
         }
     }
 
@@ -452,7 +451,9 @@ public class PrEPHistoryScreeningEditTest {
         Visit saved = visits.getVisitByVisitId(VISIT);
         assertEquals(host.message, "6.4", answer(saved, GLUCOSE));
         assertEquals("120", answer(saved, SYSTOLIC));
-        assertEquals("80", answer(saved, DIASTOLIC));
+        if (!checkCorrections) {
+            assertEquals("80", answer(saved, DIASTOLIC));
+        }
         return saved;
     }
 
@@ -514,9 +515,9 @@ public class PrEPHistoryScreeningEditTest {
             throws Exception {
         var interactor = new PrEPVisitInteractor(selection.getStringExtra("prep_opened_day"), historyEdit,
                 selected.getVisitId(), selected.getFormSubmissionId());
-        field(BaseKvpVisitInteractor.class, "appExecutors").set(interactor,
+        ReflectionHelpers.setField(BaseKvpVisitInteractor.class, interactor, "appExecutors",
                 new AppExecutors(Runnable::run, Runnable::run, Runnable::run));
-        field(PrEPVisitActivity.class, "visitInteractor").set(host, interactor);
+        ReflectionHelpers.setField(PrEPVisitActivity.class, host, "visitInteractor", interactor);
         MemberObject member = new MemberObject();
         member.setBaseEntityId(CLIENT);
         member.setGender("Male");
@@ -659,12 +660,6 @@ public class PrEPHistoryScreeningEditTest {
                 .flatMap(obs -> obs.getValues().stream()).map(Object::toString).findFirst().orElse("");
     }
 
-    private static Field field(Class<?> owner, String name) throws Exception {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
-
     public static class EditHost extends PrEPVisitActivity {
         private String message;
 
@@ -683,8 +678,12 @@ public class PrEPHistoryScreeningEditTest {
             onActivityResult(request, result, data);
         }
 
-        @Override public void redrawVisitUI() { }
-        @Override public void displayProgressBar(boolean state) { }
+        @Override public void redrawVisitUI() {
+            // This host checks the Screening save rather than redrawing the visit.
+        }
+        @Override public void displayProgressBar(boolean state) {
+            // The test host runs callbacks synchronously.
+        }
         @Override public void displayToast(String text) { message = text; }
     }
 }

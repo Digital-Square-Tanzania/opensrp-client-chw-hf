@@ -234,60 +234,82 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             JSONArray options = field.getJSONArray("options");
             JSONObject maternal = uniqueByKey(options, RCH);
             Set<String> stored = storedChecklistCodes(observations, key);
-            // On older visits the detail can be the only saved value. An explicit observation,
-            // including a blank one, takes precedence over that projection.
-            List<VisitDetail> savedDetails = details.get(key);
-            if (!observedFields.contains(key) && savedDetails != null) {
-                JSONArray restored = KvpJsonFormUtils.getValue(new JSONObject(field.toString()), savedDetails);
-                for (int i = 0; i < restored.length(); i++) {
-                    stored.add(restored.getString(i));
-                }
-            }
+            restoreDetailCodes(field, stored, details.get(key), observedFields.contains(key));
 
-            boolean recordedMaternal = maternal != null && stored.contains(RCH);
-            if (maternal != null && !female
-                    && (!history || !recordedMaternal || stagedHistoryEdit && !maternal.optBoolean("value"))) {
-                removeChecklistOption(field, options, RCH);
-            }
-
-            // A saved History answer retains its code. Current visits retire the choice.
-            JSONObject prep = REFERRALS.equals(key) ? uniqueByKey(options, LEGACY_PREP) : null;
-            boolean recordedPrep = prep != null && stored.contains(LEGACY_PREP);
-            if (prep != null && (!history || !recordedPrep || stagedHistoryEdit && !prep.optBoolean("value"))) {
-                removeChecklistOption(field, options, LEGACY_PREP);
-            }
-
-            if (!history && REFERRALS.equals(key)) {
-                JSONArray excluded = new JSONArray().put(LEGACY_PREP);
-                if (!female) {
-                    excluded.put(RCH);
-                }
-                // Save uses the prepared form to distinguish deliberate filtering from legacy readback.
-                field.put(INELIGIBLE_REFERRALS, excluded);
-            }
-
-            if (!stagedHistoryEdit && (recordedMaternal || recordedPrep)) {
-                // A detail projection can omit selections from a multi-answer observation.
-                if (!history) {
-                    stored.retainAll(mappedChecklistCodes(field));
-                }
-                if (stored.size() > 1) {
-                    stored.remove("none");
-                }
-                JSONArray values = new JSONArray();
-                for (int i = 0; i < options.length(); i++) {
-                    JSONObject option = options.getJSONObject(i);
-                    String code = option.getString("key");
-                    boolean checked = stored.contains(code);
-                    option.put("value", checked);
-                    if (checked) {
-                        values.put(code);
-                    }
-                }
-                field.put("value", values);
-            }
+            applyServiceOptions(field, options, key, stored, maternal, female, history, stagedHistoryEdit);
         }
         return copy;
+    }
+
+    private static void applyServiceOptions(JSONObject field, JSONArray options, String key, Set<String> stored,
+            JSONObject maternal, boolean female, boolean history, boolean stagedHistoryEdit) throws JSONException {
+        boolean recordedMaternal = maternal != null && stored.contains(RCH);
+        if (!female && shouldRemoveOption(maternal, history, recordedMaternal, stagedHistoryEdit)) {
+            removeChecklistOption(field, options, RCH);
+        }
+
+        // A saved History answer retains its code. Current visits retire the choice.
+        JSONObject prep = REFERRALS.equals(key) ? uniqueByKey(options, LEGACY_PREP) : null;
+        boolean recordedPrep = prep != null && stored.contains(LEGACY_PREP);
+        if (shouldRemoveOption(prep, history, recordedPrep, stagedHistoryEdit)) {
+            removeChecklistOption(field, options, LEGACY_PREP);
+        }
+
+        recordExcludedReferralCodes(field, female, history, key);
+
+        if (!stagedHistoryEdit && (recordedMaternal || recordedPrep)) {
+            restoreChecklistValues(field, options, stored, history);
+        }
+    }
+
+    private static boolean shouldRemoveOption(JSONObject option, boolean history, boolean recorded, boolean stagedEdit) {
+        return option != null && (!history || !recorded || stagedEdit && !option.optBoolean("value"));
+    }
+
+    private static void restoreDetailCodes(JSONObject field, Set<String> stored, List<VisitDetail> savedDetails,
+                                           boolean observed) throws JSONException {
+        // On older visits the detail can be the only saved value. An explicit observation,
+        // including a blank one, takes precedence over that projection.
+        if (!observed && savedDetails != null) {
+            JSONArray restored = KvpJsonFormUtils.getValue(new JSONObject(field.toString()), savedDetails);
+            for (int i = 0; i < restored.length(); i++) {
+                stored.add(restored.getString(i));
+            }
+        }
+    }
+
+    private static void recordExcludedReferralCodes(JSONObject field, boolean female, boolean history, String key)
+            throws JSONException {
+        if (!history && REFERRALS.equals(key)) {
+            JSONArray excluded = new JSONArray().put(LEGACY_PREP);
+            if (!female) {
+                excluded.put(RCH);
+            }
+            // Save uses the prepared form to distinguish deliberate filtering from legacy readback.
+            field.put(INELIGIBLE_REFERRALS, excluded);
+        }
+    }
+
+    private static void restoreChecklistValues(JSONObject field, JSONArray options, Set<String> stored, boolean history)
+            throws JSONException {
+        // A detail projection can omit selections from a multi-answer observation.
+        if (!history) {
+            stored.retainAll(mappedChecklistCodes(field));
+        }
+        if (stored.size() > 1) {
+            stored.remove("none");
+        }
+        JSONArray values = new JSONArray();
+        for (int i = 0; i < options.length(); i++) {
+            JSONObject option = options.getJSONObject(i);
+            String code = option.getString("key");
+            boolean checked = stored.contains(code);
+            option.put("value", checked);
+            if (checked) {
+                values.put(code);
+            }
+        }
+        field.put("value", values);
     }
 
     private static void removeChecklistOption(JSONObject field, JSONArray options, String code) throws JSONException {

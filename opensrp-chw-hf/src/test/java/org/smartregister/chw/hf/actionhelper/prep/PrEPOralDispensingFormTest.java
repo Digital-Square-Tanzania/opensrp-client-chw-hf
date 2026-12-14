@@ -75,7 +75,7 @@ public class PrEPOralDispensingFormTest {
     public void issue370DefaultsFacilityDateAndShowsTheOralAppointmentInInitiation() throws Exception {
         JSONObject prepared = ordinary("initiated");
         LocalDate clinicDay = LocalDate.now();
-        String today = clinicDay.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        String today = clinicDay.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
         prepared.getJSONObject("global").put("prep_supplied_appointment_day", today)
                 .put("prep_oral_supply_window", true);
         try (var controller = open(prepared)) {
@@ -162,7 +162,7 @@ public class PrEPOralDispensingFormTest {
             chooseAppointment(form, LocalDate.parse("2027-01-12"));
             change(form, "prep_oral_pills_left", "5");
             assertEquals("", input(form, APPOINTMENT).getText().toString());
-            var prompt = widget(form, android.view.View.class, "prep_oral_more_pills_prompt", null);
+            var prompt = widget(form, View.class, "prep_oral_more_pills_prompt", null);
             assertTrue(prompt.isShown());
 
             String error = copy("The dispensing date cannot be in the future",
@@ -412,10 +412,9 @@ public class PrEPOralDispensingFormTest {
     private static String weekdayHeadings(AlertDialog dialog) {
         var names = new ArrayList<String>();
         for (View view : calendarViews(dialog)) {
-            if (view instanceof TextView && ((TextView) view).getText().toString().matches("[A-Za-z]{3}")) {
-                if (!(view instanceof Button)) {
-                    names.add(((TextView) view).getText().toString());
-                }
+            if (view instanceof TextView && ((TextView) view).getText().toString().matches("[A-Za-z]{3}")
+                    && !(view instanceof Button)) {
+                names.add(((TextView) view).getText().toString());
             }
         }
         return String.join("/", names);

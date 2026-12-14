@@ -99,6 +99,7 @@ public class PrEPActualDatePicker extends DatePickerFactory {
 
         @Override
         public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            // Date validation runs in onTextChanged.
         }
 
         @Override
@@ -108,6 +109,7 @@ public class PrEPActualDatePicker extends DatePickerFactory {
 
         @Override
         public void afterTextChanged(Editable text) {
+            // Date validation runs in onTextChanged.
         }
     }
 }

@@ -208,6 +208,37 @@ final class PrEPHistoryAnswers {
             String date = displayedDate(key);
             return date.isEmpty() ? List.of() : List.of(date);
         }
+        List<String> values = values(savedKey(key), "check_box".equals(type));
+        JSONArray options = field.optJSONArray("options");
+        if (options == null) {
+            return values;
+        }
+        List<String> labels = new ArrayList<>();
+        Map<String, String> choices = choiceCaptions(options, bundle);
+        for (String value : values) {
+            String label = choiceLabel(key, value, choices, bundle);
+            if (StringUtils.isNotBlank(label) && !labels.contains(label)) {
+                labels.add(label);
+            }
+        }
+        return labels;
+    }
+
+    private String choiceLabel(String key, String value, Map<String, String> choices, ResourceBundle bundle) {
+        String label = choices.get(value);
+        if (label == null && choices.containsValue(value)) {
+            label = value;
+        } else if (label == null && "services_and_referral".equals(key) && "pep".equals(value)
+                && bundle.containsKey("referrals_legacy_pep")) {
+            label = bundle.getString("referrals_legacy_pep");
+        }
+        if (label == null) {
+            label = savedDisplayText(key, value);
+        }
+        return label;
+    }
+
+    private static String savedKey(String key) {
         // The visible BP inputs share the two canonical observations across both branches.
         String savedKey = key;
         switch (key) {
@@ -222,29 +253,7 @@ final class PrEPHistoryAnswers {
             default:
                 break;
         }
-        List<String> values = values(savedKey, "check_box".equals(type));
-        JSONArray options = field.optJSONArray("options");
-        if (options == null) {
-            return values;
-        }
-        List<String> labels = new ArrayList<>();
-        Map<String, String> choices = choiceCaptions(options, bundle);
-        for (String value : values) {
-            String label = choices.get(value);
-            if (label == null && choices.containsValue(value)) {
-                label = value;
-            } else if (label == null && "services_and_referral".equals(key) && "pep".equals(value)
-                    && bundle.containsKey("referrals_legacy_pep")) {
-                label = bundle.getString("referrals_legacy_pep");
-            }
-            if (label == null) {
-                label = savedDisplayText(key, value);
-            }
-            if (StringUtils.isNotBlank(label) && !labels.contains(label)) {
-                labels.add(label);
-            }
-        }
-        return labels;
+        return savedKey;
     }
 
     static Map<String, String> choiceCaptions(JSONArray options, ResourceBundle bundle) {
@@ -283,6 +292,10 @@ final class PrEPHistoryAnswers {
     // These relationships come from the saved answers themselves. Live profile, eligibility,
     // clock, and prefill rules are unavailable for historical visits and are not evaluated.
     boolean asked(String form, String field) {
+        return isHistoryField(form, field) && askedBySavedAnswers(form, field);
+    }
+
+    private boolean isHistoryField(String form, String field) {
         if (PrEPOtherServicesActionHelper.isStiField(field)
                 && modernSti != SCREENING.equals(form)) {
             return false;
@@ -294,6 +307,10 @@ final class PrEPHistoryAnswers {
         if (legacy && !verifiedLegacyHiv && isHivField(field)) {
             return false;
         }
+        return true;
+    }
+
+    private boolean askedBySavedAnswers(String form, String field) {
         switch (field) {
             case "prep_hiv_new_test":
                 // The writer discards this staging choice. Older values may be the implicit No.
@@ -355,6 +372,13 @@ final class PrEPHistoryAnswers {
                 return ("continuing".equals(status) || "re_start".equals(status))
                         && observations.getOrDefault(field, List.of()).stream()
                         .anyMatch(row -> row.optBoolean("is_visible", false));
+            default:
+                return askedByFollowUpAnswers(form, field);
+        }
+    }
+
+    private boolean askedByFollowUpAnswers(String form, String field) {
+        switch (field) {
             case "prep_preferred_type":
                 return status.isEmpty() || LIVE_STATUSES.contains(status);
             case "prep_preferred_type_other_specification":
@@ -478,6 +502,10 @@ final class PrEPHistoryAnswers {
                 return checklist ? List.of(raw.split("\\s*,\\s*")) : List.of(raw);
             }
         }
+        return legacyObservationValues(field, checklist, rows);
+    }
+
+    private List<String> legacyObservationValues(String field, boolean checklist, List<VisitDetail> rows) {
         List<String> saved = new ArrayList<>();
         for (VisitDetail detail : rows) {
             if (!linked(field, detail) || StringUtils.isBlank(detail.getJsonDetails())) {

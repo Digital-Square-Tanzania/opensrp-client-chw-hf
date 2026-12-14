@@ -82,6 +82,9 @@ import java.util.stream.Collectors;
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28, shadows = MarpBehavioralServiceTest.ProjectedHivStatus.class)
 public class MarpBehavioralServiceTest {
+    private static final String OTHER = "other";
+    private static final Locale SWAHILI = new Locale("sw");
+
     @Implements(value = HfKvpDao.class, isInAndroidSdk = false)
     public static class ProjectedHivStatus {
         @Implementation
@@ -89,9 +92,6 @@ public class MarpBehavioralServiceTest {
             return "";
         }
     }
-
-    private static final String OTHER = "other";
-    private static final Locale SWAHILI = new Locale("sw");
 
     @Test
     public void behavioralHealthEducationAloneEnablesSubmitAndReopensAsComplete() throws Exception {

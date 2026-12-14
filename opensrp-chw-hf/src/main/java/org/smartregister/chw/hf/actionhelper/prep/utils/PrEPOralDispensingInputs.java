@@ -332,8 +332,12 @@ public final class PrEPOralDispensingInputs {
 
     private static void watch(EditText input, Runnable onChange) {
         input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                // React only after the edit is complete.
+            }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                // React only after the edit is complete.
+            }
             @Override public void afterTextChanged(Editable text) {
                 onChange.run();
             }

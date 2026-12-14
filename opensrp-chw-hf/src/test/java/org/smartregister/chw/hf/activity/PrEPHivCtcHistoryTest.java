@@ -32,6 +32,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.annotation.Config;
 import org.smartregister.chw.anc.AncLibrary;
 import org.smartregister.chw.hf.R;
@@ -52,7 +53,6 @@ import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.domain.db.EventClient;
 import org.smartregister.repository.AllSharedPreferences;
 
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
@@ -121,26 +121,61 @@ public class PrEPHivCtcHistoryTest {
     @Test
     @Config(qualifiers = "sw")
     public void rendersSavedAndDownloadedAnswersInEnglish() throws Exception {
-        verifyHistory("en", "HIV testing", "Tested and received results", "HIV status",
-                "Negative", "Positive", "Indeterminate", "Has the client been enrolled into CTC?",
-                "Yes", "No", "CTC ID", "Not tested", "Refused results", "PrEP status in this visit",
-                "Stopped PrEP – HIV positive");
+        verifyHistory("en", new HivLabels("HIV testing", "Tested and received results", "HIV status",
+                        "Negative", "Positive", "Indeterminate", "Not tested", "Refused results"),
+                new CtcLabels("Has the client been enrolled into CTC?", "Yes", "No", "CTC ID"),
+                "PrEP status in this visit", "Stopped PrEP – HIV positive");
     }
 
     @Test
     @Config(qualifiers = "en")
     public void rendersSavedAndDownloadedAnswersInKiswahili() throws Exception {
-        verifyHistory("sw", "Upimaji wa VVU", "Amepima na kupokea majibu", "Hali ya VVU",
-                "Hasi", "Chanya", "Majibu tata", "Je, mteja ameandikishwa CTC?",
-                "Ndiyo", "Hapana", "Namba ya CTC", "Hajapima", "Amekataa majibu", "Hali ya PrEP katika hudhurio",
-                "Ameacha PrEP – ana VVU");
+        verifyHistory("sw", new HivLabels("Upimaji wa VVU", "Amepima na kupokea majibu", "Hali ya VVU",
+                        "Hasi", "Chanya", "Majibu tata", "Hajapima", "Amekataa majibu"),
+                new CtcLabels("Je, mteja ameandikishwa CTC?", "Ndiyo", "Hapana", "Namba ya CTC"),
+                "Hali ya PrEP katika hudhurio", "Ameacha PrEP – ana VVU");
     }
 
-    private void verifyHistory(String language, String testing, String received, String status,
-                               String negative, String positive, String indeterminate, String ctc,
-                               String yes, String no, String id, String notTested, String refused,
-                               String prepStatus, String stopped) throws Exception {
-        String testedRow = testing + "\n" + received;
+    private static final class HivLabels {
+        private final String testing;
+        private final String received;
+        private final String status;
+        private final String negative;
+        private final String positive;
+        private final String indeterminate;
+        private final String notTested;
+        private final String refused;
+
+        private HivLabels(String testing, String received, String status, String negative, String positive,
+                          String indeterminate, String notTested, String refused) {
+            this.testing = testing;
+            this.received = received;
+            this.status = status;
+            this.negative = negative;
+            this.positive = positive;
+            this.indeterminate = indeterminate;
+            this.notTested = notTested;
+            this.refused = refused;
+        }
+    }
+
+    private static final class CtcLabels {
+        private final String enrolled;
+        private final String yes;
+        private final String no;
+        private final String id;
+
+        private CtcLabels(String enrolled, String yes, String no, String id) {
+            this.enrolled = enrolled;
+            this.yes = yes;
+            this.no = no;
+            this.id = id;
+        }
+    }
+
+    private void verifyHistory(String language, HivLabels hiv, CtcLabels ctc, String prepStatus, String stopped)
+            throws Exception {
+        String testedRow = hiv.testing + "\n" + hiv.received;
         save("old-negative", 0, Map.of(TESTING, RECEIVED, RESULT, "negative"));
         Visit positiveVisit = save("positive-yes", 1,
                 Map.of(TESTING, RECEIVED, RESULT, "positive", ENROLLED, "yes", CTC_ID, NUMBER));
@@ -164,18 +199,18 @@ public class PrEPHivCtcHistoryTest {
         assertEquals("detail-only-submitted", selected.get(9).getFormSubmissionId());
         assertEquals("remote-yes", selected.get(11).getFormSubmissionId());
         assertEquals(List.of(
-                List.of(testedRow, status + "\n" + negative),
-                List.of(testedRow, status + "\n" + positive, ctc + "\n" + yes, id + "\n" + NUMBER,
+                List.of(testedRow, hiv.status + "\n" + hiv.negative),
+                List.of(testedRow, hiv.status + "\n" + hiv.positive, ctc.enrolled + "\n" + ctc.yes, ctc.id + "\n" + NUMBER,
                         prepStatus + "\n" + stopped),
-                List.of(testedRow, status + "\n" + positive, ctc + "\n" + no),
-                List.of(testedRow, status + "\n" + indeterminate),
-                List.of(testing + "\n" + notTested),
-                List.of(testing + "\n" + refused),
+                List.of(testedRow, hiv.status + "\n" + hiv.positive, ctc.enrolled + "\n" + ctc.no),
+                List.of(testedRow, hiv.status + "\n" + hiv.indeterminate),
+                List.of(hiv.testing + "\n" + hiv.notTested),
+                List.of(hiv.testing + "\n" + hiv.refused),
                 List.of(), List.of(), List.of(testedRow),
-                List.of(testedRow, status + "\n" + positive, ctc + "\n" + yes, id + "\n" + NUMBER),
-                List.of(testedRow, status + "\n" + positive, ctc + "\n" + yes),
-                List.of(testedRow, status + "\n" + positive, ctc + "\n" + yes, id + "\n" + NUMBER)),
-                readHistory(language, selected, testing, status, ctc, id, prepStatus));
+                List.of(testedRow, hiv.status + "\n" + hiv.positive, ctc.enrolled + "\n" + ctc.yes, ctc.id + "\n" + NUMBER),
+                List.of(testedRow, hiv.status + "\n" + hiv.positive, ctc.enrolled + "\n" + ctc.yes),
+                List.of(testedRow, hiv.status + "\n" + hiv.positive, ctc.enrolled + "\n" + ctc.yes, ctc.id + "\n" + NUMBER)),
+                readHistory(language, selected, hiv.testing, hiv.status, ctc.enrolled, ctc.id, prepStatus));
     }
 
     @Test
@@ -339,9 +374,7 @@ public class PrEPHivCtcHistoryTest {
         return values;
     }
 
-    private static void setLibrary(Class<?> type, Object library) throws Exception {
-        Field instance = type.getDeclaredField("instance");
-        instance.setAccessible(true);
-        instance.set(null, library);
+    private static void setLibrary(Class<?> type, Object library) {
+        ReflectionHelpers.setStaticField(type, "instance", library);
     }
 }

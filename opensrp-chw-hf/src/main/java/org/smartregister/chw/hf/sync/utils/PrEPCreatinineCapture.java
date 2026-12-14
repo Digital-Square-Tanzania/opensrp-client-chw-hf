@@ -74,9 +74,23 @@ public final class PrEPCreatinineCapture {
         String savedTarget = "lost".equals(savedDisposition) ? answer(saved, PrEPCreatinineLoss.LOST)
                 : answer(saved, TARGET);
         boolean untracked = PrEPCreatinineSpecimens.hasUntrackedPending(db, clientId, null);
-        PrEPCreatinineSpecimens.State single = pending.size() == 1 && !untracked ? pending.get(0) : null;
-        boolean changedSpecimen = (!pending.isEmpty() || untracked || savedTarget != null)
-                && (single == null || !single.selection.revision.equals(savedTarget));
+        PrEPCreatinineSpecimens.State single = singlePending(pending, untracked);
+        boolean changedSpecimen = pendingSpecimenChanged(pending, untracked, single, savedTarget);
+        clearLaunchInputs(fields, changedSpecimen);
+        global.put(SERUM_SCREENING, true);
+        prepareKidneyQuestions(fields, context);
+        prepareInputs(global, fields, changedSpecimen ? null : saved, db, clientId, visitDay);
+        if (showMultiplePending(global, fields, pending, untracked, context)) {
+            return;
+        }
+        if (single == null) {
+            restoreUnlinkedResultDate(global, fields, saved, changedSpecimen);
+        } else {
+            prepareSinglePending(global, fields, single, saved, changedSpecimen, savedDisposition, context);
+        }
+    }
+
+    private static void clearLaunchInputs(JSONArray fields, boolean changedSpecimen) throws JSONException {
         if (changedSpecimen) {
             for (String key : List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, "crcl_test_date")) {
                 clearValue(fields, key);
@@ -85,49 +99,68 @@ public final class PrEPCreatinineCapture {
         for (String key : List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE)) {
             clearValue(fields, key);
         }
-        global.put(SERUM_SCREENING, true);
-        prepareKidneyQuestions(fields, context);
-        prepareInputs(global, fields, changedSpecimen ? null : saved, db, clientId, visitDay);
+    }
+
+    private static PrEPCreatinineSpecimens.State singlePending(List<PrEPCreatinineSpecimens.State> pending, boolean untracked) {
+        return pending.size() == 1 && !untracked ? pending.get(0) : null;
+    }
+
+    private static boolean pendingSpecimenChanged(List<PrEPCreatinineSpecimens.State> pending, boolean untracked,
+                                                  PrEPCreatinineSpecimens.State single, String savedTarget) {
+        return (!pending.isEmpty() || untracked || savedTarget != null)
+                && (single == null || !single.selection.revision.equals(savedTarget));
+    }
+
+    private static boolean showMultiplePending(JSONObject global, JSONArray fields, List<PrEPCreatinineSpecimens.State> pending,
+                                               boolean untracked, Context context) throws JSONException {
         if (pending.size() > 1 || untracked) {
             global.put(PENDING_MODE, "multiple");
             if (untracked && pending.isEmpty()) {
                 JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_use_profile")
                         .put("text", translated(context, "prep_crcl_use_profile_unverified"));
             }
-            return;
+            return true;
         }
-        if (single == null && PrEPScreeningCreatinineResult.isSerum(global.optString(ENTRY_METHOD))) {
+        return false;
+    }
+
+    private static void restoreUnlinkedResultDate(JSONObject global, JSONArray fields, Event saved, boolean changedSpecimen)
+            throws JSONException {
+        if (PrEPScreeningCreatinineResult.isSerum(global.optString(ENTRY_METHOD))) {
             JSONObject resultDay = JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE);
             resultDay.remove("v_required");
             if (!changedSpecimen) {
                 resultDay.put("value", answer(saved, RESULT_DATE));
             }
         }
-        if (single != null) {
-            global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision)
-                    .put("prep_crcl_opened_collection_day", single.collectionDay);
-            global.put("should_record_crcl_tests", true);
-            clearValue(fields, TESTED);
-            clearValue(fields, GIVEN);
-            if (!changedSpecimen) {
-                JsonFormUtils.getFieldJSONObject(fields, DISPOSITION).put("value", savedDisposition);
-                if ("lost".equals(savedDisposition)) {
-                    JsonFormUtils.getFieldJSONObject(fields, NEW_SAMPLE).put("value", answer(saved, NEW_SAMPLE));
-                } else if ("returned".equals(savedDisposition)) {
-                    JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE).put("value", answer(saved, RESULT_DATE));
-                }
-            }
+    }
 
-            JSONObject notice = JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_single_pending");
-            boolean dated = single.collectionDay != null;
-            String noticeText = translated(context, dated ? "prep_crcl_pending_collection_day"
-                    : "prep_crcl_pending_collection_unknown");
-            if (dated) {
-                noticeText = noticeText.replace("{date}", PICKER_DATE.print(LocalDate.parse(single.collectionDay)));
+    private static void prepareSinglePending(JSONObject global, JSONArray fields, PrEPCreatinineSpecimens.State single,
+                                             Event saved, boolean changedSpecimen, String savedDisposition, Context context)
+            throws JSONException {
+        global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision)
+                .put("prep_crcl_opened_collection_day", single.collectionDay);
+        global.put("should_record_crcl_tests", true);
+        clearValue(fields, TESTED);
+        clearValue(fields, GIVEN);
+        if (!changedSpecimen) {
+            JsonFormUtils.getFieldJSONObject(fields, DISPOSITION).put("value", savedDisposition);
+            if ("lost".equals(savedDisposition)) {
+                JsonFormUtils.getFieldJSONObject(fields, NEW_SAMPLE).put("value", answer(saved, NEW_SAMPLE));
+            } else if ("returned".equals(savedDisposition)) {
+                JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE).put("value", answer(saved, RESULT_DATE));
             }
-            notice.put("text", notice.getString("text") + " " + noticeText);
-            global.put("prep_crcl_known_collection", dated);
         }
+
+        JSONObject notice = JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_single_pending");
+        boolean dated = single.collectionDay != null;
+        String noticeText = translated(context, dated ? "prep_crcl_pending_collection_day"
+                : "prep_crcl_pending_collection_unknown");
+        if (dated) {
+            noticeText = noticeText.replace("{date}", PICKER_DATE.print(LocalDate.parse(single.collectionDay)));
+        }
+        notice.put("text", notice.getString("text") + " " + noticeText);
+        global.put("prep_crcl_known_collection", dated);
     }
 
     private static void prepareKidneyQuestions(JSONArray fields, Context context) throws JSONException {

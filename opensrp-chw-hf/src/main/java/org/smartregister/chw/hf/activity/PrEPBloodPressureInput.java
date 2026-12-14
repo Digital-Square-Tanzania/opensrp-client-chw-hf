@@ -74,8 +74,12 @@ final class PrEPBloodPressureInput {
             this.dependentReading = dependentReading;
         }
 
-        @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-        @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+        @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            // React only after the edit is complete.
+        }
+        @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+            // React only after the edit is complete.
+        }
 
         @Override
         public void afterTextChanged(Editable text) {

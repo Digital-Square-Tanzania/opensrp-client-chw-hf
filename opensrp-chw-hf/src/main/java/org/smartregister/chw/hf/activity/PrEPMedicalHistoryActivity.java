@@ -400,11 +400,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 LinearLayout visitDetailsLayout = view.findViewById(R.id.visit_details_layout);
 
                 Visit selected = visits.get(x);
-                String visitTitle = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())
-                        ? history.getString(savedVisitTitleKey(selected)) : selected.getVisitType();
-                tvTitle.setText(selected.getDate() == null ? visitTitle
-                        : visitTitle + " " + visitDateFormat.format(selected.getDate())
-                        + " " + visitTimeFormat.format(selected.getDate()));
+                tvTitle.setText(visitTitle(selected, history, visitDateFormat, visitTimeFormat));
 
                 org.smartregister.chw.kvp.domain.Visit directStop = selectedDirectStop(selected);
                 if (x == latestPrEP && directStop == null) {
@@ -420,6 +416,15 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 }
                 linearLayoutHealthFacilityVisitDetails.addView(view, 0);
             }
+        }
+
+        private String visitTitle(Visit selected, ResourceBundle history,
+                                  DateFormat visitDateFormat, DateFormat visitTimeFormat) {
+            String visitTitle = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())
+                    ? history.getString(savedVisitTitleKey(selected)) : selected.getVisitType();
+            return selected.getDate() == null ? visitTitle
+                    : visitTitle + " " + visitDateFormat.format(selected.getDate())
+                    + " " + visitTimeFormat.format(selected.getDate());
         }
 
         private String historyCaption(Context context, String field, Locale locale, ResourceBundle history) {
@@ -466,22 +471,29 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             return exact;
         }
 
+        private boolean canReadLegacyHiv(Visit visit) {
+            return isClientPrEPVisit(visit) && StringUtils.isBlank(visit.getJson())
+                    && visit.getVisitDetails() != null
+                    && visit.getVisitDetails().containsKey(PrEPScreeningHivHistory.TESTING)
+                    && KvpLibrary.getInstance().visitRepository().getPrEPVisit(
+                            memberId, visit.getVisitId(), visit.getFormSubmissionId()) != null;
+        }
+
+        private String displayStatus(Visit visit) {
+            try {
+                return savedStatus(visit);
+            } catch (JSONException e) {
+                // A conflicting status must not affect other independently recorded answers.
+                return null;
+            }
+        }
+
         private void renderGroupedVisit(Visit visit, org.smartregister.chw.kvp.domain.Visit directStop,
                                         Context context, LinearLayout layout, Locale locale, ResourceBundle history,
                                         Map<String, JSONArray> forms, MarpVisitHistory marpCaptions) {
             try {
-                boolean legacyHiv = isClientPrEPVisit(visit) && StringUtils.isBlank(visit.getJson())
-                        && visit.getVisitDetails() != null
-                        && visit.getVisitDetails().containsKey(PrEPScreeningHivHistory.TESTING)
-                        && KvpLibrary.getInstance().visitRepository().getPrEPVisit(
-                                memberId, visit.getVisitId(), visit.getFormSubmissionId()) != null;
-                String status;
-                try {
-                    status = savedStatus(visit);
-                } catch (JSONException e) {
-                    // A conflicting status must not affect other independently recorded answers.
-                    status = null;
-                }
+                boolean legacyHiv = canReadLegacyHiv(visit);
+                String status = displayStatus(visit);
                 PrEPHistoryAnswers answers = new PrEPHistoryAnswers(visit, status, legacyHiv);
                 boolean stopped = directStop != null && PrEPDirectHivStop.matchesSaved(
                         directStop, directStop.getVisitDetails(), PrEPScreeningHivHistory.clinicDay());
@@ -491,51 +503,71 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                         ? recordedCreatinine(visit) : null;
                 org.smartregister.chw.kvp.domain.Visit exact = visitWithSpecialHistory(visit);
 
-                for (String form : PrEPHistoryAnswers.FORMS) {
-                    JSONArray fields = forms.get(form);
-                    if (fields == null || PrEPHistoryAnswers.OTHER_SERVICES.equals(form)
-                            && !answers.includesOtherServices()) {
-                        continue;
-                    }
-                    int start = layout.getChildCount();
-                    ResourceBundle captions = PrEPHistoryAnswers.bundle(form, locale);
-                    boolean hasAppointmentField = false;
-                    for (int i = 0; i < fields.length(); i++) {
-                        JSONObject field = fields.getJSONObject(i);
-                        String key = field.optString("key");
-                        hasAppointmentField |= PrEPHistoryAnswers.APPOINTMENT.equals(key);
-                        if (renderSpecialHistoryField(key, form, answers, creatinine, hasCapturedCreatinine, exact, stopped,
-                                context, layout, captions)) {
-                            continue;
-                        }
-                        if (PrEPHistoryAnswers.isQuestion(field) && answers.asked(form, key)) {
-                            renderFormAnswer(field, answers, context, layout, history, captions);
-                        }
-                    }
-                    if (!hasAppointmentField && PrEPHistoryAnswers.OTHER_SERVICES.equals(form)
-                            && answers.asked(form, PrEPHistoryAnswers.APPOINTMENT)) {
-                        // A previously saved Other Services date remains visible after its widget is removed.
-                        String date = answers.displayedDate(PrEPHistoryAnswers.APPOINTMENT);
-                        if (StringUtils.isNotBlank(date)) {
-                            addLiteralRow(context, layout, R.string.prep_next_visit_date, date);
-                        }
-                    }
-                    if (PrEPHistoryAnswers.OTHER_SERVICES.equals(form)) {
-                        renderLegacyServices(answers, context, layout, marpCaptions);
-                    }
-                    if (layout.getChildCount() > start) {
-                        TextView heading = new TextView(context);
-                        heading.setText(history.getString(form + "_heading"));
-                        heading.setTypeface(null, android.graphics.Typeface.BOLD);
-                        int padding = Math.round(10 * context.getResources().getDisplayMetrics().density);
-                        heading.setPadding(padding, padding, padding, padding / 2);
-                        ViewCompat.setAccessibilityHeading(heading, true);
-                        layout.addView(heading, start, new LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-                    }
-                }
+                SpecialHistory evidence = new SpecialHistory(creatinine, hasCapturedCreatinine, exact, stopped);
+
+                renderHistoryForms(answers, evidence, context, layout, locale, history, forms, marpCaptions);
             } catch (JSONException e) {
                 Timber.w(e);
+            }
+        }
+
+        private void renderHistoryForms(PrEPHistoryAnswers answers, SpecialHistory evidence, Context context,
+                LinearLayout layout, Locale locale, ResourceBundle history, Map<String, JSONArray> forms,
+                MarpVisitHistory marpCaptions) throws JSONException {
+            for (String form : PrEPHistoryAnswers.FORMS) {
+                JSONArray fields = forms.get(form);
+                if (fields == null || PrEPHistoryAnswers.OTHER_SERVICES.equals(form)
+                        && !answers.includesOtherServices()) {
+                    continue;
+                }
+                int start = layout.getChildCount();
+                ResourceBundle captions = PrEPHistoryAnswers.bundle(form, locale);
+                boolean hasAppointmentField = renderHistoryFields(fields, form, answers, evidence, context,
+                        layout, history, captions);
+                if (!hasAppointmentField && PrEPHistoryAnswers.OTHER_SERVICES.equals(form)
+                        && answers.asked(form, PrEPHistoryAnswers.APPOINTMENT)) {
+                    // A previously saved Other Services date remains visible after its widget is removed.
+                    String date = answers.displayedDate(PrEPHistoryAnswers.APPOINTMENT);
+                    if (StringUtils.isNotBlank(date)) {
+                        addLiteralRow(context, layout, R.string.prep_next_visit_date, date);
+                    }
+                }
+                if (PrEPHistoryAnswers.OTHER_SERVICES.equals(form)) {
+                    renderLegacyServices(answers, context, layout, marpCaptions);
+                }
+                addHistoryHeading(context, layout, history, form, start);
+            }
+        }
+
+        private boolean renderHistoryFields(JSONArray fields, String form, PrEPHistoryAnswers answers,
+                SpecialHistory evidence, Context context, LinearLayout layout, ResourceBundle history, ResourceBundle captions)
+                throws JSONException {
+            boolean hasAppointmentField = false;
+            for (int i = 0; i < fields.length(); i++) {
+                JSONObject field = fields.getJSONObject(i);
+                String key = field.optString("key");
+                hasAppointmentField |= PrEPHistoryAnswers.APPOINTMENT.equals(key);
+                if (renderSpecialHistoryField(key, form, answers, evidence, context, layout, captions)) {
+                    continue;
+                }
+                if (PrEPHistoryAnswers.isQuestion(field) && answers.asked(form, key)) {
+                    renderFormAnswer(field, answers, context, layout, history, captions);
+                }
+            }
+            return hasAppointmentField;
+        }
+
+        private void addHistoryHeading(Context context, LinearLayout layout, ResourceBundle history, String form,
+                                       int start) {
+            if (layout.getChildCount() > start) {
+                TextView heading = new TextView(context);
+                heading.setText(history.getString(form + "_heading"));
+                heading.setTypeface(null, android.graphics.Typeface.BOLD);
+                int padding = Math.round(10 * context.getResources().getDisplayMetrics().density);
+                heading.setPadding(padding, padding, padding, padding / 2);
+                ViewCompat.setAccessibilityHeading(heading, true);
+                layout.addView(heading, start, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             }
         }
 
@@ -606,10 +638,27 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
         }
 
+        private static final class SpecialHistory {
+            private final PrEPCreatinineRestrictionEvidence.Measurement creatinine;
+            private final boolean hasCapturedCreatinine;
+            private final org.smartregister.chw.kvp.domain.Visit exact;
+            private final boolean stopped;
+
+            private SpecialHistory(PrEPCreatinineRestrictionEvidence.Measurement creatinine, boolean hasCapturedCreatinine,
+                                   org.smartregister.chw.kvp.domain.Visit exact, boolean stopped) {
+                this.creatinine = creatinine;
+                this.hasCapturedCreatinine = hasCapturedCreatinine;
+                this.exact = exact;
+                this.stopped = stopped;
+            }
+        }
+
         private boolean renderSpecialHistoryField(String key, String form, PrEPHistoryAnswers answers,
-                PrEPCreatinineRestrictionEvidence.Measurement creatinine, boolean hasCapturedCreatinine,
-                org.smartregister.chw.kvp.domain.Visit exact,
-                boolean stopped, Context context, LinearLayout layout, ResourceBundle captions) {
+                SpecialHistory evidence, Context context, LinearLayout layout, ResourceBundle captions) {
+            PrEPCreatinineRestrictionEvidence.Measurement creatinine = evidence.creatinine;
+            org.smartregister.chw.kvp.domain.Visit exact = evidence.exact;
+            boolean stopped = evidence.stopped;
+            boolean hasCapturedCreatinine = evidence.hasCapturedCreatinine;
             switch (key) {
                 case PrEPPreviousStart.PRIMARY_STATUS:
                     String status = answers.status();

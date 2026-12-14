@@ -107,6 +107,26 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
     @Override
     public void onSaveClick(LinearLayout mainView) {
+        if (showNotInitiatedReasonsError(mainView)) {
+            return;
+        }
+        super.onSaveClick(mainView);
+        if (formFragment.getView() == null
+                || Boolean.TRUE.equals(mainView.getTag(com.vijay.jsonwizard.R.id.skip_validation))) {
+            return;
+        }
+        String prefix = Utils.getFieldKeyPrefix(mStepName, getStepTitle());
+        scrollToInvalidVisitTypeField(prefix);
+        if (!isPrEPInitiationChecklistStep()) {
+            return;
+        }
+        for (String field : PREP_INITIATION_CHECKLISTS) {
+            ValidationStatus status = getInvalidFields().get(prefix + field);
+            updatePrEPChecklistError(field, status == null ? null : status.getErrorMessage());
+        }
+    }
+
+    private boolean showNotInitiatedReasonsError(LinearLayout mainView) {
         if (!Boolean.TRUE.equals(mainView.getTag(com.vijay.jsonwizard.R.id.skip_validation))
                 && formFragment.savesNotInitiatedOnStatusPage()) {
             View reasons = formFragment.getJsonApi().getFormDataView(
@@ -116,16 +136,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                 if (!status.isValid()) {
                     formFragment.updatePrEPChecklistError((LinearLayout) reasons, status.getErrorMessage());
                     formFragment.scrollToView(reasons);
-                    return;
+                    return true;
                 }
             }
         }
-        super.onSaveClick(mainView);
-        if (formFragment.getView() == null
-                || Boolean.TRUE.equals(mainView.getTag(com.vijay.jsonwizard.R.id.skip_validation))) {
-            return;
-        }
-        String prefix = Utils.getFieldKeyPrefix(mStepName, getStepTitle());
+        return false;
+    }
+
+    private void scrollToInvalidVisitTypeField(String prefix) {
         JsonApi api = formFragment.getJsonApi();
         JSONObject form = api.getmJSONObject();
         if (STEP1.equals(mStepName) && "PrEP Visit Type".equals(form.optString(ENCOUNTER_TYPE))
@@ -140,13 +158,6 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                     }
                 }
             }
-        }
-        if (!isPrEPInitiationChecklistStep()) {
-            return;
-        }
-        for (String field : PREP_INITIATION_CHECKLISTS) {
-            ValidationStatus status = getInvalidFields().get(prefix + field);
-            updatePrEPChecklistError(field, status == null ? null : status.getErrorMessage());
         }
     }
 
@@ -369,7 +380,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         if (!hasScreeningFlag(api, "prep_crcl_ordinary")) {
             return null;
         }
-        org.json.JSONArray fields = api.getStep(STEP1).optJSONArray(FIELDS);
+        JSONArray fields = api.getStep(STEP1).optJSONArray(FIELDS);
         JSONObject tested = JsonFormUtils.getFieldJSONObject(fields, "tested_crcl");
         if (tested != null && "no".equals(Utils.getValueAfterTranslation(tested))) {
             return JsonFormUtils.getFieldJSONObject(fields, "crcl_test_date");

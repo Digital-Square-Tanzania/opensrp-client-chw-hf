@@ -132,8 +132,7 @@ public final class PrEPCreatinineRestrictionEvidence {
                                     LocalDate screeningDay, LocalDate clinicDay) {
         JsonArray observations;
         try {
-            require(details != null && serviceDay != null && screeningDay != null && clinicDay != null
-                    && !serviceDay.isAfter(screeningDay) && !screeningDay.isAfter(clinicDay));
+            requireScreeningDates(details, serviceDay, screeningDay, clinicDay);
             observations = boundObservations(selectedDraft, acceptedEvent, serviceDay);
             require(serviceDay.equals(screeningDay) || selectedDraft.getDate().equals(acceptedEvent.getEventDate()));
         } catch (RuntimeException invalid) {
@@ -161,34 +160,59 @@ public final class PrEPCreatinineRestrictionEvidence {
             currentUnresolved = true;
         }
         if (serum) {
-            Measurement active = currentUnresolved ? null : current;
-            if (active == null && !currentUnresolved) {
-                try {
-                    String reused = answers.read(PrEPCreatinineReuse.REUSED);
-                    String request = answers.read(PrEPCreatinineReuse.REQUEST);
-                    if ("no".equals(request) && reused != null) {
-                        long cutoff = details.get("client_weight").get(0).getUpdatedAt().getTime();
-                        boolean diabetic = diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext)
-                                || PrEPCreatinineReuse.earlierDiabetes(repository, selectedDraft.getBaseEntityId(),
-                                        selectedDraft.getVisitId(), cutoff - 1);
-                        Measurement prior = PrEPCreatinineReuse.exact(repository, selectedDraft.getBaseEntityId(),
-                                selectedDraft.getVisitId(), cutoff, screeningDay, reused);
-                        if (PrEPCreatinineReuse.recent(PrEPCreatinineReuse.window(prior, screeningDay), diabetic)) {
-                            active = prior;
-                        }
-                    }
-                } catch (JSONException | RuntimeException invalid) {
-                    // A changed or incomplete source cannot supply a result for this Screening.
-                }
-            }
-            Finding kidney = active == null ? Finding.UNKNOWN : active.low() ? Finding.PRESENT : Finding.ABSENT;
-            return new Evidence(kidney, Finding.ABSENT, null, diabetes == null ? null : diabetes.status, active,
-                    diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext) && active != null && !active.low()
-                            ? active : null);
+            return serumEvidence(repository, selectedDraft, answers, details, screeningDay, diabetes, current, currentUnresolved);
         }
+        return legacyEvidence(repository, selectedDraft, clinicDay, kidneyCode, diabetes, current, currentUnresolved);
+    }
+
+    private static void requireScreeningDates(Map<String, List<VisitDetail>> details, LocalDate serviceDay,
+                                              LocalDate screeningDay, LocalDate clinicDay) {
+        require(details != null && serviceDay != null && screeningDay != null && clinicDay != null
+                && !serviceDay.isAfter(screeningDay) && !screeningDay.isAfter(clinicDay));
+    }
+
+    private static Evidence serumEvidence(VisitRepository repository, Visit selectedDraft, Answers answers,
+            Map<String, List<VisitDetail>> details, LocalDate screeningDay, PrEPDiabetesScreening.Assessment diabetes,
+            Measurement current, boolean currentUnresolved) {
+        Measurement active = current;
+        if (currentUnresolved) {
+            active = null;
+        } else if (current == null) {
+            active = priorSerumMeasurement(repository, selectedDraft, answers, details, screeningDay, diabetes);
+        }
+        Finding kidney = active == null ? Finding.UNKNOWN : active.low() ? Finding.PRESENT : Finding.ABSENT;
+        return new Evidence(kidney, Finding.ABSENT, null, diabetes == null ? null : diabetes.status, active,
+                diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext) && active != null && !active.low()
+                        ? active : null);
+    }
+
+    private static Evidence legacyEvidence(VisitRepository repository, Visit selectedDraft, LocalDate clinicDay,
+            String kidneyCode, PrEPDiabetesScreening.Assessment diabetes, Measurement current, boolean currentUnresolved) {
         return assess(kidneyCode, diabetes == null ? null : diabetes.diabetesContext,
                 diabetes == null ? null : diabetes.status, current, verifiedHistory(repository, selectedDraft, clinicDay),
                 currentUnresolved, clinicDay);
+    }
+
+    private static Measurement priorSerumMeasurement(VisitRepository repository, Visit selectedDraft, Answers answers,
+            Map<String, List<VisitDetail>> details, LocalDate screeningDay, PrEPDiabetesScreening.Assessment diabetes) {
+        try {
+            String reused = answers.read(PrEPCreatinineReuse.REUSED);
+            String request = answers.read(PrEPCreatinineReuse.REQUEST);
+            if ("no".equals(request) && reused != null) {
+                long cutoff = details.get("client_weight").get(0).getUpdatedAt().getTime();
+                boolean diabetic = diabetes != null && Boolean.TRUE.equals(diabetes.diabetesContext)
+                        || PrEPCreatinineReuse.earlierDiabetes(repository, selectedDraft.getBaseEntityId(),
+                                selectedDraft.getVisitId(), cutoff - 1);
+                Measurement prior = PrEPCreatinineReuse.exact(repository, selectedDraft.getBaseEntityId(),
+                        selectedDraft.getVisitId(), cutoff, screeningDay, reused);
+                if (PrEPCreatinineReuse.recent(PrEPCreatinineReuse.window(prior, screeningDay), diabetic)) {
+                    return prior;
+                }
+            }
+        } catch (JSONException | RuntimeException invalid) {
+            // A changed or incomplete source cannot supply a result for this Screening.
+        }
+        return null;
     }
 
     private static final class History {
@@ -428,10 +452,7 @@ public final class PrEPCreatinineRestrictionEvidence {
         if (tested == null || "no".equals(tested)) {
             return null;
         }
-        String knownKidney = answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE);
-        if ((knownKidney == null && "not_treated".equals(answers.read(KIDNEY)))
-                || ("yes".equals(answers.read(MEDICINES)) && !isSerumKidneyAnswer(knownKidney))) {
-            // Old drafts can retain children of a withdrawn test. Earlier verified results still apply.
+        if (hasWithdrawnTest(answers)) {
             return null;
         }
         String given = answers.read(GIVEN);
@@ -457,19 +478,31 @@ public final class PrEPCreatinineRestrictionEvidence {
             require(collected != null ? "yes".equals(documentation)
                     : "no".equals(documentation) && ("below_60".equals(result.outcome) || resultDay != null));
         } else {
-            SQLiteDatabase db = repository.getReadableDatabase();
-            State specimen = PrEPCreatinineSpecimens.revision(db, visit.getBaseEntityId(), target);
-            require(specimen != null && specimen.status == PrEPCreatinineSpecimens.Status.PENDING
-                    && !specimen.selection.sourceVisitId.equals(visit.getVisitId())
-                    && PrEPCreatinineSpecimens.isCurrent(db, specimen.selection)
-                    && (specimen.collectionDay == null
-                            ? collected == null ? ("below_60".equals(result.outcome) || resultDay != null) && !"yes".equals(documentation)
-                                    : "yes".equals(documentation)
-                            : specimen.collectionProof != null && collected.equals(specimen.collectionDay)));
-            verifyOrigin(db, specimen);
+            verifyPendingMeasurement(repository, visit, target, collected, documentation, result, resultDay);
         }
         return new Measurement(collected == null ? null : LocalDate.parse(collected), result, visit.getVisitId(),
                 visit.getFormSubmissionId(), target, true, resultDay);
+    }
+
+    private static boolean hasWithdrawnTest(Answers answers) throws JSONException {
+        // Old drafts can retain children of a withdrawn test. Earlier verified results still apply.
+        String knownKidney = answers.read(PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE);
+        return (knownKidney == null && "not_treated".equals(answers.read(KIDNEY)))
+                || ("yes".equals(answers.read(MEDICINES)) && !isSerumKidneyAnswer(knownKidney));
+    }
+
+    private static void verifyPendingMeasurement(VisitRepository repository, Visit visit, String target, String collected,
+            String documentation, Result result, LocalDate resultDay) throws JSONException {
+        SQLiteDatabase db = repository.getReadableDatabase();
+        State specimen = PrEPCreatinineSpecimens.revision(db, visit.getBaseEntityId(), target);
+        require(specimen != null && specimen.status == PrEPCreatinineSpecimens.Status.PENDING
+                && !specimen.selection.sourceVisitId.equals(visit.getVisitId())
+                && PrEPCreatinineSpecimens.isCurrent(db, specimen.selection)
+                && (specimen.collectionDay == null
+                        ? collected == null ? ("below_60".equals(result.outcome) || resultDay != null) && !"yes".equals(documentation)
+                                : "yes".equals(documentation)
+                        : specimen.collectionProof != null && collected.equals(specimen.collectionDay)));
+        verifyOrigin(db, specimen);
     }
 
     private static boolean belongsToSelection(State state, Visit visit) {
