@@ -17,6 +17,7 @@ import org.smartregister.chw.hf.listener.KvpServiceActionHandler;
 import org.smartregister.chw.hf.sync.utils.MarpBiomedicalVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.MarpVisitProcessing;
 import org.smartregister.chw.kvp.util.MarpVisitProcessing.Outcome;
@@ -218,6 +219,7 @@ public class MarpPrepRegistrationReadbackTest {
             try {
                 VisitRepository.createTable(database);
                 sqlite.execSQL(VisitRepository.ADD_VISIT_GROUP_COLUMN);
+                VisitDetailsRepository.createTable(database);
                 sqlite.execSQL("CREATE TABLE event (baseEntityId TEXT, eventType TEXT, formSubmissionId TEXT, "
                         + "eventDate INTEGER, dateCreated INTEGER, json TEXT)");
                 sqlite.execSQL("CREATE TABLE ec_prep_register (base_entity_id TEXT, agreed_to_use_prep TEXT)");
