@@ -163,10 +163,13 @@ actions:
   - "isRelevant = true"
 ---
 name: step1_hypertension_screening
-description: ordinary hypertension screening
+description: preserve answered hypertension screening while screened glucose is corrected
 priority: 1
 condition: "global_prep_hypertension_mode == 'ordinary' && ((global_prep_diabetes_mode == 'legacy' && step1_diabetes != '' && step1_diabetes != 'not_treated')
-            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) != '')))
+            || (global_prep_diabetes_mode == 'ordinary' && (step1_diabetes_screening == 'not_screened' || step1_diabetes_screening == 'already_has_diabetes'
+                || (step1_diabetes_screening == 'screened' && (org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) != ''
+                    || step1_hypertension_screening == 'screened' || step1_hypertension_screening == 'not_screened'
+                    || step1_hypertension_screening == 'already_has_hypertension'))))
             || global_prep_diabetes_mode == 'retained')"
 actions:
   - "isRelevant = true"

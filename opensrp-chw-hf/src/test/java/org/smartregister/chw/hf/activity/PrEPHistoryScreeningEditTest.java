@@ -33,6 +33,7 @@ import android.widget.TextView;
 
 import com.google.gson.Gson;
 import com.vijay.jsonwizard.customviews.DatePickerDialog;
+import com.vijay.jsonwizard.fragments.JsonFormFragment;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -194,18 +195,7 @@ public class PrEPHistoryScreeningEditTest {
                     assertEquals(valid, !high, widget(wizard, View.class, "diabetes_normal", null).isShown());
                 }
                 typeGlucose(wizard, input, "6.5");
-                // Native Forms may clear BP widgets when a transient glucose value hides that section.
-                // Keep this test on the glucose Save path with the original BP answers.
-                if (!widget(wizard, RadioButton.class, HYPERTENSION, "screened").isChecked()) {
-                    select(wizard, HYPERTENSION, "screened");
-                    settle(wizard);
-                    widget(wizard, EditText.class, SYSTOLIC + "_screened", null).setText("120");
-                    widget(wizard, EditText.class, DIASTOLIC + "_screened", null).setText("80");
-                    settle(wizard);
-                }
-                assertChecked(wizard, HYPERTENSION, "screened");
-                assertReading(wizard, SYSTOLIC + "_screened", "120");
-                assertReading(wizard, DIASTOLIC + "_screened", "80");
+                assertScreenedPressure(wizard);
                 save(wizard);
                 var result = Shadows.shadowOf(wizard);
                 host.returnFromWizard(launch.requestCode, result.getResultCode(), result.getResultIntent());
@@ -220,10 +210,67 @@ public class PrEPHistoryScreeningEditTest {
                     "prep_known_kidney_disease", "nephrotoxic_drugs", "tested_crcl")) {
                 assertEquals(key, answer(selected, key), answer(corrected, key));
             }
+            assertSummary(language, corrected, adjacent, "120", "80");
             Visit reopened = edit(corrected, openHistory(language, corrected, adjacent), false);
             assertEquals(corrected.getJson(), reopened.getJson());
             assertEquals(adjacent.getJson(), visits.getVisitByVisitId(adjacent.getVisitId()).getJson());
         }
+    }
+
+    private static void assertScreenedPressure(KvpJsonWizardFormActivity wizard) {
+        assertChecked(wizard, HYPERTENSION, "screened");
+        assertReading(wizard, SYSTOLIC + "_screened", "120");
+        assertReading(wizard, DIASTOLIC + "_screened", "80");
+    }
+
+    private static void checkPressureValidation(KvpJsonWizardFormActivity wizard, String language) throws Exception {
+        boolean kiswahili = "sw".equals(language);
+        String systolicKey = SYSTOLIC + "_screened";
+        String diastolicKey = DIASTOLIC + "_screened";
+        EditText systolic = widget(wizard, EditText.class, systolicKey, null);
+        EditText diastolic = widget(wizard, EditText.class, diastolicKey, null);
+        String systolicError = kiswahili ? "Weka kipimo cha systolic kati ya 60 na 260 mmHg"
+                : "Enter a systolic value between 60 and 260 mmHg";
+        String diastolicError = kiswahili ? "Weka kipimo cha diastolic kati ya 40 na 200 mmHg"
+                : "Enter a diastolic value between 40 and 200 mmHg";
+        assertTrue(systolic.getHint().toString().contains("mmHg"));
+        assertTrue(diastolic.getHint().toString().contains("mmHg"));
+        for (String invalid : List.of("59", "261")) {
+            systolic.setText(invalid);
+            settle(wizard);
+            assertEquals(systolicError, systolic.getError());
+            assertNull(diastolic.getError());
+            assertOnlyRejected(wizard, systolicKey, systolicError);
+        }
+        systolic.setText("120");
+        for (String invalid : List.of("39", "201")) {
+            diastolic.setText(invalid);
+            settle(wizard);
+            assertEquals(diastolicError, diastolic.getError());
+            assertNull(systolic.getError());
+            assertOnlyRejected(wizard, diastolicKey, diastolicError);
+        }
+        diastolic.setText("120");
+        systolic.setText("80");
+        settle(wizard);
+        String orderError = kiswahili ? "Kipimo cha diastolic hakiwezi kuwa kikubwa kuliko systolic."
+                : "Diastolic BP cannot be greater than systolic BP value.";
+        assertEquals(orderError, diastolic.getError());
+        assertNull(systolic.getError());
+        assertOnlyRejected(wizard, diastolicKey, orderError);
+        systolic.setText("120");
+        diastolic.setText("80");
+        settle(wizard);
+        assertScreenedPressure(wizard);
+        assertNull(systolic.getError());
+        assertNull(diastolic.getError());
+    }
+
+    private static void assertOnlyRejected(KvpJsonWizardFormActivity wizard, String field, String error) {
+        assertRejected(wizard, field, error);
+        var fragment = (JsonFormFragment) wizard.getSupportFragmentManager()
+                .findFragmentById(com.vijay.jsonwizard.R.id.container);
+        assertEquals("Only " + field + " should block Save", 1, fragment.getPresenter().getInvalidFields().size());
     }
 
     private static void typeGlucose(KvpJsonWizardFormActivity wizard, EditText input, String value) throws Exception {
@@ -258,7 +305,7 @@ public class PrEPHistoryScreeningEditTest {
             assertEquals(original, unchanged.getJson());
             assertSummary(language, unchanged, adjacent, "120", "80");
 
-            Visit corrected = edit(unchanged, openHistory(language, unchanged, adjacent), true);
+            Visit corrected = edit(unchanged, openHistory(language, unchanged, adjacent), true, language);
             assertEquals(VISIT, corrected.getVisitId());
             assertNotEquals(selected.getFormSubmissionId(), corrected.getFormSubmissionId());
             assertEquals("not_screened", answer(corrected, HYPERTENSION));
@@ -311,7 +358,19 @@ public class PrEPHistoryScreeningEditTest {
         }
     }
 
+    @Test
+    public void ordinaryScreeningKeepsPressureWhenGlucoseIsCorrected() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            saveOrdinaryScreeningAfterVisitType(language, false, true);
+        }
+    }
+
     private Visit saveOrdinaryScreeningAfterVisitType(String language, boolean pending) throws Exception {
+        return saveOrdinaryScreeningAfterVisitType(language, pending, false);
+    }
+
+    private Visit saveOrdinaryScreeningAfterVisitType(String language, boolean pending, boolean checkCorrections)
+            throws Exception {
         var app = RuntimeEnvironment.getApplication();
         RuntimeEnvironment.setQualifiers(language);
         LangUtils.saveLanguage(app, language);
@@ -350,6 +409,10 @@ public class PrEPHistoryScreeningEditTest {
             select(wizard, "prep_hiv_result", "negative");
             chooseClinicDate(wizard, "prep_hiv_actual_test_date");
             select(wizard, DIABETES, "screened");
+            settle(wizard);
+            if (checkCorrections) {
+                assertFalse(widget(wizard, RadioButton.class, HYPERTENSION, "screened").isShown());
+            }
             widget(wizard, EditText.class, GLUCOSE, null).setText("6.4");
             settle(wizard);
             select(wizard, HYPERTENSION, "screened");
@@ -370,6 +433,18 @@ public class PrEPHistoryScreeningEditTest {
             select(wizard, "tested_hcv", "no");
             select(wizard, "health_edu_sti_provided", "no");
             select(wizard, "sti_rti_screening", "not_screened");
+            if (checkCorrections) {
+                EditText glucose = widget(wizard, EditText.class, GLUCOSE, null);
+                String rangeError = "sw".equals(language) ? "Weka kiwango cha sukari kati ya 0.6 na 35 mmol/L"
+                        : "Enter a blood glucose between 0.6 and 35 mmol/L";
+                assertScreenedPressure(wizard);
+                typeGlucose(wizard, glucose, "35.1");
+                assertOnlyRejected(wizard, GLUCOSE, rangeError);
+                assertFalse(widget(wizard, View.class, "diabetes_high", null).isShown());
+                assertEquals(draft.getJson(), visits.getVisitByVisitId(VISIT).getJson());
+                typeGlucose(wizard, glucose, "6.4");
+                assertScreenedPressure(wizard);
+            }
             save(wizard);
             var result = Shadows.shadowOf(wizard);
             host.returnFromWizard(launch.requestCode, result.getResultCode(), result.getResultIntent());
@@ -382,6 +457,11 @@ public class PrEPHistoryScreeningEditTest {
     }
 
     private Visit edit(Visit selected, HistorySelection history, boolean change) throws Exception {
+        return edit(selected, history, change, null);
+    }
+
+    private Visit edit(Visit selected, HistorySelection history, boolean change, String pressureValidationLanguage)
+            throws Exception {
         assertTrue(history.row.findViewById(R.id.textview_edit).performClick());
         Intent selection = history.host.lastLaunch;
         assertEquals(selected.getVisitId(), selection.getStringExtra(PrEPVisitActivity.VISIT_ID));
@@ -404,6 +484,9 @@ public class PrEPHistoryScreeningEditTest {
             if ("screened".equals(status)) {
                 assertReading(wizard, SYSTOLIC + "_screened", "120");
                 assertReading(wizard, DIASTOLIC + "_screened", "80");
+            }
+            if (pressureValidationLanguage != null) {
+                checkPressureValidation(wizard, pressureValidationLanguage);
             }
             if (change) {
                 select(wizard, HYPERTENSION, "not_screened");
@@ -478,7 +561,7 @@ public class PrEPHistoryScreeningEditTest {
         assertSummaryField(fields, bundle.getString("prep_hypertension_screening"),
                 bundle.getString("prep_hypertension_" + answer(selected, HYPERTENSION)));
         assertSummaryField(fields, bundle.getString("prep_hypertension_systolic"), systolic);
-        assertSummaryField(fields, bundle.getString("prep_diabetes_glucose"), "6.4");
+        assertSummaryField(fields, bundle.getString("prep_diabetes_glucose"), answer(selected, GLUCOSE));
         assertSummaryField(fields, bundle.getString("prep_hypertension_diastolic"), diastolic);
     }
 

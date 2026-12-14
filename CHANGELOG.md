@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Update the MARPs monthly report to the October indicator layout, with bilingual labels, separate population bands and explicit unavailable indicators (UCSW-540).
 
+- Preserve entered PrEP blood pressure answers when the provider corrects a transient invalid glucose reading (Facility #389, UCSW-538).
+
 - Keep a first Facility PrEP visit in draft until Screening has been saved (UCSW-539).
 
 - Keep the PrEP Submit button functional when required HIV testing is declined and both refill cards are disabled (Facility #354, UCSW-539).
