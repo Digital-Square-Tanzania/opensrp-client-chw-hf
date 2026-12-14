@@ -48,6 +48,16 @@ public class PrEPScreeningDiabetesTest {
     }
 
     @Test
+    public void onlyClassifiesTheExactVerifiedReadingOutsideTheCurrentLimits() {
+        assertEquals("positive", PrEPScreeningDiabetes.screenedResult("1200.0", "saved:1200.0"));
+        assertEquals("", PrEPScreeningDiabetes.screenedResult("1200", "saved:1200.0"));
+        assertEquals("", PrEPScreeningDiabetes.screenedResult("35.1", "saved:1200.0"));
+        assertEquals("", PrEPScreeningDiabetes.screenedResult("0.5", "saved:1200.0"));
+        assertEquals("absent", PrEPScreeningDiabetes.screenedResult("0.6", "saved:1200.0"));
+        assertEquals("positive", PrEPScreeningDiabetes.screenedResult("35", "saved:1200.0"));
+    }
+
+    @Test
     public void distinguishesExactLegacyFromMissingDuplicateOrDisagreeingEvidence() throws Exception {
         JSONObject legacy = new JSONObject().put("formSubmissionField", "diabetes")
                 .put("fieldCode", "diabetes").put("fieldType", "concept")

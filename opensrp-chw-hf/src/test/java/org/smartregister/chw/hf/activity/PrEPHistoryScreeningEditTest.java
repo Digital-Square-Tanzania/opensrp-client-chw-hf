@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.robolectric.shadows.ShadowLooper.idleMainLooper;
+import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.assertRejected;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.save;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.widget;
@@ -145,6 +147,92 @@ public class PrEPHistoryScreeningEditTest {
         Field slot = field(owner, name);
         replacedSingletons.put(slot, slot.get(null));
         slot.set(null, singleton);
+    }
+
+    @Test
+    public void selectedScreeningRejectsInvalidGlucoseWithoutClassifyingOrSavingIt() throws Exception {
+        for (String language : List.of("sw", "en")) {
+            Visit selected = saveOrdinaryScreeningAfterVisitType(language, false);
+            Visit adjacent = completed("adjacent-glucose", "adjacent-glucose-" + language,
+                    new Date(selected.getDate().getTime() - 1), "5.2", "135", "85");
+            HistorySelection history = openHistory(language, selected, adjacent);
+            assertTrue(history.row.findViewById(R.id.textview_edit).performClick());
+            Intent selection = history.host.lastLaunch;
+            var host = Robolectric.buildActivity(EditHost.class, selection).get();
+            var interactor = start(host, selection, selected, true);
+            host.startScreening();
+            var launch = Shadows.shadowOf(host).getNextStartedActivityForResult();
+            assertNotNull(host.message, launch);
+            try (var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, launch.intent)) {
+                controller.get().setTheme(R.style.HFTheme_NoActionBar);
+                KvpJsonWizardFormActivity wizard = controller.setup().get();
+                settle(wizard);
+                EditText input = widget(wizard, EditText.class, GLUCOSE, null);
+                assertReading(wizard, GLUCOSE, "6.4");
+                assertChecked(wizard, HYPERTENSION, "screened");
+                assertReading(wizard, SYSTOLIC + "_screened", "120");
+                assertReading(wizard, DIASTOLIC + "_screened", "80");
+                assertTrue(input.requestFocus());
+                String rangeError = "sw".equals(language) ? "Weka kiwango cha sukari kati ya 0.6 na 35 mmol/L"
+                        : "Enter a blood glucose between 0.6 and 35 mmol/L";
+                for (String invalid : List.of("35.1", "0.5", "1200")) {
+                    typeGlucose(wizard, input, invalid);
+                    assertEquals(rangeError, input.getError());
+                    assertRejected(wizard, GLUCOSE, rangeError);
+                    settle(wizard);
+                    assertEquals(rangeError, input.getError());
+                    assertEquals(selected.getJson(), visits.getVisitByVisitId(VISIT).getJson());
+                    assertFalse(invalid, widget(wizard, View.class, "diabetes_high", null).isShown());
+                    assertFalse(invalid, widget(wizard, View.class, "diabetes_normal", null).isShown());
+                    assertFalse(invalid, widget(wizard, View.class, "diabetes_treatment_new", null).isShown());
+                }
+                for (String valid : List.of("0.6", "6.4", "11.0", "11.09", "35")) {
+                    typeGlucose(wizard, input, valid);
+                    assertNull(valid, input.getError());
+                    boolean high = List.of("11.09", "35").contains(valid);
+                    assertEquals(valid, high, widget(wizard, View.class, "diabetes_high", null).isShown());
+                    assertEquals(valid, !high, widget(wizard, View.class, "diabetes_normal", null).isShown());
+                }
+                typeGlucose(wizard, input, "6.5");
+                // Native Forms may clear BP widgets when a transient glucose value hides that section.
+                // Keep this test on the glucose Save path with the original BP answers.
+                if (!widget(wizard, RadioButton.class, HYPERTENSION, "screened").isChecked()) {
+                    select(wizard, HYPERTENSION, "screened");
+                    settle(wizard);
+                    widget(wizard, EditText.class, SYSTOLIC + "_screened", null).setText("120");
+                    widget(wizard, EditText.class, DIASTOLIC + "_screened", null).setText("80");
+                    settle(wizard);
+                }
+                assertChecked(wizard, HYPERTENSION, "screened");
+                assertReading(wizard, SYSTOLIC + "_screened", "120");
+                assertReading(wizard, DIASTOLIC + "_screened", "80");
+                save(wizard);
+                var result = Shadows.shadowOf(wizard);
+                host.returnFromWizard(launch.requestCode, result.getResultCode(), result.getResultIntent());
+            }
+            assertEquals(selected.getJson(), visits.getVisitByVisitId(VISIT).getJson());
+            interactor.submitSelectedVisit((outcome, id, submission) -> assertEquals(
+                    PrEPVisitInteractor.SaveOutcome.SAVED, outcome));
+            idleMainLooper();
+            Visit corrected = visits.getVisitByVisitId(VISIT);
+            assertEquals("6.5", answer(corrected, GLUCOSE));
+            for (String key : List.of(HYPERTENSION, SYSTOLIC, DIASTOLIC, "client_weight", "prep_hiv_result",
+                    "prep_known_kidney_disease", "nephrotoxic_drugs", "tested_crcl")) {
+                assertEquals(key, answer(selected, key), answer(corrected, key));
+            }
+            Visit reopened = edit(corrected, openHistory(language, corrected, adjacent), false);
+            assertEquals(corrected.getJson(), reopened.getJson());
+            assertEquals(adjacent.getJson(), visits.getVisitByVisitId(adjacent.getVisitId()).getJson());
+        }
+    }
+
+    private static void typeGlucose(KvpJsonWizardFormActivity wizard, EditText input, String value) throws Exception {
+        input.getText().clear();
+        for (char digit : value.toCharArray()) {
+            input.getText().append(digit);
+        }
+        settle(wizard);
+        assertEquals(value, input.getText().toString());
     }
 
     @Test
@@ -309,7 +397,7 @@ public class PrEPHistoryScreeningEditTest {
             KvpJsonWizardFormActivity wizard = controller.setup().get();
             settle(wizard);
             assertChecked(wizard, DIABETES, "screened");
-            assertReading(wizard, GLUCOSE, "6.4");
+            assertReading(wizard, GLUCOSE, answer(selected, GLUCOSE));
             assertChecked(wizard, "prep_known_kidney_disease", "no");
             String status = answer(selected, HYPERTENSION);
             assertChecked(wizard, HYPERTENSION, status);
@@ -324,7 +412,7 @@ public class PrEPHistoryScreeningEditTest {
             if (change || "not_screened".equals(status)) {
                 assertFalse(widget(wizard, EditText.class, SYSTOLIC + "_screened", null).isShown());
                 assertFalse(widget(wizard, EditText.class, DIASTOLIC + "_screened", null).isShown());
-                assertReading(wizard, GLUCOSE, "6.4");
+                assertReading(wizard, GLUCOSE, answer(selected, GLUCOSE));
             }
             save(wizard);
             var result = Shadows.shadowOf(wizard);

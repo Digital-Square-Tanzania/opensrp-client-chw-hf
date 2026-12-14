@@ -99,6 +99,8 @@ public class PrEPScreeningGlucoseFormTest {
             assertEquals(rangeError, input.getError());
             assertFalse(warning(activity).isShown());
             assertRejected(activity, SCREENED, rangeError);
+            settle(activity);
+            assertFalse(warning(activity).isShown());
             for (String invalid : List.of("0.5", "35.1", "350", "1200")) {
                 enter(activity, input, "35");
                 assertNull(input.getError());
@@ -107,6 +109,10 @@ public class PrEPScreeningGlucoseFormTest {
                 assertEquals(invalid, rangeError, input.getError());
                 assertFalse(warning(activity).isShown());
                 assertRejected(activity, SCREENED, rangeError);
+                settle(activity);
+                assertEquals(invalid, rangeError, input.getError());
+                assertFalse(invalid, warning(activity).isShown());
+                assertFalse(invalid, widget(activity, View.class, "diabetes_normal", null).isShown());
             }
 
             for (String valid : List.of("0.6", "6.4", "11.0", "11.1", "35")) {
