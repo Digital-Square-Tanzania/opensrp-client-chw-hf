@@ -3,6 +3,7 @@ package org.smartregister.chw.hf.utils;
 import android.app.Application;
 import android.database.sqlite.SQLiteDatabase;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -12,11 +13,15 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.interactor.MarpPepServiceEntryTest.HostDatabase;
+import org.smartregister.chw.hf.listener.KvpServiceActionHandler;
+import org.smartregister.chw.hf.sync.utils.MarpBiomedicalVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.MarpVisitProcessing;
 import org.smartregister.chw.kvp.util.MarpVisitProcessing.Outcome;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.util.JsonFormUtils;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -179,8 +184,19 @@ public class MarpPrepRegistrationReadbackTest {
         assertThrows(JSONException.class, () -> evaluate(cards, null, null, successful()));
     }
 
+    @Test
+    public void editedBiomedicalNegativeNeedsItsOwnEventAndProjectionBeforeRegistration() throws Exception {
+        assertPersistedResults("positive", null, "negative", PENDING, true);
+    }
+
     private static void assertPersistedResults(String screening, String earlierResult, String latestResult,
                                                MarpPrepRegistrationEntry expected) throws Exception {
+        assertPersistedResults(screening, earlierResult, latestResult, expected, false);
+    }
+
+    private static void assertPersistedResults(String screening, String earlierResult, String latestResult,
+                                               MarpPrepRegistrationEntry expected, boolean replaceBiomedical)
+            throws Exception {
         try (SQLiteDatabase sqlite = SQLiteDatabase.create(null)) {
             var database = Shadow.newInstanceOf(net.zetetic.database.sqlcipher.SQLiteDatabase.class);
             ReflectionHelpers.setField(Shadow.<HostDatabase>extract(database), "database", sqlite);
@@ -211,7 +227,13 @@ public class MarpPrepRegistrationReadbackTest {
                 storeEvent(sqlite, KVP_REGISTRATION, screeningId, day(24, 8, 0).getTimeInMillis(), screeningJson);
                 List<Visit> earlier = closedDay(25, earlierResult);
                 List<Visit> latest = closedDay(26, latestResult);
-                storeProcessedDay(sqlite, earlier);
+                if (replaceBiomedical) {
+                    Visit biomedical = latest.get(0);
+                    biomedical.setJson(biomedicalSnapshot(biomedical, biomedical.getFormSubmissionId()).toString());
+                } else {
+                    storeProcessedDay(sqlite, earlier);
+                    assertEquals(earlier.get(0).getJson(), visits.getVisitByVisitId(earlier.get(0).getVisitId()).getJson());
+                }
                 storeProcessedDay(sqlite, latest);
                 for (Visit card : latest) {
                     assertEquals(Outcome.LOCAL_SUCCESS, MarpVisitProcessing.getLocalOutcome(card));
@@ -227,13 +249,80 @@ public class MarpPrepRegistrationReadbackTest {
                     statement.bindString(1, screeningId);
                     assertEquals(screeningJson, statement.simpleQueryForString());
                 }
-                for (Visit biomedical : List.of(earlier.get(0), latest.get(0))) {
-                    assertEquals(biomedical.getJson(), visits.getVisitByVisitId(biomedical.getVisitId()).getJson());
+                Visit biomedical = latest.get(0);
+                assertEquals(biomedical.getJson(), visits.getVisitByVisitId(biomedical.getVisitId()).getJson());
+                if (replaceBiomedical) {
+                    assertBiomedicalReplacementGate(sqlite, visits, latest);
                 }
             } finally {
                 ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", previous);
             }
         }
+    }
+
+    private static void assertBiomedicalReplacementGate(SQLiteDatabase sqlite, VisitRepository visits, List<Visit> cards)
+            throws Exception {
+        Visit original = cards.get(0);
+        String revision = "synthetic-edited-biomedical";
+        JSONObject amended = biomedicalSnapshot(original, revision);
+        Event previousEvent = JsonFormUtils.gson.fromJson(original.getJson(), Event.class);
+        Event amendedEvent = JsonFormUtils.gson.fromJson(amended.toString(), Event.class);
+        previousEvent.setEventDate(original.getDate());
+        amendedEvent.setEventDate(original.getDate());
+        MarpBiomedicalVisitRevisions.linkReplacement(amendedEvent, previousEvent, original);
+        amended.put("details", new JSONObject(amendedEvent.getDetails()));
+        JSONObject staged = new JSONObject(amended.toString()).put("eventDate", original.getDate().getTime());
+        Visit amendment = visit(KVP_BIO_MEDICAL_SERVICE_VISIT, 26, "negative");
+        amendment.setFormSubmissionId(revision);
+        amendment.setProcessed(false);
+        amendment.setJson(amended.toString());
+        amendment.setPreProcessedJson(staged.toString());
+        MarpBiomedicalVisitRevisions.replaceLocal(visits, original, amendment, amendedEvent);
+
+        Visit replacement = visits.getVisitByVisitId(original.getVisitId());
+        assertEquals(revision, replacement.getFormSubmissionId());
+        assertEquals(original.getDate(), replacement.getDate());
+        JSONArray retained = new JSONObject(replacement.getJson()).getJSONArray("obs");
+        JSONArray toProcess = new JSONObject(replacement.getPreProcessedJson()).getJSONArray("obs");
+        assertEquals("negative", retained.getJSONObject(0).getJSONArray("values").getString(0));
+        assertTrue(MarpBiomedicalCompletion.isComplete(replacement, "Male", retained));
+        assertTrue(MarpBiomedicalCompletion.isComplete(replacement, "Male", toProcess));
+        assertEquals(Outcome.STALE_OR_INVALID, MarpVisitProcessing.getLocalOutcome(original));
+        for (Visit other : cards.subList(1, cards.size())) {
+            assertEquals(Outcome.LOCAL_SUCCESS, MarpVisitProcessing.getLocalOutcome(other));
+        }
+        assertTrue(MarpVisitStatus.read(visits, CLIENT, TODAY).isCompleteToday());
+        assertEquals(Outcome.NOT_ENQUEUED, MarpVisitProcessing.getLocalOutcome(replacement));
+        assertTrue(new KvpServiceActionHandler().canOfferProcessVisit(replacement));
+        assertEquals(HIDDEN, MarpPrepRegistrationReadback.read(visits, CLIENT, 28, TODAY));
+        assertEquals(HIDDEN, MarpPrepRegistrationReadback.read(visits, CLIENT, 28, day(27, 9, 0)));
+
+        storeEvent(sqlite, KVP_BIO_MEDICAL_SERVICE_VISIT, revision, replacement.getDate().getTime(), amended.toString());
+        assertEquals(Outcome.ENQUEUE_INCOMPLETE, MarpVisitProcessing.getLocalOutcome(replacement));
+        sqlite.execSQL("UPDATE visits SET processed = 1 WHERE visit_id = ?", new Object[]{original.getVisitId()});
+        assertEquals(Outcome.QUEUED, MarpVisitProcessing.getLocalOutcome(replacement));
+        assertEquals(HIDDEN, MarpPrepRegistrationReadback.read(visits, CLIENT, 28, day(27, 9, 0)));
+
+        sqlite.execSQL("INSERT INTO ec_kvp_bio_medical_services VALUES (?, ?)", new Object[]{revision, CLIENT});
+        assertEquals(Outcome.LOCAL_SUCCESS, MarpVisitProcessing.getLocalOutcome(replacement));
+        assertEquals(PENDING, MarpPrepRegistrationReadback.read(visits, CLIENT, 28, TODAY));
+        assertEquals(PENDING, MarpPrepRegistrationReadback.read(visits, CLIENT, 28, day(27, 9, 0)));
+        sqlite.execSQL("INSERT INTO ec_prep_register VALUES (?, 'yes')", new Object[]{CLIENT});
+        assertEquals(REGISTERED, MarpPrepRegistrationReadback.read(visits, CLIENT, 28, day(27, 9, 0)));
+    }
+
+    private static JSONObject biomedicalSnapshot(Visit visit, String submission) throws JSONException {
+        JSONObject snapshot = new JSONObject(payload(KVP_BIO_MEDICAL_SERVICE_VISIT, submission, "hiv_status", "negative"))
+                .put("eventDate", JsonFormUtils.gson.toJsonTree(visit.getDate()).getAsString());
+        JSONArray obs = snapshot.getJSONArray("obs");
+        obs.put(observation("client_status", "new_visit"));
+        obs.put(observation("other_kvp_category", "none"));
+        obs.put(observation("tested_hiv", "yes"));
+        return snapshot;
+    }
+
+    private static JSONObject observation(String field, String value) throws JSONException {
+        return new JSONObject().put("fieldCode", field).put("values", new JSONArray().put(value));
     }
 
     private static void storeProcessedDay(SQLiteDatabase sqlite, List<Visit> cards) {
