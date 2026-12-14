@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep the PrEP Submit button functional when required HIV testing is declined and both refill cards are disabled (Facility #354, UCSW-539).
+
+- Retain the selected Missed Appointments month and replace the rows on Refresh (Facility #359, UCSW-504 and UCSW-539).
+
 - Record the HIV-positive closure on ordinary Submit for a Returning PrEP client with verified prior supply (Facility #355 and #365, UCSW-539).
 
 - Apply the low-clearance PrEP Initiation restriction when a returned result belongs to an original pending specimen retained through a processed History amendment (Facility #352, UCSW-539).

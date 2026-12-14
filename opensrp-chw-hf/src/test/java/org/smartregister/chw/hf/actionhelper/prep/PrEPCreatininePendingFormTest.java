@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -88,6 +89,7 @@ import org.smartregister.chw.hf.sync.utils.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineSpecimens;
 import org.smartregister.chw.hf.sync.utils.PrEPProcessingReceipt;
 import org.smartregister.chw.hf.sync.utils.PrEPVisitRevisions;
+import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -1446,6 +1448,259 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void requiredHivButtonSubmitsNotTestedInEnglish() throws Exception {
+        requiredHivButtonSubmits("en", "not_tested");
+    }
+
+    @Test
+    public void requiredHivButtonSubmitsRefusedTestingInEnglish() throws Exception {
+        requiredHivButtonSubmits("en", "refused_testing");
+    }
+
+    @Test
+    public void requiredHivButtonSubmitsRefusedResultsInEnglish() throws Exception {
+        requiredHivButtonSubmits("en", "refused_results");
+    }
+
+    @Test
+    public void requiredHivButtonSubmitsNotTestedInKiswahili() throws Exception {
+        requiredHivButtonSubmits("sw", "not_tested");
+    }
+
+    @Test
+    public void requiredHivButtonSubmitsRefusedTestingInKiswahili() throws Exception {
+        requiredHivButtonSubmits("sw", "refused_testing");
+    }
+
+    @Test
+    public void requiredHivButtonSubmitsRefusedResultsInKiswahili() throws Exception {
+        requiredHivButtonSubmits("sw", "refused_results");
+    }
+
+    private void requiredHivButtonSubmits(String language, String choice) throws Exception {
+        addSavedFollowUpColumns();
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(100), today.minusDays(5));
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit saved;
+        assertEquals(today.minusDays(100), PrEPSavedFollowUp.read(db, CLIENT, today).latestTestDay);
+        try (Screening screening = launch(draft("required-decline-ui", "returning_client"), "returning_client", language)) {
+            assertEquals("required prior supply fixture", "required", screening.form().getmJSONObject()
+                    .getJSONObject("global").optString("prep_hiv_follow_up_timing"));
+            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_testing", choice);
+            assertTrue(visibleText(screening.form(), "sw".equals(language)
+                    ? "Hastahili: kipimo cha VVU kinahitajika katika hudhurio hili"
+                    : "Not eligible: HIV test is required at this visit"));
+            saved = screening.save();
+            assertScreeningOnlyActions(screening, true);
+        }
+        assertEquals(0, activeFollowUpCount(today, true));
+        assertEquals(1, activeFollowUpCount(today, false));
+        try (Screening reopened = launch(saved, "returning_client", language)) {
+            assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_testing", choice).isChecked());
+            clickOrdinarySubmit(reopened);
+        }
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(saved.getVisitId(), submitted.getVisitId());
+        assertFalse(visits.isPrEPVisitDraft(saved.getVisitId()));
+        assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+        bindLocalProcessProjection();
+        PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
+                PrEPVisitsUtil.class, "processingReceipt");
+        Visit processed;
+        try {
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+            PrEPProcessingReceipt.processSelectedVisit(submitted);
+            processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+            assertTrue(processed.getProcessed());
+            assertThrows(IllegalStateException.class, () -> PrEPProcessingReceipt.processSelectedVisit(processed));
+        } finally {
+            PrEPVisitsUtil.setProcessingReceipt(prior);
+        }
+        assertEquals(1, count("event"));
+        assertEquals(1, count("ec_prep_followup"));
+        assertEquals(choice, answer(processed, "prep_hiv_testing"));
+        assertNull(answer(processed, "prep_hiv_result"));
+        assertNull(answer(processed, "next_visit_date"));
+        assertNull(answer(processed, "prep_pills_number"));
+        assertNull(answer(processed, "prep_status"));
+        assertEquals("yes", GSON.fromJson(processed.getJson(), Event.class).getDetails()
+                .get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
+        assertEquals("continuing", PrEPSavedFollowUp.read(db, CLIENT, today).status);
+        assertEquals(1, activeFollowUpCount(today, true));
+        assertEquals(0, activeFollowUpCount(today, false));
+        if ("not_tested".equals(choice)) {
+            var nextVisit = today.plusDays(1).toDateTimeAtStartOfDay(DateTimeZone.forID("Africa/Dar_es_Salaam"))
+                    .plusHours(10);
+            clock(Instant.ofEpochMilli(nextVisit.getMillis()).toString());
+            assertEquals(PrEPProfileVisitState.Action.PROVIDE,
+                    PrEPProfileVisitState.read(visits, CLIENT, nextVisit.toDate(), TimeZone.getDefault(), true).action);
+            try (Screening next = launch(draft("later-hiv-test", "returning_client"), "returning_client", language)) {
+                fillScreeningForHivTest(next.form());
+                answerNegativeHivTest(next.form());
+                Visit result = next.save();
+                assertEquals("negative", answer(result, "prep_hiv_result"));
+                assertEquals(today.plusDays(1).toString("dd-MM-yyyy"), answer(result, "prep_hiv_test_date"));
+                assertNull(GSON.fromJson(result.getJson(), Event.class).getDetails()
+                        .get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
+                assertEquals("yes", answer(result, "should_initiate"));
+            }
+        }
+    }
+
+    @Test
+    public void datedNegativeCorrectionThenOrdinaryStopInEnglish() throws Exception {
+        correctRequiredDeclineAndStop("en");
+    }
+
+    @Test
+    public void datedNegativeCorrectionThenOrdinaryStopInKiswahili() throws Exception {
+        correctRequiredDeclineAndStop("sw");
+    }
+
+    @Test
+    public void optionalDeclineStillAllowsOrdinaryStop() throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        try (Screening screening = launch(draft("optional-hiv-ui", "returning_client"), "returning_client", "en")) {
+            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_testing", "not_tested");
+            assertFalse(visibleText(screening.form(), "Not eligible: HIV test is required at this visit"));
+            Visit saved = screening.save();
+            assertNull(GSON.fromJson(saved.getJson(), Event.class).getDetails()
+                    .get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
+            Visit stopped = saveOrdinaryStop(screening);
+            assertEquals("not_tested", answer(stopped, "prep_hiv_testing"));
+            assertEquals("discontinued_quit", answer(stopped, "prep_status"));
+        }
+    }
+
+    private void correctRequiredDeclineAndStop(String language) throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(100), today.minusDays(5));
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit decline;
+        try (Screening screening = launch(draft("correct-decline-ui", "returning_client"), "returning_client", language)) {
+            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_testing", "not_tested");
+            decline = screening.save();
+            assertScreeningOnlyActions(screening, true);
+        }
+        Visit corrected;
+        try (Screening correction = launch(decline, "returning_client", language)) {
+            var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, correction.host, "visitInteractor");
+            redrawActivityActions(correction, interactor);
+            assertScreeningOnlyActions(correction, true);
+            answerNegativeHivTest(correction.form());
+            PrEPPreferredTypeFormTest.chooseDate(correction.form(), PrEPScreeningHivHistory.ACTUAL_TEST_DATE,
+                    java.time.LocalDate.parse(today.toString()));
+            corrected = correction.save();
+            assertEquals("negative", answer(corrected, "prep_hiv_result"));
+            assertEquals(today.toString("dd-MM-yyyy"), answer(corrected, "prep_hiv_test_date"));
+            assertNull(GSON.fromJson(corrected.getJson(), Event.class).getDetails().get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
+            Visit stopped = saveOrdinaryStop(correction);
+            assertEquals("discontinued_quit", answer(stopped, "prep_status"));
+            assertEquals("negative", answer(stopped, "prep_hiv_result"));
+            assertEquals(today.toString("dd-MM-yyyy"), answer(stopped, "prep_hiv_test_date"));
+            assertNull(GSON.fromJson(stopped.getJson(), Event.class).getDetails().get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
+            assertNoRequiredDeclineCards(correction.host);
+            try (Screening reopened = launch(stopped, "returning_client", language)) {
+                var reopenedInteractor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, reopened.host, "visitInteractor");
+                redrawActivityActions(reopened, reopenedInteractor);
+                assertNoRequiredDeclineCards(reopened.host);
+                assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            }
+        }
+    }
+
+    private void assertNoRequiredDeclineCards(ScreeningHostActivity host) {
+        for (BaseKvpVisitAction action : host.getKvpVisitActions().values()) {
+            assertNotEquals(host.getString(R.string.prep_hiv_required_not_needed), action.getDisabledMessage());
+        }
+    }
+
+    private Visit saveOrdinaryStop(Screening screening) throws Exception {
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
+        redrawActivityActions(screening, interactor);
+        var action = screening.host.getKvpVisitActions().get(screening.host.getString(R.string.prep_initiation));
+        assertNotNull(action);
+        assertTrue(action.isEnabled());
+        screening.host.open(interactor, action);
+        var request = nextWizard(screening.host);
+        var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, request.intent);
+        controller.get().setTheme(R.style.HFTheme_NoActionBar);
+        try (var mounted = controller.setup()) {
+            var form = mounted.get();
+            select(form, "prep_status_not_discontinued", "discontinued_quit");
+            var initial = widget(form, EditText.class, "original_prep_initiation_date_for_continuing_clients", null);
+            if (initial.isShown()) {
+                PrEPPreferredTypeFormTest.chooseDate(form, "original_prep_initiation_date_for_continuing_clients",
+                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().minusDays(110).toString()));
+            }
+            PrEPPreferredTypeFormTest.next(form);
+            select(form, "prep_adherence", "good");
+            widget(form, CheckBox.class, "prep_side_effects", "no_side_effects").performClick();
+            if (widget(form, RadioButton.class, "prep_medicine_allergy", "no").isShown()) {
+                select(form, "prep_medicine_allergy", "no");
+            }
+            widget(form, CheckBox.class, "reasons_stopping_prep", "client_decision").performClick();
+            PrEPPreferredTypeFormTest.save(form);
+            screening.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+            idle();
+            assertNull(screening.host.error);
+        }
+        return visits.getPrEPVisit(CLIENT, screening.visitId, screening.submission());
+    }
+
+    private void seedPriorOralSupply(LocalDate day, LocalDate appointment) throws Exception {
+        var previous = day.toDateTimeAtStartOfDay(DateTimeZone.forID("Africa/Dar_es_Salaam")).plusHours(10);
+        DateTimeUtils.setCurrentMillisFixed(previous.getMillis());
+        Visit prior = draft("prior-hiv-supply", "returning_client", obs("prep_status", "continuing"),
+                obs("prep_hiv_testing", "tested_received_results"), obs("prep_hiv_result", "negative"),
+                obs("prep_hiv_test_date", day.toString("dd-MM-yyyy")),
+                obs("prep_drug_offered", "tdf_ftc"), obs("prep_pills_number", "30"),
+                obs("prep_days_supplied", "30"), obs("prep_dispensing_date", day.toString("dd-MM-yyyy")),
+                obs("next_visit_date", appointment.toString("dd-MM-yyyy")));
+        String json = new JSONObject(prior.getJson()).put("eventDate",
+                previous.withZone(DateTimeZone.UTC).toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ")).toString();
+        db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
+                new Object[]{json, prior.getVisitId()});
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{prior.getVisitId()});
+    }
+
+    private void clickOrdinarySubmit(Screening screening) throws Exception {
+        var host = screening.host;
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, host, "visitInteractor");
+        redrawActivityActions(screening, interactor);
+        assertScreeningOnlyActions(screening, true);
+        host.mountSubmitControl();
+        TextView button = host.tvSubmitForTest();
+        assertTrue(button.isEnabled());
+        assertTrue("Redrawn Submit must have a working click handler", button.performClick());
+        idle();
+        assertTrue(host.error, host.closedAfterSubmit);
+    }
+
+    private void redrawActivityActions(Screening screening, PrEPVisitInteractor interactor) throws Exception {
+        var host = screening.host;
+        var member = (MemberObject) read(BaseKvpVisitInteractor.class, interactor, "memberObject");
+        var callback = mock(BaseKvpVisitContract.InteractorCallBack.class);
+        org.mockito.Mockito.doAnswer(call -> {
+            host.initializeActions(call.getArgument(0));
+            return null;
+        }).when(callback).preloadActions(org.mockito.ArgumentMatchers.any());
+        interactor.calculateActions(host, member, callback);
+        idle();
+    }
+
+    @Test
     public void firstConfirmedHivPositiveSavesCtcAndNoAppointment() throws Exception {
         addSavedFollowUpColumns();
         clock(Instant.now().toString());
@@ -1596,11 +1851,11 @@ public class PrEPCreatininePendingFormTest {
     private void assertScreeningOnlyActions(Screening screening, boolean showDisabledCards) throws Exception {
         var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
         var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
-        var context = RuntimeEnvironment.getApplication();
+        var context = (android.content.Context) read(BaseKvpVisitInteractor.class, interactor, "context");
         for (int title : new int[]{R.string.prep_initiation, R.string.other_services}) {
             var action = (BaseKvpVisitAction) actions.get(context.getString(title));
             if (showDisabledCards) {
-                assertNotNull(action);
+                assertNotNull(screening.host.error + " " + actions.keySet(), action);
                 assertFalse(action.isEnabled());
                 assertEquals(context.getString(R.string.prep_hiv_required_not_needed), action.getDisabledMessage());
             } else {
@@ -4807,7 +5062,6 @@ public class PrEPCreatininePendingFormTest {
             closedAfterSubmit = true;
         }
 
-
         @SuppressWarnings("unchecked")
         void open(PrEPVisitInteractor interactor, BaseKvpVisitAction action) throws Exception {
             Field field = BaseKvpVisitInteractor.class.getDeclaredField("actionList");
@@ -4831,7 +5085,23 @@ public class PrEPCreatininePendingFormTest {
             onActivityResult(Constants.REQUEST_CODE_GET_JSON, Activity.RESULT_CANCELED, null);
         }
 
-        @Override public void redrawVisitUI() { }
+        TextView tvSubmitForTest() {
+            return tvSubmit;
+        }
+
+        void mountSubmitControl() {
+            tvSubmit = new TextView(this);
+            tvSubmit.setId(org.smartregister.chw.kvp.R.id.customFontTextViewSubmit);
+            mAdapter = new org.smartregister.chw.kvp.adapter.BaseKvpVisitAdapter(
+                    this, this, (java.util.LinkedHashMap<String, BaseKvpVisitAction>) actionList);
+            redrawVisitUI();
+        }
+
+        @Override public void redrawVisitUI() {
+            if (tvSubmit != null) {
+                super.redrawVisitUI();
+            }
+        }
         @Override public void displayProgressBar(boolean state) { }
         @Override public void displayToast(String message) { error = message; }
     }

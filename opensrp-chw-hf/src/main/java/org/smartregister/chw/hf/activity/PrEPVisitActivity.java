@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.os.Bundle;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 
 import com.vijay.jsonwizard.constants.JsonFormConstants;
 import com.vijay.jsonwizard.domain.Form;
@@ -560,7 +561,12 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
     @Override
     public void redrawVisitUI() {
         super.redrawVisitUI();
-        tvSubmit.setEnabled(!saving && visitTypeComplete());
+        // Disabled refill cards can accompany a valid Screening-only submission.
+        boolean canSubmit = !saving && visitTypeComplete();
+        tvSubmit.setEnabled(canSubmit);
+        tvSubmit.setOnClickListener(canSubmit ? this : null);
+        tvSubmit.setTextColor(ContextCompat.getColor(this,
+                canSubmit ? org.smartregister.chw.kvp.R.color.white : org.smartregister.chw.kvp.R.color.light_grey));
     }
 
     @Override
