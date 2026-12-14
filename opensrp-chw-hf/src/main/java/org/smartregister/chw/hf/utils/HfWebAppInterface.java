@@ -141,7 +141,7 @@ public class HfWebAppInterface {
             switch (key) {
                 case KVP_MONTHLY_REPORT:
                     ReportUtils.setPrintJobName("kvp_report_ya_mwezi-" + ReportUtils.getReportPeriod() + ".pdf");
-                    return ReportUtils.KvpMonthlyReport.computeReport(ReportUtils.getReportDate());
+                    return ReportUtils.KvpMonthlyReport.computeReport(ReportUtils.getReportDate(), mContext);
                 case KVP_MISSEDAP_REPORT:
                     String period = missedAppointmentsPeriod == null ? ReportUtils.getReportPeriod() : missedAppointmentsPeriod;
                     ReportUtils.setPrintJobName("kvp_monthly_missed_appointments_report-" + period + ".pdf");

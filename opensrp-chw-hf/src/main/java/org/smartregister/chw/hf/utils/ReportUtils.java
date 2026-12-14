@@ -395,9 +395,9 @@ public class ReportUtils {
     }
 
     public static class KvpMonthlyReport {
-        public static String computeReport(Date now) {
+        public static String computeReport(Date now, Context context) {
             String report = "";
-            KvpMonthlyReportObject kvpMonthlyReportObject = new KvpMonthlyReportObject(now);
+            KvpMonthlyReportObject kvpMonthlyReportObject = new KvpMonthlyReportObject(now, context);
             try {
                 report = kvpMonthlyReportObject.getIndicatorDataAsGson(kvpMonthlyReportObject.getIndicatorData());
             } catch (Exception e) {
