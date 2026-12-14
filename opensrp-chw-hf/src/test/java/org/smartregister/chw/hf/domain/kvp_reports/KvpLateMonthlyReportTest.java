@@ -10,6 +10,7 @@ import net.zetetic.database.DatabaseErrorHandler;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
+import org.joda.time.DateTime;
 import org.joda.time.LocalDate;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -555,6 +556,76 @@ public class KvpLateMonthlyReportTest {
     }
 
     @Test
+    public void downloadedInitialScreeningRequiresExactReconstructionAndRespectsRevisions() throws Exception {
+        client("synced", "pwid");
+        screening("original", "synced", 1, null, "negative", "new_client", "45");
+        sqlite.execSQL("UPDATE visits SET pre_processed = NULL WHERE visit_id = 'original'");
+        String eligible = screeningOutcome("synced", "original", "2026-12-12", "ELIGIBLE");
+        addScreeningWire("original", eligible, null);
+        assertFalse(report(DECEMBER).has("prep-assessed|total"));
+
+        sqlite.execSQL("INSERT INTO visit_details VALUES ('original', 'client_weight',"
+                + " 'prep_synced_initial_screening_disposition', ?)", new Object[]{eligible});
+        JSONObject first = report(DECEMBER);
+        assertEquals(1, first.getInt("prep-assessed|total"));
+        assertEquals(1, first.getInt("prep-eligible|total"));
+        sqlite.execSQL("INSERT INTO event SELECT 'identical-replay', eventDate, updatedAt, baseEntityId,"
+                + " eventType, formSubmissionId, json FROM event WHERE id = 'original'");
+        assertEquals(1, report(DECEMBER).getInt("prep-assessed|total"));
+
+        screening("correction", "synced", 1, null, "negative", "new_client", "45");
+        sqlite.execSQL("UPDATE visits SET pre_processed = NULL WHERE visit_id = 'correction'");
+        String corrected = screeningOutcome("synced", "correction", "2026-12-12", "INELIGIBLE");
+        addScreeningWire("correction", corrected, "original");
+        sqlite.execSQL("INSERT INTO visit_details VALUES ('correction', 'client_weight',"
+                + " 'prep_synced_initial_screening_disposition', ?)", new Object[]{corrected});
+        JSONObject afterCorrection = report(DECEMBER);
+        assertEquals(1, afterCorrection.getInt("prep-assessed|total"));
+        assertFalse(afterCorrection.has("prep-eligible|total"));
+
+        // The projector retires the predecessor. The source audit event can still be downloaded again.
+        sqlite.execSQL("DELETE FROM ec_prep_followup WHERE base_entity_id = 'original'");
+        sqlite.execSQL("UPDATE event SET json = json_set(json, '$.voided', 1) WHERE id = 'correction'");
+        assertFalse(report(DECEMBER).has("prep-assessed|total"));
+    }
+
+    @Test
+    public void downloadedEvidenceCannotOverrideLocalDispositionOrCompleteAnUndocumentedStart() throws Exception {
+        client("local", "pwid");
+        client("untrusted", "pwid");
+        client("start-only", "pwid");
+        client("positive", "pwid");
+        screening("local", "local", 1, "INELIGIBLE", "negative", "new_client", "45");
+        addScreeningWire("local", screeningOutcome("local", "local", "2026-12-12", "ELIGIBLE"), null);
+        screening("untrusted", "untrusted", 1, null, "negative", "new_client", "45");
+        sqlite.execSQL("UPDATE visits SET pre_processed = NULL WHERE visit_id = 'untrusted'");
+        String wrongDay = screeningOutcome("untrusted", "untrusted", "2026-12-13", "ELIGIBLE");
+        addScreeningWire("untrusted", wrongDay, null);
+        sqlite.execSQL("INSERT INTO visit_details VALUES ('untrusted', 'client_weight',"
+                + " 'prep_synced_initial_screening_disposition', ?)", new Object[]{wrongDay});
+        prepProjection("initiation", "start-only", "12-12-2026", "initiated", "new_client", "tdf_ftc");
+        screening("positive", "positive", 1, null, "positive", "new_client", "45");
+        JSONObject result = report(DECEMBER);
+        assertEquals(2, result.getInt("prep-assessed|total"));
+        assertFalse(result.has("prep-eligible|total"));
+        assertEquals(1, result.getInt("prep-start|total"));
+    }
+
+    private static String screeningOutcome(String client, String submission, String day, String outcome) throws Exception {
+        return new JSONObject().put("client", client).put("submission", submission)
+                .put("serviceDay", day).put("outcome", outcome).toString();
+    }
+
+    private void addScreeningWire(String submission, String encoded, String replaces) throws Exception {
+        JSONObject details = new JSONObject().put("kituoniPrepInitialScreeningOutcome", encoded);
+        if (replaces != null) {
+            details.put("kituoniPrepSupersededSubmissions", new JSONArray().put(replaces).toString());
+        }
+        sqlite.execSQL("UPDATE event SET json = json_set(json, '$.details', json(?)) WHERE id = ?",
+                new Object[]{details.toString(), submission});
+    }
+
+    @Test
     public void approvedReturnsRequireActualMethodSpecificPickupInTheCalendarWindow() throws Exception {
         for (String id : List.of("oral", "injection", "no-return", "scheduled", "other-method")) client(id, "pwid");
         pickup("oral-start", "oral", "31-01-2026", "31-01-2026", "initiated", "tdf_ftc", null);
@@ -640,7 +711,7 @@ public class KvpLateMonthlyReportTest {
         codedEvent(submission, client, "PrEP Follow-up Visit", null, "visit_type", type,
                 "prep_hiv_testing", "tested_received_results", "prep_hiv_result", hiv, "crcl", clearance);
         sqlite.execSQL("INSERT INTO visits VALUES (?, ?, ?, 'PrEP Follow-up Visit', ?, ?, '')",
-                new Object[]{submission, client, submission, DECEMBER.withDayOfMonth(12).toDate().getTime(), processed});
+                new Object[]{submission, client, submission, DateTime.parse("2026-12-12T09:00:00Z").getMillis(), processed});
         if (disposition != null) {
             sqlite.execSQL("INSERT INTO visit_details VALUES (?, 'client_weight', 'prep_initial_screening_disposition', ?)",
                     new Object[]{submission, new JSONObject().put("outcome", disposition).toString()});

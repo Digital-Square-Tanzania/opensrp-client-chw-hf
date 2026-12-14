@@ -66,6 +66,7 @@ import org.smartregister.chw.hf.sync.utils.PrEPCreatinineScreeningAlerts;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRegistration;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineReuse;
+import org.smartregister.chw.hf.sync.utils.PrEPScreeningOutcome;
 import org.smartregister.chw.hf.sync.utils.PrEPVisitRevisions;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
@@ -1735,6 +1736,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         } else if (submitting) {
             PrEPVisitRevisions.restoreReopenedAncestry(visitRepository(), event);
         }
+        if (event.getDetails() != null) {
+            // A new submission can only receive its own outcome when Process queues it.
+            event.getDetails().remove(PrEPScreeningOutcome.WIRE_FIELD);
+        }
         event.setFormSubmissionId(KvpJsonFormUtils.generateRandomUUIDString());
         event.setEventId(null);
         String id = previous == null ? KvpJsonFormUtils.generateRandomUUIDString() : previous.getVisitId();
@@ -1770,6 +1775,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPInitialScreeningReasons.recordCorrectedHistoryDisposition(visitRepository(), previous, replacement, event);
             } else if (historicalHivCorrection) {
                 PrEPInitialScreeningReasons.retainIneligibleHistoryDisposition(previous, retained, replacement, event);
+            } else if (historyEdit) {
+                PrEPInitialScreeningReasons.retainSyncedHistoryDisposition(previous, retained, replacement, event);
             }
         }
         // Keep the explicit UTC offset understood by the prior-supply reader.

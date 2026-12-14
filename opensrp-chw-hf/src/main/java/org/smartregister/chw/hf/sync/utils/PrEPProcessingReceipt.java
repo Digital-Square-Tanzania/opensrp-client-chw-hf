@@ -366,6 +366,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                 throw new IllegalStateException("The submitted stock-out referral or appointment changed");
             }
         }
+        PrEPScreeningOutcome.attachToQueue(db, visit, primary, details);
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE + " (item_id TEXT PRIMARY KEY NOT NULL,"
                 + " client_id TEXT NOT NULL, encounter TEXT NOT NULL, visit_id TEXT NOT NULL,"
                 + " primary_id TEXT NOT NULL, event_type TEXT NOT NULL, position INTEGER NOT NULL,"

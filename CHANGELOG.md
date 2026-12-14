@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Keep documented first PrEP Screening outcomes across Facility sync for monthly MARP indicators 7 and 8 (UCSW-545, UCSW-546).
+
 - Address Facility Codacy findings from PR #390 with behavior-preserving MARP and PrEP code, test, and report changes (UCSW-542).
 
 - Show localized errors for future PrEP HIV-test and oral dispensing date attempts, and distinguish missing CTC IDs from malformed IDs in MARP HTS and PrEP Screening (Facility #363, #370 and #380, UCSW-539).

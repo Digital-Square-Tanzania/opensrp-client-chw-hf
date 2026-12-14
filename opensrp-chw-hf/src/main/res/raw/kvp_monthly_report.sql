@@ -125,25 +125,44 @@ prep_decisions AS (
            max(CASE WHEN field = 'prep_ctc_enrolled' THEN answer END) AS ctc_enrolled
     FROM prep_answers GROUP BY entity_id, base_entity_id
 ),
-initial_screening AS (
-    -- The locally retained first-screening outcome is written on the weight detail.
-    -- A positive that ended the initial Screening is independently proved by its saved event.
-    SELECT h.entity_id, h.service_day,
-           CASE WHEN a.hiv_testing = 'tested_received_results' AND a.hiv_result = 'positive' THEN 'INELIGIBLE'
-                WHEN count(d.rowid) = 1 THEN
-                   CASE json_extract(CASE WHEN json_valid(d.preprocessed_details) THEN d.preprocessed_details END, '$.outcome')
-                   WHEN 'INELIGIBLE' THEN 'INELIGIBLE'
-                   WHEN 'ELIGIBLE' THEN CASE WHEN a.hiv_testing = 'tested_received_results'
-                                             AND a.hiv_result = 'negative' THEN 'ELIGIBLE' END END
-           END AS outcome
+initial_screening_evidence AS (
+    SELECT h.entity_id, h.service_day, a.hiv_testing, a.hiv_result,
+           count(CASE WHEN v.pre_processed = '' AND d.preprocessed_type = 'prep_initial_screening_disposition'
+                      THEN d.rowid END) AS local_markers,
+           max(CASE WHEN v.pre_processed = '' AND d.preprocessed_type = 'prep_initial_screening_disposition'
+                    THEN json_extract(CASE WHEN json_valid(d.preprocessed_details)
+                                           THEN d.preprocessed_details END, '$.outcome') END) AS local_outcome,
+           CASE WHEN count(DISTINCT v.rowid) = 1 AND count(d.rowid) = 1 THEN
+                max(CASE WHEN v.pre_processed IS NULL AND d.preprocessed_type = 'prep_synced_initial_screening_disposition'
+                          AND json_type(h.payload, '$.details.kituoniPrepInitialScreeningOutcome') = 'text'
+                          AND d.preprocessed_details = json_extract(h.payload, '$.details.kituoniPrepInitialScreeningOutcome')
+                         THEN CASE WHEN json_valid(d.preprocessed_details) THEN
+                              CASE WHEN json_extract(d.preprocessed_details, '$.client') = h.entity_id
+                                     AND json_extract(d.preprocessed_details, '$.submission') = h.base_entity_id
+                                     AND json_extract(d.preprocessed_details, '$.serviceDay') = h.service_day
+                                    THEN json_extract(d.preprocessed_details, '$.outcome') END END END)
+           END AS synced_outcome
     FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
     LEFT JOIN visits v ON v.form_submission_id = h.base_entity_id AND v.base_entity_id = h.entity_id
-        AND v.visit_type = 'PrEP Follow-up Visit' AND v.processed = 1 AND v.pre_processed = ''
+        AND v.visit_type = 'PrEP Follow-up Visit' AND v.processed = 1
         AND date(v.visit_date / 1000, 'unixepoch', '+3 hours') = h.service_day
     LEFT JOIN visit_details d ON d.visit_id = v.visit_id AND d.visit_key = 'client_weight'
-        AND d.preprocessed_type = 'prep_initial_screening_disposition'
     WHERE h.visit_type = 'new_client' AND a.visit_type = h.visit_type
     GROUP BY h.entity_id, h.service_day, h.base_entity_id
+),
+initial_screening AS (
+    -- The documented terminal positive qualifies independently of either weight detail marker.
+    SELECT entity_id, service_day,
+           CASE WHEN hiv_testing = 'tested_received_results' AND hiv_result = 'positive' THEN 'INELIGIBLE'
+                WHEN disposition = 'INELIGIBLE' THEN 'INELIGIBLE'
+                WHEN disposition = 'ELIGIBLE' AND hiv_testing = 'tested_received_results' AND hiv_result = 'negative'
+                    THEN 'ELIGIBLE'
+           END AS outcome
+    FROM (
+        SELECT *, CASE WHEN local_markers = 1 THEN local_outcome
+                       WHEN local_markers = 0 THEN synced_outcome END AS disposition
+        FROM initial_screening_evidence
+    )
 ),
 course_visits AS (
     SELECT h.*, sum(CASE WHEN prep_status IN ('initiated','re_start','discontinued_quit')

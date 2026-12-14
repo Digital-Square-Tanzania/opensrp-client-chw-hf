@@ -322,6 +322,7 @@ public final class PrEPVisitRevisions {
                 if (!hasVisit(database, client, submission)) {
                     throw new IllegalStateException("Could not project the selected PrEP submission");
                 }
+                PrEPScreeningOutcome.project(database, event);
                 Boolean classified = classify.run();
                 if (classified == null) {
                     throw new IllegalStateException("Could not classify the selected PrEP submission");

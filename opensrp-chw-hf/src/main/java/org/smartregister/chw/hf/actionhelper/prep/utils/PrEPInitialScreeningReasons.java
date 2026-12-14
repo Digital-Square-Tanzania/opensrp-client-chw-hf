@@ -24,6 +24,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
+import org.smartregister.chw.hf.sync.utils.PrEPScreeningOutcome;
 import org.smartregister.chw.hf.sync.utils.PrEPVisitRevisions;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
@@ -63,6 +64,7 @@ public final class PrEPInitialScreeningReasons {
     private static final String RESULT = PrEPScreeningHivHistory.RESULT;
     private static final String INITIATION_STATUS = "prep_status";
     private static final String[] SCREENING_ANSWERS = {TESTING, RESULT, WEIGHT, ACUTE_HIV};
+    private static final String[] DOCUMENTED_FIELDS = {VISIT_TYPE, TESTING, RESULT, WEIGHT, ACUTE_HIV};
 
     public enum Disposition { ELIGIBLE, INELIGIBLE }
 
@@ -252,8 +254,13 @@ public final class PrEPInitialScreeningReasons {
                                                            Visit replacement, Event corrected) throws JSONException {
         Map<String, String> answers = codedAnswers(corrected, true, SCREENING_ANSWERS);
         if (answers == null || !"tested_received_results".equals(answers.get(TESTING))
-                || completedDisposition(false, answers) != Disposition.INELIGIBLE
-                || savedDisposition(previous, previousDetails) != Disposition.INELIGIBLE) {
+                || completedDisposition(false, answers) != Disposition.INELIGIBLE) {
+            return;
+        }
+        if (savedDisposition(previous, previousDetails) != Disposition.INELIGIBLE) {
+            if (syncedHistoryDisposition(previous, previousDetails) == Disposition.INELIGIBLE) {
+                retainSyncedHistoryDisposition(previous, previousDetails, replacement, corrected, false);
+            }
             return;
         }
         VisitDetail weight = exactDetail(replacement.getVisitDetails(), WEIGHT,
@@ -264,7 +271,7 @@ public final class PrEPInitialScreeningReasons {
     }
 
     private static void writeDisposition(VisitDetail weight, Disposition disposition) throws JSONException {
-        // Local VisitDetails metadata travels with the Screening row, without adding an event observation.
+        // Keep draft evidence local until the transaction that queues the completed visit.
         weight.setPreProcessedType(DISPOSITION);
         weight.setPreProcessedJson(new JSONObject().put("outcome", disposition.name()).toString());
     }
@@ -303,6 +310,85 @@ public final class PrEPInitialScreeningReasons {
     public static Disposition completedHistoryDisposition(Visit visit, Map<String, List<VisitDetail>> details) {
         return Boolean.TRUE.equals(visit.getProcessed()) && "".equals(visit.getPreProcessedJson())
                 ? savedDisposition(visit, details, Evidence.COMPLETED_HISTORY) : null;
+    }
+
+    /** Copy a verified downloaded disposition to an amendment with unchanged Screening answers. */
+    public static void retainSyncedHistoryDisposition(Visit previous, Map<String, List<VisitDetail>> previousDetails,
+                                                      Visit replacement, Event corrected) throws JSONException {
+        retainSyncedHistoryDisposition(previous, previousDetails, replacement, corrected, true);
+    }
+
+    private static void retainSyncedHistoryDisposition(Visit previous, Map<String, List<VisitDetail>> previousDetails,
+                                                       Visit replacement, Event corrected, boolean unchanged)
+            throws JSONException {
+        Disposition disposition = syncedHistoryDisposition(previous, previousDetails);
+        String weight = disposition == null ? null : verifiedOutcomeWeight(corrected, disposition);
+        if (weight == null || (unchanged && !Objects.equals(codedAnswers(selectedEvent(previous), true, SCREENING_ANSWERS),
+                codedAnswers(corrected, true, SCREENING_ANSWERS)))) {
+            return;
+        }
+        // ANC's downloaded details retain the values without their per-detail observation JSON.
+        // Bind the exact answers in the amendment so the normal Process validation can recheck them.
+        Map<String, String> answers = codedAnswers(corrected, true, DOCUMENTED_FIELDS);
+        Map<String, List<VisitDetail>> details = replacement.getVisitDetails();
+        String client = replacement.getBaseEntityId();
+        String visitId = replacement.getVisitId();
+        for (String field : DOCUMENTED_FIELDS) {
+            String answer = answers.get(field);
+            if (answer == null ? details.containsKey(field)
+                    : !hasLinkedAnswer(exactDetail(details, field, client, visitId), field, answer, false)) {
+                return;
+            }
+        }
+        for (Obs observation : corrected.getObs()) {
+            if (observation != null && answers.containsKey(observation.getFormSubmissionField())) {
+                exactDetail(details, observation.getFormSubmissionField(), client, visitId)
+                        .setJsonDetails(GSON.toJson(observation));
+            }
+        }
+        writeDisposition(exactDetail(details, WEIGHT, client, visitId), disposition);
+    }
+
+    @Nullable
+    private static Disposition syncedHistoryDisposition(Visit visit, Map<String, List<VisitDetail>> details) {
+        if (!Boolean.TRUE.equals(visit.getProcessed()) || visit.getPreProcessedJson() != null || visit.getDate() == null) {
+            return null;
+        }
+        VisitDetail weight = exactDetail(details, WEIGHT, visit.getBaseEntityId(), visit.getVisitId());
+        if (weight == null || !PrEPScreeningOutcome.PROJECTED_TYPE.equals(weight.getPreProcessedType())) {
+            return null;
+        }
+        try {
+            Event event = selectedEvent(visit);
+            String encoded = weight.getPreProcessedJson();
+            if (event == null || event.getDetails() == null || Boolean.TRUE.equals(event.getVoided())
+                    || !Objects.equals(encoded, event.getDetails().get(PrEPScreeningOutcome.WIRE_FIELD))) {
+                return null;
+            }
+            Disposition disposition = PrEPScreeningOutcome.read(encoded, visit.getBaseEntityId(),
+                    visit.getFormSubmissionId(), PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()));
+            return disposition != null && hasLinkedAnswer(weight, WEIGHT, verifiedOutcomeWeight(event, disposition), false)
+                    ? disposition : null;
+        } catch (JsonParseException invalid) {
+            return null;
+        }
+    }
+
+    @Nullable
+    public static Disposition submittedDisposition(Visit visit, Map<String, List<VisitDetail>> details) {
+        return Boolean.FALSE.equals(visit.getProcessed()) ? savedDisposition(visit, details, Evidence.DRAFT) : null;
+    }
+
+    /** Validate the documented value against the coded answers without re-evaluating age at receipt. */
+    @Nullable
+    public static String verifiedOutcomeWeight(Event event, Disposition disposition) {
+        Map<String, String> answers = codedAnswers(event, true, DOCUMENTED_FIELDS);
+        if (disposition == null || answers == null || !"new_client".equals(answers.get(VISIT_TYPE))
+                || completedDisposition(disposition == Disposition.INELIGIBLE, answers) != disposition) {
+            return null;
+        }
+        return event.getObs().stream().filter(obs -> obs != null && answers.containsKey(obs.getFormSubmissionField()))
+                .allMatch(obs -> "concept".equals(obs.getFieldType())) ? answers.get(WEIGHT) : null;
     }
 
     /** Attests a corrected first Screening using the age at the original encounter. */
