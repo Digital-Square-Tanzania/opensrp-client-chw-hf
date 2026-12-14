@@ -294,91 +294,73 @@ const groups = [
 ];
 
 function add(parent, tag, value) {
-  const element = document.createElement(tag);
-  if (value !== undefined) element.textContent = value;
-  parent.appendChild(element);
-  return element;
+    const element = document.createElement(tag);
+    if (value !== undefined) element.textContent = value;
+    parent.appendChild(element);
+    return element;
 }
 
 function renderTable(report, data, group, sw) {
-  const [key, enLabel, swLabel, sexes, ages] = group;
-  const columns = [key];
-  const table = add(add(report, "div"), "table");
-  table.parentElement.className = "table-wrapper";
-  add(table, "caption", sw ? swLabel : enLabel);
-  const thead = add(table, "thead");
-  const header = add(thead, "tr");
-  const indicators = add(
-    header,
-    "th",
-    sw ? "SEHEMU E: VIASHIRIA" : "SECTION E: INDICATORS"
-  );
-  const total = add(
-    header,
-    "th",
-    key === "total" ? (sw ? swLabel : enLabel) : sw ? "Jumla" : "Total"
-  );
-  indicators.scope = total.scope = "col";
-  if (sexes.length) {
-    indicators.rowSpan = total.rowSpan = 2;
-    const ageHeader = add(thead, "tr");
-    for (const sex of sexes) {
-      const male = sex === "ME";
-      const heading = add(
-        header,
-        "th",
-        sw ? (male ? "Wanaume" : "Wanawake") : male ? "Men" : "Women"
-      );
-      heading.colSpan = ages.length;
-      for (const age of ages) {
-        add(ageHeader, "th", age).scope = "col";
-        columns.push([key, sex, age].join("|"));
-      }
+    const [key, enLabel, swLabel, sexes, ages] = group;
+    const columns = [key];
+    const table = add(add(report, 'div'), 'table');
+    table.parentElement.className = 'table-wrapper';
+    add(table, 'caption', sw ? swLabel : enLabel);
+    const thead = add(table, 'thead');
+    const header = add(thead, 'tr');
+    const indicators = add(header, 'th', sw ? 'SEHEMU E: VIASHIRIA' : 'SECTION E: INDICATORS');
+    const total = add(header, 'th', key === 'total' ? (sw ? swLabel : enLabel) : (sw ? 'Jumla' : 'Total'));
+    indicators.scope = total.scope = 'col';
+    if (sexes.length) {
+        indicators.rowSpan = total.rowSpan = 2;
+        const ageHeader = add(thead, 'tr');
+        for (const sex of sexes) {
+            const male = sex === 'ME';
+            const heading = add(header, 'th', sw ? (male ? 'Wanaume' : 'Wanawake') : (male ? 'Men' : 'Women'));
+            heading.colSpan = ages.length;
+            for (const age of ages) {
+                add(ageHeader, 'th', age).scope = 'col';
+                columns.push([key, sex, age].join('|'));
+            }
+        }
     }
-  }
-  const body = add(table, "tbody");
-  for (const [indicator, number, english, swahili, available = true] of rows) {
-    const row = add(body, "tr");
-    const title = add(row, "th", number + " " + (sw ? swahili : english));
-    title.scope = "row";
-    if (indicator === null) {
-      title.className = "section";
-      title.colSpan = columns.length + 1;
-      continue;
+    const body = add(table, 'tbody');
+    for (const [indicator, number, english, swahili, available = true] of rows) {
+        const row = add(body, 'tr');
+        const title = add(row, 'th', number + ' ' + (sw ? swahili : english));
+        title.scope = 'row';
+        if (indicator === null) {
+            title.className = 'section';
+            title.colSpan = columns.length + 1;
+            continue;
+        }
+        row.dataset.indicator = indicator;
+        for (const column of columns) {
+            const value = data && available ? (data[indicator + '|' + column] ?? 0) : '—';
+            const cell = add(row, 'td', value);
+            if (column === key) cell.className = 'total';
+        }
     }
-    row.dataset.indicator = indicator;
-    for (const column of columns) {
-      const value =
-        data && available ? data[indicator + "|" + column] ?? 0 : "—";
-      const cell = add(row, "td", value);
-      if (column === key) cell.className = "total";
-    }
-  }
 }
 
 function renderMonthlyReport() {
-  const raw = Android.getData("kvp_monthly_reports");
-  const data = raw ? JSON.parse(raw).nameValuePairs : null;
-  const sw = data?.language === "sw";
-  document.documentElement.lang = sw ? "sw" : "en";
-  document.getElementById("report-heading").textContent = sw
-    ? "Ripoti ya mwezi ya MARP"
-    : "MARPs monthly report";
-  document.getElementById("report_period").textContent =
-    Android.getDataPeriod();
-  document.getElementById("reporting_facility").textContent =
-    Android.getReportingFacility();
-  const pendingSplit =
-    data && Object.keys(data).some((key) => key.endsWith("|pregnancy-unknown"));
-  const missingStatus = sw
-    ? "Jumla kuu inajumuisha wateja ambao hali yao ya ujauzito au kunyonyesha haikuthibitishwa siku ya huduma."
-    : "The grand total includes clients whose pregnancy or breastfeeding status could not be verified on the service day.";
-  const notes = document.getElementById("notes");
-  notes.hidden = !pendingSplit;
-  notes.textContent = pendingSplit ? missingStatus : "";
-  const report = document.getElementById("report");
-  report.textContent = "";
-  for (const group of groups) renderTable(report, data, group, sw);
+    const raw = Android.getData('kvp_monthly_reports');
+    const data = raw ? JSON.parse(raw).nameValuePairs : null;
+    const sw = data?.language === 'sw';
+    document.documentElement.lang = sw ? 'sw' : 'en';
+    document.getElementById('report-heading').textContent = sw ? 'Ripoti ya mwezi ya MARP' : 'MARPs monthly report';
+    document.getElementById('report_period').textContent = Android.getDataPeriod();
+    document.getElementById('reporting_facility').textContent = Android.getReportingFacility();
+    const pendingSplit = data && Object.keys(data).some(key => key.endsWith('|pregnancy-unknown'));
+    const missingStatus = sw
+        ? 'Jumla kuu inajumuisha wateja ambao hali yao ya ujauzito au kunyonyesha haikuthibitishwa siku ya huduma.'
+        : 'The grand total includes clients whose pregnancy or breastfeeding status could not be verified on the service day.';
+    const notes = document.getElementById('notes');
+    notes.hidden = !pendingSplit;
+    notes.textContent = pendingSplit ? missingStatus : '';
+    const report = document.getElementById('report');
+    report.textContent = '';
+    for (const group of groups) renderTable(report, data, group, sw);
 }
 
-document.addEventListener("DOMContentLoaded", renderMonthlyReport);
+document.addEventListener('DOMContentLoaded', renderMonthlyReport);
