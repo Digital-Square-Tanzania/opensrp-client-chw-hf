@@ -75,7 +75,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
@@ -97,7 +97,7 @@ public class PrEPHistoryScreeningEditTest {
     private final VisitDetailsRepository details = mock(VisitDetailsRepository.class);
     private final org.smartregister.chw.anc.repository.VisitRepository historyVisits =
             mock(org.smartregister.chw.anc.repository.VisitRepository.class);
-    private final Map<Field, Object> replacedSingletons = new HashMap<>();
+    private final List<Runnable> restoreSingletons = new ArrayList<>();
 
     @Before
     public void installRepositories() throws Exception {
@@ -138,16 +138,14 @@ public class PrEPHistoryScreeningEditTest {
     }
 
     @After
-    public void restoreRepositories() throws Exception {
-        for (var slot : replacedSingletons.entrySet()) {
-            slot.getKey().set(null, slot.getValue());
-        }
+    public void restoreRepositories() {
+        restoreSingletons.forEach(Runnable::run);
     }
 
-    private void replaceSingleton(Class<?> owner, String name, Object singleton) throws Exception {
-        Field slot = field(owner, name);
-        replacedSingletons.put(slot, slot.get(null));
-        slot.set(null, singleton);
+    private void replaceSingleton(Class<?> owner, String name, Object singleton) {
+        Object previous = ReflectionHelpers.getStaticField(owner, name);
+        restoreSingletons.add(() -> ReflectionHelpers.setStaticField(owner, name, previous));
+        ReflectionHelpers.setStaticField(owner, name, singleton);
     }
 
     @Test
