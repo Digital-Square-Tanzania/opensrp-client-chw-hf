@@ -557,6 +557,15 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             return null;
         }
         Map<String, List<VisitDetail>> savedDetails = loadDetails(draft);
+        Event selected = MarpPepVisitInteractor.readEvent(draft);
+        if (isInitialFacilityVisit(selected)) {
+            if (!isExactSavedEvent(draft, selected) || !isExactDraft(draft, now, zone)) {
+                return SaveOutcome.FAILED;
+            }
+            if (!PrEPInitialScreeningReasons.hasSavedDraftScreening(draft, savedDetails)) {
+                return SaveOutcome.SCREENING_REQUIRED;
+            }
+        }
         boolean dedicated = PrEPDiabetesScreening.hasDedicatedEvidence(draft)
                 || savedDetails.keySet().stream().anyMatch(PrEPDiabetesScreening::isDedicatedKey);
         if (dedicated) {
@@ -2008,6 +2017,16 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     private boolean acceptedFollowUpScreening;
+    private boolean initialScreeningRequired;
+
+    public boolean isInitialScreeningRequired() {
+        return initialScreeningRequired;
+    }
+
+    private static boolean isInitialFacilityVisit(Event event) {
+        return "new_client".equals(singleAnswer(event, VISIT_TYPE_FIELD))
+                && "facility".equals(singleAnswer(event, "place"));
+    }
     private boolean savedRequiredDecline;
     private boolean savedHivPositive;
 
@@ -2020,6 +2039,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         legacyInjectable = isExactSavedEvent(visit, event)
                 && PrEPDispensing.LEGACY_INJECTABLE.equals(singleAnswer(event, PrEPDispensing.DRUG));
         usesCondomCompletion = visit == null || PrEPVisitsUtil.usesCondomCompletion(visit);
+        initialScreeningRequired = !historyEdit && usesCondomCompletion && isInitialFacilityVisit(selectedInitiationEvent)
+                && !PrEPInitialScreeningReasons.hasSavedDraftScreening(visit, details);
         acceptedFollowUpScreening = usesCondomCompletion
                 && hasAcceptedSavedFollowUpScreening(visit, details, now, zone);
         savedRequiredDecline = !historyEdit && declinedRequiredHivTest(selectedInitiationEvent);
@@ -2085,7 +2106,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     public enum SaveOutcome {
-        SAVED, REOPENED_FOR_INITIATION, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
+        SAVED, REOPENED_FOR_INITIATION, SCREENING_REQUIRED, INITIATION_REQUIRED, OTHER_SERVICES_REQUIRED, INITIATION_AND_OTHER_SERVICES_REQUIRED,
         DISPENSING_DETAILS_REQUIRED, INJECTABLE_ONLY, HIV_TEST_DATE_FUTURE, FAILED,
         SUPPLY_CORRECTION_REQUIRED, SUPPLY_WINDOW_ELAPSED, STOCK_OUT_REFERRAL_REQUIRED,
         STOCK_OUT_ACTUAL_REFERRAL_REQUIRED, STOCK_OUT_DATE_REQUIRED,

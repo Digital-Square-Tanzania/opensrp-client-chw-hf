@@ -457,7 +457,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
 
     @Override
     public void submitVisit() {
-        if (saving || !visitTypeComplete()) {
+        if (!canSubmit()) {
             return;
         }
         pendingPreparedForm = null;
@@ -493,7 +493,9 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         saving = false;
         redrawVisitUI();
         displayProgressBar(false);
-        if (outcome == SaveOutcome.INITIATION_REQUIRED) {
+        if (outcome == SaveOutcome.SCREENING_REQUIRED) {
+            displayToast(getString(R.string.prep_save_screening_before_submit));
+        } else if (outcome == SaveOutcome.INITIATION_REQUIRED) {
             displayToast(getString(R.string.prep_save_initiation_before_submit));
         } else if (outcome == SaveOutcome.OTHER_SERVICES_REQUIRED) {
             displayToast(getString(R.string.prep_save_other_services_before_submit));
@@ -558,11 +560,15 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         return action != null && action.getActionStatus() == BaseKvpVisitAction.Status.COMPLETED;
     }
 
+    private boolean canSubmit() {
+        return !saving && visitTypeComplete() && visitInteractor != null && !visitInteractor.isInitialScreeningRequired();
+    }
+
     @Override
     public void redrawVisitUI() {
         super.redrawVisitUI();
         // Disabled refill cards can accompany a valid Screening-only submission.
-        boolean canSubmit = !saving && visitTypeComplete();
+        boolean canSubmit = canSubmit();
         tvSubmit.setEnabled(canSubmit);
         tvSubmit.setOnClickListener(canSubmit ? this : null);
         tvSubmit.setTextColor(ContextCompat.getColor(this,

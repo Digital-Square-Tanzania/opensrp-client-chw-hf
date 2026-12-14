@@ -1689,7 +1689,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void redrawActivityActions(Screening screening, PrEPVisitInteractor interactor) throws Exception {
-        var host = screening.host;
+        redrawActivityActions(screening.host, interactor);
+    }
+
+    private void redrawActivityActions(ScreeningHostActivity host, PrEPVisitInteractor interactor) throws Exception {
         var member = (MemberObject) read(BaseKvpVisitInteractor.class, interactor, "memberObject");
         var callback = mock(BaseKvpVisitContract.InteractorCallBack.class);
         org.mockito.Mockito.doAnswer(call -> {
@@ -1698,6 +1701,170 @@ public class PrEPCreatininePendingFormTest {
         }).when(callback).preloadActions(org.mockito.ArgumentMatchers.any());
         interactor.calculateActions(host, member, callback);
         idle();
+    }
+
+    @Test
+    public void initialScreeningBackKeepsEnglishDraftAndAllowsDatedPositiveRecovery() throws Exception {
+        initialScreeningBackKeepsDraft("en", false);
+    }
+
+    @Test
+    public void initialScreeningBackKeepsKiswahiliDraftAndAllowsDatedPositiveRecovery() throws Exception {
+        initialScreeningBackKeepsDraft("sw", true);
+    }
+
+    @Test
+    public void directSubmitCannotPublishAVisitTypeOnlyInitialDraft() throws Exception {
+        ScreeningHostActivity host = openFirstFacilityDraft("en");
+        Visit draft = readSelectedDraft(host);
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SCREENING_REQUIRED, submitDraft(draft));
+        assertInitialDraftUnpublished(draft);
+    }
+
+    private void initialScreeningBackKeepsDraft(String language, boolean ctcEnrolled) throws Exception {
+        ScreeningHostActivity host = openFirstFacilityDraft(language);
+        Visit draft = readSelectedDraft(host);
+        assertEquals("facility", answer(draft, "place"));
+        assertEquals("new_client", answer(draft, "visit_type"));
+        assertNull(answer(draft, "client_weight"));
+
+        host.reopenScreening();
+        try (var mounted = mountScreening(host)) {
+            var form = mounted.get();
+            var fragment = (com.vijay.jsonwizard.fragments.JsonFormFragment)
+                    form.getSupportFragmentManager().findFragmentById(com.vijay.jsonwizard.R.id.container);
+            fragment.onOptionsItemSelected(new org.robolectric.fakes.RoboMenuItem(com.vijay.jsonwizard.R.id.action_save));
+            idle();
+            assertTrue(fragment.getPresenter().getInvalidFields().keySet().stream()
+                    .anyMatch(key -> key.endsWith(":client_weight")));
+            assertNull(Shadow.<ShadowActivity>extract(form).getResultIntent());
+            form.onBackPressed();
+            idle();
+            assertEquals(Activity.RESULT_CANCELED, Shadow.<ShadowActivity>extract(form).getResultCode());
+            host.onCancelled();
+        }
+        TextView submit = host.tvSubmitForTest();
+        boolean enabledAfterBack = submit.isEnabled();
+        boolean handledAfterBack = submit.performClick();
+        idle();
+        assertInitialDraftUnpublished(draft);
+        assertFalse("Submit stays disabled after backing out of unsaved Screening", enabledAfterBack);
+        assertFalse("The disabled Submit has no click handler", handledAfterBack);
+
+        host.reopenScreening();
+        String ctc = ctcEnrolled ? "yes" : "no";
+        String ctcId = "01-02-0304-000123";
+        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay();
+        try (var mounted = mountScreening(host)) {
+            var form = mounted.get();
+            fillScreeningForHivTest(form);
+            select(form, "prep_hiv_result", "positive");
+            select(form, "prep_ctc_enrolled", ctc);
+            if (ctcEnrolled) {
+                widget(form, EditText.class, "prep_ctc_id", null).setText(ctcId);
+            }
+            PrEPPreferredTypeFormTest.chooseDate(form, PrEPScreeningHivHistory.ACTUAL_TEST_DATE,
+                    java.time.LocalDate.parse(clinicDay.toString()));
+            PrEPPreferredTypeFormTest.save(form);
+            host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+            idle();
+        }
+        assertNull(host.error);
+        Visit screened = readSelectedDraft(host);
+        assertEquals(draft.getVisitId(), screened.getVisitId());
+        assertNotEquals(draft.getFormSubmissionId(), screened.getFormSubmissionId());
+        assertEquals("positive", answer(screened, "prep_hiv_result"));
+        assertEquals(ctc, answer(screened, "prep_ctc_enrolled"));
+        assertEquals(clinicDay.toString("dd-MM-yyyy"), answer(screened, "prep_hiv_test_date"));
+        String staged = screened.getPreProcessedJson();
+        String stale = new JSONObject(staged).put("formSubmissionId", draft.getFormSubmissionId()).toString();
+        db.execSQL("UPDATE visits SET pre_processed = ? WHERE visit_id = ?", new Object[]{stale, screened.getVisitId()});
+        try {
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SCREENING_REQUIRED, submitDraft(readSelectedDraft(host)));
+            assertNull(visits.getLatestPrEPVisitOutsideDrafts(CLIENT));
+            assertEquals(0, count("event"));
+        } finally {
+            db.execSQL("UPDATE visits SET pre_processed = ? WHERE visit_id = ?", new Object[]{staged, screened.getVisitId()});
+        }
+        assertTrue(submit.isEnabled());
+        assertTrue(submit.performClick());
+        idle();
+        assertTrue(host.error, host.closedAfterSubmit);
+
+        Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
+        assertEquals(draft.getVisitId(), submitted.getVisitId());
+        assertFalse(visits.isPrEPVisitDraft(submitted.getVisitId()));
+        assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+        processGlucoseFixture(submitted);
+        Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
+        assertTrue(processed.getProcessed());
+        assertEquals("not_initiated", answer(processed, "prep_status"));
+        assertEquals(ctc, answer(processed, "prep_ctc_enrolled"));
+        if (ctcEnrolled) {
+            assertEquals(ctcId.replace("-", ""), answer(processed, "prep_ctc_id").replace("-", ""));
+        } else {
+            assertNull(answer(processed, "prep_ctc_id"));
+        }
+        assertNull(answer(processed, "prep_pills_number"));
+        assertNull(answer(processed, "next_visit_date"));
+        assertEquals(1, count("event"));
+    }
+
+    private ScreeningHostActivity openFirstFacilityDraft(String language) throws Exception {
+        addSavedFollowUpColumns();
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        var context = RuntimeEnvironment.getApplication();
+        new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)).saveLanguagePreference(language);
+        Activity launcher = Robolectric.buildActivity(Activity.class).get();
+        PrEPVisitActivity.startPrEPVisitActivity(launcher, CLIENT, false);
+        Intent intent = Shadow.<ShadowActivity>extract(launcher).getNextStartedActivity();
+        var host = Robolectric.buildActivity(ScreeningHostActivity.class, intent).get();
+        var interactor = new PrEPVisitInteractor(intent.getStringExtra("prep_opened_day"), false, null, null);
+        MemberObject member = mock(MemberObject.class);
+        when(member.getBaseEntityId()).thenReturn(CLIENT);
+        when(member.getGender()).thenReturn("Male");
+        inject(BaseKvpVisitInteractor.class, interactor, "memberObject", member);
+        inject(BaseKvpVisitInteractor.class, interactor, "appExecutors",
+                new AppExecutors(Runnable::run, Runnable::run, Runnable::run));
+        inject(PrEPVisitActivity.class, host, "visitInteractor", interactor);
+        redrawActivityActions(host, interactor);
+        host.mountSubmitControl();
+        var type = host.getKvpVisitActions().get(host.getString(R.string.prep_visit_type));
+        host.open(interactor, type);
+        try (var mounted = mountScreening(host)) {
+            if (!widget(mounted.get(), RadioButton.class, "place", "facility").isChecked()) {
+                select(mounted.get(), "place", "facility");
+            }
+            select(mounted.get(), "visit_type", "new_client");
+            PrEPPreferredTypeFormTest.save(mounted.get());
+            host.deliver(Shadow.<ShadowActivity>extract(mounted.get()).getResultIntent());
+            idle();
+        }
+        assertNull(host.error);
+        return host;
+    }
+
+    private Visit readSelectedDraft(ScreeningHostActivity host) {
+        Visit draft = visits.getPrEPDraft(CLIENT, host.getIntent().getStringExtra("prep_visit_id"),
+                host.getIntent().getStringExtra("prep_expected_submission_id"),
+                new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault());
+        assertNotNull(draft);
+        return draft;
+    }
+
+    private void assertInitialDraftUnpublished(Visit draft) {
+        assertNull("A Visit Type-only row must never be visible in History",
+                visits.getLatestPrEPVisitOutsideDrafts(CLIENT));
+        Visit retained = visits.getPrEPDraft(CLIENT, draft.getVisitId(), draft.getFormSubmissionId(),
+                new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault());
+        assertNotNull(retained);
+        assertEquals(draft.getJson(), retained.getJson());
+        assertNull(answer(retained, "prep_status"));
+        assertNull(answer(retained, "prep_pills_number"));
+        assertNull(answer(retained, "next_visit_date"));
+        assertEquals(0, count("event"));
+        assertEquals(0, count("ec_prep_followup"));
     }
 
     @Test
