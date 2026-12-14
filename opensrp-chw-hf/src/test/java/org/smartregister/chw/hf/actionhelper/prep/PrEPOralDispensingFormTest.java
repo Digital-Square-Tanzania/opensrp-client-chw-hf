@@ -33,6 +33,8 @@ import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
+import com.vijay.jsonwizard.R;
+
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -87,7 +89,7 @@ public class PrEPOralDispensingFormTest {
             assertEquals(today, input(form, "prep_dispensing_date").getText().toString());
             assertEquals(copy("Filled in with today. Change it only if PrEP was given on another day.",
                     "Tarehe ya leo imejazwa. Ibadilishe tu ikiwa PrEP ilitolewa siku nyingine."),
-                    widget(form, TextView.class, "prep_oral_dispensing_date_help", null).getText().toString());
+                    prompt(form, "prep_oral_dispensing_date_help").getText().toString());
             assertFalse(input(form, "prep_oral_pills_left").isShown());
             assertTrue(input(form, APPOINTMENT).isShown());
         }
@@ -103,10 +105,10 @@ public class PrEPOralDispensingFormTest {
             assertEquals("1", input(form, "prep_oral_pills_left").getText().toString());
             assertEquals(copy("Filled in by the app from the last visit. Confirm with the client and change it if needed.",
                     "Idadi imejazwa na programu kutoka kwenye ziara iliyopita. Thibitisha na mteja na ubadilishe ikihitajika."),
-                    widget(form, TextView.class, "prep_oral_pills_left_help", null).getText().toString());
+                    prompt(form, "prep_oral_pills_left_help").getText().toString());
 
             EditText appointment = input(form, APPOINTMENT);
-            TextView help = widget(form, TextView.class, "prep_oral_appointment_empty_days", null);
+            TextView help = prompt(form, "prep_oral_appointment_empty_days");
             assertTrue(appointment.getHint().toString().contains(copy("Next visit date", "Tarehe ya hudhurio lijalo")));
             assertTrue(help.isShown());
             assertEquals(copy("Enter the days dispensed first.", "Ingiza kwanza siku zilizotolewa."),
@@ -442,7 +444,7 @@ public class PrEPOralDispensingFormTest {
             assertEquals("30", input(activity, PILLS).getText().toString());
             assertEquals(copy("Filled in from the days dispensed (1 pill a day). Change it if needed.",
                             "Idadi imejazwa kulingana na siku za dawa zilizotolewa (kidonge 1 kwa siku). Badilisha ikihitajika."),
-                    widget(activity, TextView.class, "prep_oral_pills_help", null).getText().toString());
+                    prompt(activity, "prep_oral_pills_help").getText().toString());
             change(activity, DAYS, "31");
             assertEquals("31", input(activity, PILLS).getText().toString());
             change(activity, DAYS, "30");
@@ -584,6 +586,13 @@ public class PrEPOralDispensingFormTest {
     static void change(KvpJsonWizardFormActivity activity, String field, String value) throws Exception {
         input(activity, field).setText(value);
         PrEPScreeningPresentationTest.settle(activity);
+    }
+
+    private static TextView prompt(KvpJsonWizardFormActivity activity, String key) {
+        View row = widget(activity, View.class, key, null);
+        TextView text = row.findViewById(R.id.toaster_notes_text);
+        assertNotNull(key, text);
+        return text;
     }
 
     static EditText input(KvpJsonWizardFormActivity activity, String field) {

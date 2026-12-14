@@ -583,7 +583,8 @@
       },
       {
         "key": "prep_appointment_guidance",
-        "type": "label",
+        "type": "toaster_notes",
+        "toaster_type": "info",
         "text": "{{prep_appointment_guidance}}",
         "openmrs_entity_parent": "",
         "openmrs_entity": "",

@@ -793,7 +793,8 @@
       },
       {
         "key": "prep_oral_pills_left_help",
-        "type": "label",
+        "type": "toaster_notes",
+        "toaster_type": "info",
         "text": "{{prep_oral_pills_left_help}}",
         "relevance": {
           "rules-engine": {
@@ -981,7 +982,8 @@
       },
       {
         "key": "prep_oral_pills_help",
-        "type": "label",
+        "type": "toaster_notes",
+        "toaster_type": "info",
         "text": "{{prep_oral_pills_help}}",
         "openmrs_entity_parent": "",
         "openmrs_entity": "",
@@ -996,7 +998,8 @@
       },
       {
         "key": "prep_oral_dispensing_date_help",
-        "type": "label",
+        "type": "toaster_notes",
+        "toaster_type": "info",
         "text": "{{prep_oral_dispensing_date_help}}",
         "relevance": {
           "rules-engine": {
@@ -1063,7 +1066,8 @@
       },
       {
         "key": "prep_oral_appointment_empty_days",
-        "type": "label",
+        "type": "toaster_notes",
+        "toaster_type": "warning",
         "text": "{{prep_oral_appointment_empty_days}}",
         "relevance": {
           "rules-engine": {
