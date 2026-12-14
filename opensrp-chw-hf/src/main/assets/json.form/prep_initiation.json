@@ -981,35 +981,6 @@
         }
       },
       {
-        "key": "prep_oral_pills_help",
-        "type": "toaster_notes",
-        "toaster_type": "info",
-        "text": "{{prep_oral_pills_help}}",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_initiation_relevance.yml"
-            }
-          }
-        }
-      },
-      {
-        "key": "prep_oral_dispensing_date_help",
-        "type": "toaster_notes",
-        "toaster_type": "info",
-        "text": "{{prep_oral_dispensing_date_help}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_initiation_relevance.yml"
-            }
-          }
-        }
-      },
-      {
         "key": "prep_dispensing_date",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",

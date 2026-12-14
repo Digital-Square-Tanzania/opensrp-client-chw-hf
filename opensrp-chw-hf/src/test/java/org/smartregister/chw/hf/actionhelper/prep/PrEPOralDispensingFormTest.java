@@ -87,9 +87,6 @@ public class PrEPOralDispensingFormTest {
             select(form, DRUG, "tdf_ftc");
             change(form, DAYS, "30");
             assertEquals(today, input(form, "prep_dispensing_date").getText().toString());
-            assertEquals(copy("Filled in with today. Change it only if PrEP was given on another day.",
-                    "Tarehe ya leo imejazwa. Ibadilishe tu ikiwa PrEP ilitolewa siku nyingine."),
-                    prompt(form, "prep_oral_dispensing_date_help").getText().toString());
             assertFalse(input(form, "prep_oral_pills_left").isShown());
             assertTrue(input(form, APPOINTMENT).isShown());
         }
@@ -117,12 +114,16 @@ public class PrEPOralDispensingFormTest {
             appointment.performClick();
             assertSame(lastDialog, ShadowAlertDialog.getLatestAlertDialog());
             var fields = form.getStep("step2").getJSONArray("fields");
+            List<String> keys = new ArrayList<>();
             for (int index = 0; index < fields.length(); index++) {
-                if ("prep_dispensing_date".equals(fields.getJSONObject(index).getString("key"))) {
-                    assertEquals(APPOINTMENT, fields.getJSONObject(index + 1).getString("key"));
-                    assertEquals("prep_oral_appointment_empty_days", fields.getJSONObject(index + 2).getString("key"));
-                }
+                keys.add(fields.getJSONObject(index).getString("key"));
             }
+            assertFalse(keys.contains("prep_oral_pills_help"));
+            assertFalse(keys.contains("prep_oral_dispensing_date_help"));
+            int pills = keys.indexOf(PILLS);
+            assertTrue(pills >= 0);
+            assertEquals(List.of(PILLS, "prep_dispensing_date", APPOINTMENT, "prep_oral_appointment_empty_days"),
+                    keys.subList(pills, pills + 4));
 
             change(form, DAYS, "30");
             assertFalse(help.isShown());
@@ -442,9 +443,6 @@ public class PrEPOralDispensingFormTest {
             startOral(activity, "initiated", LocalDate.now().minusDays(1));
             change(activity, DAYS, "30");
             assertEquals("30", input(activity, PILLS).getText().toString());
-            assertEquals(copy("Filled in from the days dispensed (1 pill a day). Change it if needed.",
-                            "Idadi imejazwa kulingana na siku za dawa zilizotolewa (kidonge 1 kwa siku). Badilisha ikihitajika."),
-                    prompt(activity, "prep_oral_pills_help").getText().toString());
             change(activity, DAYS, "31");
             assertEquals("31", input(activity, PILLS).getText().toString());
             change(activity, DAYS, "30");
