@@ -142,15 +142,7 @@ public final class PrEPScreeningHivHistory {
         boolean asksSource = marpSuggestion || global.optBoolean(SAVED_SOURCE);
         String source = CoreJsonFormUtils.getValue(saved, RESULT_SOURCE);
         if (hasResult) {
-            boolean newTestToday = marpSuggestion && "new_test".equals(source);
-            boolean editable = !newTestToday && (global.optBoolean(EDITABLE_ACTUAL_DATE) || marpSuggestion);
-            String actualDate = CoreJsonFormUtils.getValue(saved, ACTUAL_TEST_DATE);
-            if (isFutureDate(date, clinicDay) || (editable && isFutureDate(actualDate, clinicDay))) {
-                throw new FutureTestDate();
-            }
-            if (editable && (parseFormDate(actualDate) == null || !actualDate.equals(date))) {
-                throw new JSONException("Invalid actual PrEP HIV test date");
-            }
+            validateSavedDate(saved, global, marpSuggestion, source, date, clinicDay);
             if (asksSource && (!isSource(source) || !marpSuggestion && "marp".equals(source)
                     && (!source.equals(CoreJsonFormUtils.getValue(prepared, RESULT_SOURCE))
                         || !result.equals(CoreJsonFormUtils.getValue(prepared, RESULT))))) {
@@ -162,12 +154,29 @@ public final class PrEPScreeningHivHistory {
         JSONArray fields = saved.getJSONObject("step1").getJSONArray("fields");
         for (int i = fields.length() - 1; i >= 0; i--) {
             String key = fields.getJSONObject(i).optString("key");
-            if ("prep_hiv_new_test".equals(key) || TEST_DATE.equals(key) && !hasResult
-                    || RESULT_SOURCE.equals(key) && (!hasResult || !asksSource)) {
+            if (shouldRemoveSavedField(key, hasResult, asksSource)) {
                 fields.remove(i);
             }
         }
         return saved.toString();
+    }
+
+    private static void validateSavedDate(JSONObject saved, JSONObject global, boolean marpSuggestion,
+                                          String source, String date, LocalDate clinicDay) throws JSONException {
+        boolean newTestToday = marpSuggestion && "new_test".equals(source);
+        boolean editable = !newTestToday && (global.optBoolean(EDITABLE_ACTUAL_DATE) || marpSuggestion);
+        String actualDate = CoreJsonFormUtils.getValue(saved, ACTUAL_TEST_DATE);
+        if (isFutureDate(date, clinicDay) || (editable && isFutureDate(actualDate, clinicDay))) {
+            throw new FutureTestDate();
+        }
+        if (editable && (parseFormDate(actualDate) == null || !actualDate.equals(date))) {
+            throw new JSONException("Invalid actual PrEP HIV test date");
+        }
+    }
+
+    private static boolean shouldRemoveSavedField(String key, boolean hasResult, boolean asksSource) {
+        return "prep_hiv_new_test".equals(key) || TEST_DATE.equals(key) && !hasResult
+                || RESULT_SOURCE.equals(key) && (!hasResult || !asksSource);
     }
 
     private static boolean isSource(String source) {

@@ -268,17 +268,16 @@ public final class PrEPCreatinineRegistration {
         if (ancestors.isEmpty()) {
             return null;
         }
+        long serviceTime = visit.getDate().getTime();
+        requireReplacementCapture(source, routing, visit, serviceTime, awaitingResult);
+        return findRetainedCapture(db, visit, source, ancestors, awaitingResult, serviceTime);
+    }
+
+    private static PrEPCreatinineSpecimens.State findRetainedCapture(SQLiteDatabase db, Visit visit, JSONObject source,
+            List<String> ancestors, boolean awaitingResult, long serviceTime) throws JSONException {
         String client = visit.getBaseEntityId();
         String visitId = visit.getVisitId();
-        String submission = visit.getFormSubmissionId();
-        long serviceTime = visit.getDate().getTime();
         String specimen = visitId + "-crcl";
-        if (!matches(source, client, submission) || !visitId.equals(routing.opt(LINK_VISIT))
-                || !(awaitingResult ? "no" : "yes").equals(answer(source, "crcl_result_given"))
-                || !"yes".equals(answer(source, PrEPCreatinineCapture.DOCUMENTED))
-                || DateTime.parse(source.getString("eventDate")).getMillis() != serviceTime) {
-            throw new IllegalStateException("The PrEP replacement lacks its original creatinine capture evidence");
-        }
         for (String ancestor : ancestors) {
             PrEPCreatinineSpecimens.State recorded = awaitingResult ? null
                     : PrEPCreatinineSpecimens.recordedBy(db, client, visitId, ancestor);
@@ -290,54 +289,96 @@ public final class PrEPCreatinineRegistration {
             if (awaitingResult && original == null) {
                 continue;
             }
-            if (original == null || original.status != PrEPCreatinineSpecimens.Status.PENDING
-                    || original.collectionDay == null
-                    || !awaitingResult && !matchesRecordedCapture(original, recorded, serviceTime)) {
+            if (!canRetainCapture(original, recorded, serviceTime, awaitingResult)) {
                 break;
             }
-            JSONObject primary = storedEvent(db, ancestor, client, PrEP_FOLLOWUP_VISIT);
-            JSONObject companion = storedEvent(db, derivedCompanion(ancestor), client, TEST_RESULTS_EVENT);
-            JSONObject link = companion.getJSONObject("details");
-            if (!visitId.equals(primary.getJSONObject("details").opt(LINK_VISIT))
-                    || DateTime.parse(primary.getString("eventDate")).getMillis() != serviceTime
-                    || !PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(companion.opt("entityType"))
-                    || !visitId.equals(link.opt(LINK_VISIT)) || !ancestor.equals(link.opt(LINK_SUBMISSION))
-                    || !specimen.equals(answer(companion, "visit_id")) || !"crcl".equals(answer(companion, "test_type"))) {
-                break;
-            }
-            PrEPCreatinineMutation.requireProjection(db, original.selection);
-            JSONObject pending = Boolean.TRUE.equals(visit.getProcessed()) ? source : new JSONObject(visit.getPreProcessedJson());
-            if (!matches(pending, client, submission) || !visitId.equals(pending.getJSONObject("details").opt(LINK_VISIT))) {
-                break;
-            }
-            for (String field : CAPTURE_FIELDS) {
-                if (!Objects.equals(sameAnswer(db, visitId, source, primary, field), answer(pending, field))) {
-                    throw new IllegalStateException("The submitted creatinine evidence differs from its original result");
-                }
-            }
-            Answers exact = key -> sameAnswer(db, visitId, source, primary, key);
-            String day = PrEPCreatinineCapture.documentedDay(exact.read(PrEPCreatinineCapture.COLLECTION_DAY),
-                    PrEPScreeningHivHistory.clinicDay(serviceTime));
-            if (!original.collectionDay.equals(day)) {
-                break;
-            }
-            if (awaitingResult) {
-                if (original.replacesSpecimen == null && "yes".equals(exact.read("tested_crcl"))
-                        && StringUtils.isBlank(answer(companion, "test_results"))) {
-                    return original;
-                }
-                break;
-            }
-            String clearance = exact.read(PrEPCreatinineCapture.CLEARANCE);
-            String outcome = exact.read(PrEPCreatinineCapture.OUTCOME);
-            if (Objects.equals(recorded.clearance, clearance)
-                    && Objects.equals(recorded.resultSource.outcome, outcome)
-                    && recorded.resultSource.input.equals(result(exact, clearance, outcome))) {
-                return recorded;
+            PrEPCreatinineSpecimens.State retained = verifyRetainedCapture(db, visit, source, ancestor, original,
+                    recorded, awaitingResult, serviceTime);
+            if (retained != null) {
+                return retained;
             }
             break;
         }
         throw new IllegalStateException("The original dated creatinine result cannot be verified for this replacement");
+    }
+
+    private static PrEPCreatinineSpecimens.State verifyRetainedCapture(SQLiteDatabase db, Visit visit, JSONObject source,
+            String ancestor, PrEPCreatinineSpecimens.State original, PrEPCreatinineSpecimens.State recorded,
+            boolean awaitingResult, long serviceTime) throws JSONException {
+        String client = visit.getBaseEntityId();
+        String visitId = visit.getVisitId();
+        String specimen = visitId + "-crcl";
+        JSONObject primary = storedEvent(db, ancestor, client, PrEP_FOLLOWUP_VISIT);
+        JSONObject companion = storedEvent(db, derivedCompanion(ancestor), client, TEST_RESULTS_EVENT);
+        if (!matchesOriginalCapture(primary, companion, visitId, ancestor, specimen, serviceTime)) {
+            return null;
+        }
+        PrEPCreatinineMutation.requireProjection(db, original.selection);
+        String day = retainedCollectionDay(db, visit, source, primary, serviceTime);
+        if (!original.collectionDay.equals(day)) {
+            return null;
+        }
+        Answers exact = key -> sameAnswer(db, visitId, source, primary, key);
+        return retainedResult(original, recorded, companion, exact, awaitingResult);
+    }
+
+    private static void requireReplacementCapture(JSONObject source, JSONObject routing, Visit visit,
+                                                  long serviceTime, boolean awaitingResult) throws JSONException {
+        if (!matches(source, visit.getBaseEntityId(), visit.getFormSubmissionId())
+                || !visit.getVisitId().equals(routing.opt(LINK_VISIT))
+                || !(awaitingResult ? "no" : "yes").equals(answer(source, "crcl_result_given"))
+                || !"yes".equals(answer(source, PrEPCreatinineCapture.DOCUMENTED))
+                || DateTime.parse(source.getString("eventDate")).getMillis() != serviceTime) {
+            throw new IllegalStateException("The PrEP replacement lacks its original creatinine capture evidence");
+        }
+    }
+
+    private static boolean matchesOriginalCapture(JSONObject primary, JSONObject companion, String visitId,
+                                                  String ancestor, String specimen, long serviceTime) throws JSONException {
+        JSONObject link = companion.getJSONObject("details");
+        return visitId.equals(primary.getJSONObject("details").opt(LINK_VISIT))
+                && DateTime.parse(primary.getString("eventDate")).getMillis() == serviceTime
+                && PREP_HEPATITIS_AND_CRCL_TEST_RESULTS.equals(companion.opt("entityType"))
+                && visitId.equals(link.opt(LINK_VISIT)) && ancestor.equals(link.opt(LINK_SUBMISSION))
+                && specimen.equals(answer(companion, "visit_id")) && "crcl".equals(answer(companion, "test_type"));
+    }
+
+    private static String retainedCollectionDay(SQLiteDatabase db, Visit visit, JSONObject source, JSONObject primary,
+                                                long serviceTime) throws JSONException {
+        String visitId = visit.getVisitId();
+        JSONObject pending = Boolean.TRUE.equals(visit.getProcessed()) ? source : new JSONObject(visit.getPreProcessedJson());
+        if (!matches(pending, visit.getBaseEntityId(), visit.getFormSubmissionId()) || !visitId.equals(pending.getJSONObject("details").opt(LINK_VISIT))) {
+            return null;
+        }
+        for (String field : CAPTURE_FIELDS) {
+            if (!Objects.equals(sameAnswer(db, visitId, source, primary, field), answer(pending, field))) {
+                throw new IllegalStateException("The submitted creatinine evidence differs from its original result");
+            }
+        }
+        Answers exact = key -> sameAnswer(db, visitId, source, primary, key);
+        return PrEPCreatinineCapture.documentedDay(exact.read(PrEPCreatinineCapture.COLLECTION_DAY),
+                PrEPScreeningHivHistory.clinicDay(serviceTime));
+    }
+
+    private static PrEPCreatinineSpecimens.State retainedResult(PrEPCreatinineSpecimens.State original,
+            PrEPCreatinineSpecimens.State recorded, JSONObject companion, Answers exact, boolean awaitingResult)
+            throws JSONException {
+        if (awaitingResult) {
+            return original.replacesSpecimen == null && "yes".equals(exact.read("tested_crcl"))
+                    && StringUtils.isBlank(answer(companion, "test_results")) ? original : null;
+        }
+        String clearance = exact.read(PrEPCreatinineCapture.CLEARANCE);
+        String outcome = exact.read(PrEPCreatinineCapture.OUTCOME);
+        return Objects.equals(recorded.clearance, clearance)
+                && Objects.equals(recorded.resultSource.outcome, outcome)
+                && recorded.resultSource.input.equals(result(exact, clearance, outcome)) ? recorded : null;
+    }
+
+    private static boolean canRetainCapture(PrEPCreatinineSpecimens.State original,
+            PrEPCreatinineSpecimens.State recorded, long serviceTime, boolean awaitingResult) {
+        return original != null && original.status == PrEPCreatinineSpecimens.Status.PENDING
+                && original.collectionDay != null
+                && (awaitingResult || matchesRecordedCapture(original, recorded, serviceTime));
     }
 
     private static boolean matchesRecordedCapture(PrEPCreatinineSpecimens.State original,
@@ -755,40 +796,53 @@ public final class PrEPCreatinineRegistration {
                 return null;
             }
             if (source.visitId.equals(state.selection.sourceVisitId)) {
-                if (source.submissionId.equals(state.selection.sourceSubmissionId)
-                        && "yes".equals(answer(primary, PrEPCreatinineCapture.CAPTURE))
-                        && "yes".equals(answer(primary, "tested_crcl"))
-                        && "yes".equals(answer(primary, "crcl_result_given"))
-                        && answer(primary, PrEPCreatinineCapture.DISPOSITION) == null
-                        && answer(primary, PrEPCreatinineCapture.TARGET) == null
-                        && state.selection.revision.equals(PrEPCreatinineSpecimens.original(state.selection.clientId,
-                                source.visitId, source.submissionId, state.selection.specimenId).next("result").revision)) {
-                    JSONObject companion = storedEvent(db, derivedCompanion(source.submissionId),
-                            state.selection.clientId, TEST_RESULTS_EVENT);
-                    JSONObject link = companion.getJSONObject("details");
-                    if (source.visitId.equals(link.opt(LINK_VISIT))
-                            && source.submissionId.equals(link.opt(LINK_SUBMISSION))
-                            && state.selection.specimenId.equals(answer(companion, "visit_id"))
-                            && "crcl".equals(answer(companion, "test_type"))) {
-                        return LocalDate.parse(day);
-                    }
-                }
-                return null;
+                return originalResultDay(db, state, primary, day);
             }
-            if (!state.previousRevision.equals(answer(primary, PrEPCreatinineCapture.TARGET))) {
-                return null;
-            }
-            JSONObject companion = storedEvent(db, derivedCompanion(source.submissionId), state.selection.clientId,
-                    PrEPCreatinineMutation.EVENT_TYPE);
-            JSONObject details = companion.getJSONObject("details");
-            JSONObject proof = new JSONObject(details.getString(PrEPCreatinineMutation.TARGET));
-            if (source.visitId.equals(details.opt(LINK_VISIT)) && source.submissionId.equals(details.opt(LINK_SUBMISSION))
-                    && state.selection.specimenId.equals(proof.opt("row")) && state.previousRevision.equals(proof.opt("expected"))
-                    && state.selection.revision.equals(proof.opt("committed"))) {
-                return LocalDate.parse(day);
-            }
+            return returnedResultDay(db, state, primary, day);
         } catch (JSONException | RuntimeException unverified) {
             // Legacy results and incomplete source events have no verified result date to display.
+            return null;
+        }
+    }
+
+    private static LocalDate returnedResultDay(SQLiteDatabase db, PrEPCreatinineSpecimens.State state,
+                                               JSONObject primary, String day) throws JSONException {
+        PrEPCreatinineSpecimens.ResultSource source = state.resultSource;
+        if (!state.previousRevision.equals(answer(primary, PrEPCreatinineCapture.TARGET))) {
+            return null;
+        }
+        JSONObject companion = storedEvent(db, derivedCompanion(source.submissionId), state.selection.clientId,
+                PrEPCreatinineMutation.EVENT_TYPE);
+        JSONObject details = companion.getJSONObject("details");
+        JSONObject proof = new JSONObject(details.getString(PrEPCreatinineMutation.TARGET));
+        if (source.visitId.equals(details.opt(LINK_VISIT)) && source.submissionId.equals(details.opt(LINK_SUBMISSION))
+                && state.selection.specimenId.equals(proof.opt("row")) && state.previousRevision.equals(proof.opt("expected"))
+                && state.selection.revision.equals(proof.opt("committed"))) {
+            return LocalDate.parse(day);
+        }
+        return null;
+    }
+
+    private static LocalDate originalResultDay(SQLiteDatabase db, PrEPCreatinineSpecimens.State state,
+                                               JSONObject primary, String day) throws JSONException {
+        PrEPCreatinineSpecimens.ResultSource source = state.resultSource;
+        if (source.submissionId.equals(state.selection.sourceSubmissionId)
+                && "yes".equals(answer(primary, PrEPCreatinineCapture.CAPTURE))
+                && "yes".equals(answer(primary, "tested_crcl"))
+                && "yes".equals(answer(primary, "crcl_result_given"))
+                && answer(primary, PrEPCreatinineCapture.DISPOSITION) == null
+                && answer(primary, PrEPCreatinineCapture.TARGET) == null
+                && state.selection.revision.equals(PrEPCreatinineSpecimens.original(state.selection.clientId,
+                        source.visitId, source.submissionId, state.selection.specimenId).next("result").revision)) {
+            JSONObject companion = storedEvent(db, derivedCompanion(source.submissionId),
+                    state.selection.clientId, TEST_RESULTS_EVENT);
+            JSONObject link = companion.getJSONObject("details");
+            if (source.visitId.equals(link.opt(LINK_VISIT))
+                    && source.submissionId.equals(link.opt(LINK_SUBMISSION))
+                    && state.selection.specimenId.equals(answer(companion, "visit_id"))
+                    && "crcl".equals(answer(companion, "test_type"))) {
+                return LocalDate.parse(day);
+            }
         }
         return null;
     }

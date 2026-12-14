@@ -728,14 +728,14 @@ public class MarpPepServiceEntryTest {
     }
 
     @Test public void freshWhrHistoryNeedsBothApplicableServicesBeforeRegistration() throws Exception {
-        freshWhrRegistration(false);
+        assertEquals(MarpPrepRegistrationEntry.REGISTERED, freshWhrRegistration(false));
     }
 
     @Test public void completeWhrHistoryEditKeepsProcessAndUsesTheNewSubmission() throws Exception {
-        freshWhrRegistration(true);
+        assertEquals(MarpPrepRegistrationEntry.REGISTERED, freshWhrRegistration(true));
     }
 
-    private void freshWhrRegistration(boolean originalComplete) throws Exception {
+    private MarpPrepRegistrationEntry freshWhrRegistration(boolean originalComplete) throws Exception {
         selectLanguage("en");
         configureBiomedical407();
         MemberData.group = "whr";
@@ -779,6 +779,50 @@ public class MarpPepServiceEntryTest {
             assertWhrUnprocessed(original, today);
         }
 
+        saveWhrNegativeHts(original);
+        Visit edited = current(BIO);
+        assertEquals(MarpVisitProcessing.Outcome.STALE_OR_INVALID, MarpVisitProcessing.getLocalOutcome(original));
+        assertWhrNegativeRevision(original, edited);
+        try (Card card = history(edited); var wizard = openHts(card)) {
+            assertTrue(radio(wizard.get(), "hiv_status", "negative").isChecked());
+        }
+        assertEquals(MarpVisitProcessing.Outcome.NOT_ENQUEUED, MarpVisitProcessing.getLocalOutcome(edited));
+        assertEquals(MarpPrepRegistrationEntry.HIDDEN, MarpPrepRegistrationReadback.read(repository, CLIENT, 28, today));
+        Calendar nextDay = (Calendar) today.clone();
+        nextDay.add(Calendar.DATE, 1);
+        assertEquals(MarpPrepRegistrationEntry.HIDDEN, MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
+
+        if (!originalComplete) {
+            edited = completeRemainingWhrServices(edited, today);
+        }
+
+        Event complete = MarpPepVisitInteractor.readEvent(edited);
+        assertEquals(List.of("none"), observations(complete, "family_planning_service"));
+        assertEquals(List.of("not_provided"), observations(complete, "cervical_cancer_screening"));
+        assertTrue(KvpVisitsUtil.isBiomedicalComplete(edited));
+        assertEquals(edited.getFormSubmissionId(), MarpVisitStatus.findProcessableCard(
+                repository, CLIENT, BIO, today, true).getFormSubmissionId());
+        processCompletedWhrVisit(originalComplete, original, edited, others);
+
+        assertEquals(MarpPrepRegistrationEntry.PENDING,
+                MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
+        try (var relaunched = whrProfile()) {
+            relaunched.get().refresh();
+            assertEquals(View.VISIBLE, relaunched.get().registrationButton().getVisibility());
+            relaunched.get().clickRegistration();
+            Intent registration = nextRegistration(relaunched.get());
+            assertNotNull(registration);
+            assertEquals(CLIENT, registration.getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID));
+            saveWhrRegistration();
+            relaunched.get().refresh();
+            assertEquals(View.GONE, relaunched.get().registrationButton().getVisibility());
+            relaunched.get().clickRegistration();
+            assertNull(nextRegistration(relaunched.get()));
+            return MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay);
+        }
+    }
+
+    private void saveWhrNegativeHts(Visit original) throws Exception {
         try (Card card = history(original); var wizard = openHts(card)) {
             MarpHtsFormActivity form = wizard.get();
             radio(form, "tested_hiv", "yes").performClick();
@@ -794,52 +838,39 @@ public class MarpPepServiceEntryTest {
             card.result(R.string.kvp_hts, Activity.RESULT_OK, shadowOf(form).getResultIntent());
             card.submit(Activity.RESULT_OK);
         }
-        Visit edited = current(BIO);
-        assertEquals(MarpVisitProcessing.Outcome.STALE_OR_INVALID, MarpVisitProcessing.getLocalOutcome(original));
-        assertWhrNegativeRevision(original, edited);
-        try (Card card = history(edited); var wizard = openHts(card)) {
-            assertTrue(radio(wizard.get(), "hiv_status", "negative").isChecked());
-        }
-        assertEquals(MarpVisitProcessing.Outcome.NOT_ENQUEUED, MarpVisitProcessing.getLocalOutcome(edited));
-        assertEquals(MarpPrepRegistrationEntry.HIDDEN, MarpPrepRegistrationReadback.read(repository, CLIENT, 28, today));
-        Calendar nextDay = (Calendar) today.clone();
-        nextDay.add(Calendar.DATE, 1);
-        assertEquals(MarpPrepRegistrationEntry.HIDDEN, MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
+    }
 
-        if (!originalComplete) {
-            Event recorded = MarpPepVisitInteractor.readEvent(edited);
-            assertTrue(observations(recorded, "family_planning_service").isEmpty());
-            assertTrue(observations(recorded, "cervical_cancer_screening").isEmpty());
-            assertWhrUnprocessed(edited, today);
-            try (var profile = whrProfile()) {
-                profile.get().refresh();
-                assertEquals(View.GONE, profile.get().processButton().getVisibility());
-                assertEquals(View.GONE, profile.get().registrationButton().getVisibility());
-            }
-            try (Card card = history(edited)) {
-                recordFamilyPlanning(card);
-                card.submit(Activity.RESULT_OK);
-            }
-            Visit familyPlanningOnly = current(BIO);
-            assertWhrNegativeRevision(edited, familyPlanningOnly);
-            Event planning = MarpPepVisitInteractor.readEvent(familyPlanningOnly);
-            assertEquals(List.of("none"), observations(planning, "family_planning_service"));
-            assertTrue(observations(planning, "cervical_cancer_screening").isEmpty());
-            assertWhrUnprocessed(familyPlanningOnly, today);
-            try (Card card = history(familyPlanningOnly)) {
-                recordCervicalScreening(card);
-                card.submit(Activity.RESULT_OK);
-            }
-            edited = current(BIO);
-            assertWhrNegativeRevision(familyPlanningOnly, edited);
+    private Visit completeRemainingWhrServices(Visit edited, Calendar today) throws Exception {
+        Event recorded = MarpPepVisitInteractor.readEvent(edited);
+        assertTrue(observations(recorded, "family_planning_service").isEmpty());
+        assertTrue(observations(recorded, "cervical_cancer_screening").isEmpty());
+        assertWhrUnprocessed(edited, today);
+        try (var profile = whrProfile()) {
+            profile.get().refresh();
+            assertEquals(View.GONE, profile.get().processButton().getVisibility());
+            assertEquals(View.GONE, profile.get().registrationButton().getVisibility());
         }
+        try (Card card = history(edited)) {
+            recordFamilyPlanning(card);
+            card.submit(Activity.RESULT_OK);
+        }
+        Visit familyPlanningOnly = current(BIO);
+        assertWhrNegativeRevision(edited, familyPlanningOnly);
+        Event planning = MarpPepVisitInteractor.readEvent(familyPlanningOnly);
+        assertEquals(List.of("none"), observations(planning, "family_planning_service"));
+        assertTrue(observations(planning, "cervical_cancer_screening").isEmpty());
+        assertWhrUnprocessed(familyPlanningOnly, today);
+        try (Card card = history(familyPlanningOnly)) {
+            recordCervicalScreening(card);
+            card.submit(Activity.RESULT_OK);
+        }
+        Visit completed = current(BIO);
+        assertWhrNegativeRevision(familyPlanningOnly, completed);
+        return completed;
+    }
 
-        Event complete = MarpPepVisitInteractor.readEvent(edited);
-        assertEquals(List.of("none"), observations(complete, "family_planning_service"));
-        assertEquals(List.of("not_provided"), observations(complete, "cervical_cancer_screening"));
-        assertTrue(KvpVisitsUtil.isBiomedicalComplete(edited));
-        assertEquals(edited.getFormSubmissionId(), MarpVisitStatus.findProcessableCard(
-                repository, CLIENT, BIO, today, true).getFormSubmissionId());
+    private void processCompletedWhrVisit(boolean originalComplete, Visit original, Visit edited, List<Visit> others)
+            throws Exception {
         try (var profile = whrProfile()) {
             profile.get().refresh();
             assertEquals(View.GONE, profile.get().registrationButton().getVisibility());
@@ -877,24 +908,6 @@ public class MarpPepServiceEntryTest {
             profile.get().refresh();
             assertEquals(View.GONE, profile.get().processButton().getVisibility());
             assertEquals(View.VISIBLE, profile.get().registrationButton().getVisibility());
-        }
-
-        assertEquals(MarpPrepRegistrationEntry.PENDING,
-                MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
-        try (var relaunched = whrProfile()) {
-            relaunched.get().refresh();
-            assertEquals(View.VISIBLE, relaunched.get().registrationButton().getVisibility());
-            relaunched.get().clickRegistration();
-            Intent registration = nextRegistration(relaunched.get());
-            assertNotNull(registration);
-            assertEquals(CLIENT, registration.getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID));
-            saveWhrRegistration();
-            relaunched.get().refresh();
-            assertEquals(View.GONE, relaunched.get().registrationButton().getVisibility());
-            relaunched.get().clickRegistration();
-            assertNull(nextRegistration(relaunched.get()));
-            assertEquals(MarpPrepRegistrationEntry.REGISTERED,
-                    MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
         }
     }
 

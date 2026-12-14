@@ -249,9 +249,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     }
 
     private int initialCarriedHepatitis(@Nullable JSONObject form, String virus, String resultType, int waitingMask) {
-        if (form == null || !"PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
-                || (!PrEPCarriedAnswers.hasSuggestion(form, "tested_" + virus)
-                    && form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty())) {
+        if (!hasCarriedHepatitis(form, virus, resultType)) {
             return 0;
         }
         JSONObject global = form.optJSONObject("global");
@@ -272,6 +270,16 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             }
             return pending & restoreMask;
         }
+        return initialPreparedHepatitis(step, virus, hcv, waitingMask, restoreMask);
+    }
+
+    private boolean hasCarriedHepatitis(@Nullable JSONObject form, String virus, String resultType) {
+        return form != null && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
+                && (PrEPCarriedAnswers.hasSuggestion(form, "tested_" + virus)
+                    || !form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty());
+    }
+
+    private int initialPreparedHepatitis(JSONObject step, String virus, boolean hcv, int waitingMask, int restoreMask) {
         // The prepared launch supplies the carried codes before the dependent widgets become visible.
         JSONArray fields = step.optJSONArray(FIELDS);
         JSONObject result = getFieldJSONObject(fields, virus + "_results");
@@ -475,8 +483,12 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         };
         reading.addValidator(range);
         reading.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                // React only after the edit is complete.
+            }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                // React only after the edit is complete.
+            }
 
             @Override
             public void afterTextChanged(Editable text) {

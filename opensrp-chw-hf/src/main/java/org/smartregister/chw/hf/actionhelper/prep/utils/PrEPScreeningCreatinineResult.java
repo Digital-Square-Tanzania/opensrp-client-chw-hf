@@ -180,18 +180,21 @@ public final class PrEPScreeningCreatinineResult {
         }
 
         BigDecimal numerator = BigDecimal.valueOf(140 - years).multiply(new BigDecimal(kilograms));
+        return calculateClearance(method, registeredSex, micromoles, numerator, measured);
+    }
+
+    private static Clearance calculateClearance(Object method, String registeredSex, boolean micromoles,
+                                                BigDecimal numerator, BigDecimal measured) {
         if (micromoles && SCREENING_SERUM.equals(method)) {
             BigDecimal factor = new BigDecimal(Constants.FEMALE.equals(registeredSex) ? "1.04" : "1.23");
             return new Clearance(numerator.multiply(factor), measured);
         }
         // Earlier serum specimens were verified using the 88.4 conversion.
-        if (micromoles) {
-            numerator = numerator.multiply(CONVERSION);
-        }
+        BigDecimal scaled = micromoles ? numerator.multiply(CONVERSION) : numerator;
         if (Constants.FEMALE.equals(registeredSex)) {
-            numerator = numerator.multiply(FEMALE_FACTOR);
+            scaled = scaled.multiply(FEMALE_FACTOR);
         }
-        return new Clearance(numerator, BigDecimal.valueOf(72).multiply(measured));
+        return new Clearance(scaled, BigDecimal.valueOf(72).multiply(measured));
     }
 
     private static BigDecimal positiveDecimal(Object value) {

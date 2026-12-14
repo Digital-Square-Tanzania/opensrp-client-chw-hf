@@ -26,11 +26,11 @@ import java.util.Map;
 import java.util.Objects;
 
 final class PrEPVisitTypePrefill {
-    private PrEPVisitTypePrefill() {
-    }
-
     static final String INITIATION_PREGNANCY = "prep_visit_type_pregnancy";
     static final String LEGACY_INITIATION_PREGNANCY = "pregnancy_breast_feeding_status";
+
+    private PrEPVisitTypePrefill() {
+    }
 
     static void apply(JSONObject form, Map<String, List<VisitDetail>> details, Event savedPrEP,
                       String clientId, Calendar day, VisitRepository repository) throws JSONException {

@@ -65,6 +65,13 @@ public final class PrEPSuppliedAppointment {
         }
     }
 
+    private final Decision decision;
+    private final LocalDate clinicDay;
+    private final LocalDate actualDay;
+    private final PrEPAppointmentWindow window;
+    private final String days;
+    private final String savedDate;
+    private final boolean initiationOwnsDate;
     /** Facts proved by the capture caller for this exact saved submission and clinic day. */
     public static final class StockOutEvidence {
         private final String clientId;
@@ -102,13 +109,6 @@ public final class PrEPSuppliedAppointment {
         }
     }
 
-    private final Decision decision;
-    private final LocalDate clinicDay;
-    private final LocalDate actualDay;
-    private final PrEPAppointmentWindow window;
-    private final String days;
-    private final String savedDate;
-    private final boolean initiationOwnsDate;
 
     private PrEPSuppliedAppointment(Decision decision, LocalDate clinicDay, LocalDate actualDay,
                                    PrEPAppointmentWindow window, String days, String savedDate,

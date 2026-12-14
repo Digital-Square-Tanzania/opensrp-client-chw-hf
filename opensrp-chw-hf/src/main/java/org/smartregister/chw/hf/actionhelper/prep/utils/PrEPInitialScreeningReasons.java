@@ -315,27 +315,32 @@ public final class PrEPInitialScreeningReasons {
         }
         Disposition disposition = completedDisposition(false, answers);
         if (disposition == Disposition.ELIGIBLE) {
-            Map<String, String> original = codedAnswers(selectedEvent(previous), true, SCREENING_ANSWERS);
-            LocalDate serviceDay = PrEPScreeningHivHistory.clinicDay(replacement.getDate().getTime());
-            LocalDate birthDate = registeredBirthDate(repository, replacement.getBaseEntityId(), false);
-            if (birthDate == null || birthDate.isAfter(serviceDay)) {
-                throw new IllegalStateException("Could not verify age on the original PrEP visit date");
-            }
-            boolean under15 = Years.yearsBetween(birthDate, serviceDay).getYears() < 15;
-            Disposition originalDisposition = original == null ? null : completedDisposition(under15, original);
-            // The verified predecessor may have been saved when exactly 35 kg failed Screening.
-            boolean historicalWeightFailure = originalDisposition == Disposition.ELIGIBLE
-                    && PrEPScreeningWeightCriterion.isAtEligibilityMinimum(original.get(WEIGHT));
-            if (originalDisposition != Disposition.INELIGIBLE && !historicalWeightFailure) {
-                throw new IllegalStateException("The original PrEP Screening outcome is inconsistent");
-            }
-            disposition = completedDisposition(under15, answers);
+            disposition = correctedEligibleDisposition(repository, previous, replacement, answers);
         }
         VisitDetail weight = exactDetail(replacement.getVisitDetails(), WEIGHT,
                 replacement.getBaseEntityId(), replacement.getVisitId());
         if (disposition != null && hasLinkedAnswer(weight, WEIGHT, answers.get(WEIGHT), true)) {
             writeDisposition(weight, disposition);
         }
+    }
+
+    private static Disposition correctedEligibleDisposition(VisitRepository repository, Visit previous,
+                                                            Visit replacement, Map<String, String> answers) {
+        Map<String, String> original = codedAnswers(selectedEvent(previous), true, SCREENING_ANSWERS);
+        LocalDate serviceDay = PrEPScreeningHivHistory.clinicDay(replacement.getDate().getTime());
+        LocalDate birthDate = registeredBirthDate(repository, replacement.getBaseEntityId(), false);
+        if (birthDate == null || birthDate.isAfter(serviceDay)) {
+            throw new IllegalStateException("Could not verify age on the original PrEP visit date");
+        }
+        boolean under15 = Years.yearsBetween(birthDate, serviceDay).getYears() < 15;
+        Disposition originalDisposition = original == null ? null : completedDisposition(under15, original);
+        // The verified predecessor may have been saved when exactly 35 kg failed Screening.
+        boolean historicalWeightFailure = originalDisposition == Disposition.ELIGIBLE
+                && PrEPScreeningWeightCriterion.isAtEligibilityMinimum(original.get(WEIGHT));
+        if (originalDisposition != Disposition.INELIGIBLE && !historicalWeightFailure) {
+            throw new IllegalStateException("The original PrEP Screening outcome is inconsistent");
+        }
+        return completedDisposition(under15, answers);
     }
 
     public static boolean draftHasIneligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {

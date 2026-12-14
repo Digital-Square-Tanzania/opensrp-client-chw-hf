@@ -39,7 +39,6 @@ public final class PrEPScreeningHtsPrefill {
     private static final String INDETERMINATE = "indeterminate";
     private static final String MARP_SUGGESTION = "prep_hiv_marp_suggestion";
     private static final String SUGGESTED_RESULT = "prep_hiv_marp_suggested_result";
-    private static final String DOCUMENTED_DATE = "prep_hiv_marp_documented_date";
     private static final String PROVENANCE = "prep_hiv_marp_source";
     private static final String NEW_TEST = "new_test";
     private static final String MARP = "marp";

@@ -30,7 +30,7 @@ structural AS (
            substr(s.kvp_visit_date, 7, 4) || '-' || substr(s.kvp_visit_date, 4, 2)
              || '-' || substr(s.kvp_visit_date, 1, 2) AS service_day
     FROM ec_kvp_structural_services s
-    WHERE s.kvp_visit_date GLOB '??-??-????'
+    WHERE glob('??-??-????', s.kvp_visit_date)
 ),
 prep_history AS (
     SELECT f.base_entity_id, f.entity_id, f.prep_status, f.visit_type, f.prep_drug_offered,
@@ -38,7 +38,7 @@ prep_history AS (
            substr(f.kvp_visit_date, 7, 4) || '-' || substr(f.kvp_visit_date, 4, 2)
              || '-' || substr(f.kvp_visit_date, 1, 2) AS service_day
     FROM ec_prep_followup f
-    WHERE f.kvp_visit_date GLOB '??-??-????' AND date(service_day, '+0 days') = service_day
+    WHERE glob('??-??-????', f.kvp_visit_date) AND date(service_day, '+0 days') = service_day
 ),
 prep AS (
     SELECT h.* FROM prep_history h CROSS JOIN period p
@@ -164,10 +164,10 @@ documented_pickups AS MATERIALIZED (
       AND a.visit_type = h.visit_type AND a.drug = h.prep_drug_offered
       AND ((a.drug IN ('tdf_ftc','len','injectable') AND nullif(trim(a.other_drug), '') IS NULL)
         OR (a.drug = 'other_drugs' AND nullif(trim(a.other_drug), '') IS NOT NULL))
-      AND a.no_supply IS NOT 'yes'
-      AND a.duration GLOB '[0-9]*' AND a.duration NOT GLOB '*[^0-9]*'
+      AND (a.no_supply IS NULL OR a.no_supply <> 'yes')
+      AND glob('[0-9]*', a.duration) AND NOT glob('*[^0-9]*', a.duration)
       AND CAST(a.duration AS INTEGER) BETWEEN 1 AND 365
-      AND a.pickup_raw GLOB '??-??-????' AND date(pickup_day, '+0 days') = pickup_day
+      AND glob('??-??-????', a.pickup_raw) AND date(pickup_day, '+0 days') = pickup_day
       AND pickup_day <= h.service_day
 ),
 restart_supplies AS (
@@ -178,8 +178,8 @@ restart_supplies AS (
     SELECT h.entity_id, h.service_day, 'oral'
     FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
     WHERE a.status = 're_start' AND a.status = h.prep_status AND a.visit_type = h.visit_type
-      AND a.drug = 'tdf_ftc' AND a.drug = h.prep_drug_offered AND a.no_supply IS NOT 'yes'
-      AND a.pills GLOB '[0-9]*' AND a.pills NOT GLOB '*[^0-9]*' AND CAST(a.pills AS INTEGER) > 0
+      AND a.drug = 'tdf_ftc' AND a.drug = h.prep_drug_offered AND (a.no_supply IS NULL OR a.no_supply <> 'yes')
+      AND glob('[0-9]*', a.pills) AND NOT glob('*[^0-9]*', a.pills) AND CAST(a.pills AS INTEGER) > 0
       AND NOT EXISTS (SELECT 1 FROM prep_answers r WHERE r.entity_id = h.entity_id
             AND r.base_entity_id = h.base_entity_id AND r.field IN ('prep_dispensing_date','prep_days_supplied'))
 ),
@@ -297,7 +297,7 @@ hiv_tests AS (
     SELECT client, result, substr(test_day, 7, 4) || '-' || substr(test_day, 4, 2)
                              || '-' || substr(test_day, 1, 2) AS service_day
     FROM hiv_results
-    WHERE test_day GLOB '??-??-????' AND service_day <= day
+    WHERE glob('??-??-????', test_day) AND service_day <= day
       AND result IN ('positive', 'negative', 'inconclusive', 'indeterminate')
 ),
 pregnancy_evidence AS (
@@ -381,9 +381,9 @@ facts(indicator, client, service_day, quantity) AS (
     UNION ALL SELECT 'hiv-positive', client, service_day, NULL FROM hiv_tests WHERE result = 'positive'
     UNION ALL SELECT 'tb', entity_id, service_day, NULL FROM biomedical WHERE tb_screening IN ('presumptive','not_presumptive')
     UNION ALL SELECT 'female-condoms', entity_id, service_day, CAST(number_of_female_condoms_issued AS INTEGER)
-        FROM biomedical WHERE number_of_female_condoms_issued GLOB '[0-9]*' AND number_of_female_condoms_issued NOT GLOB '*[^0-9]*'
+        FROM biomedical WHERE glob('[0-9]*', number_of_female_condoms_issued) AND NOT glob('*[^0-9]*', number_of_female_condoms_issued)
     UNION ALL SELECT 'male-condoms', entity_id, service_day, CAST(number_of_male_condoms_issued AS INTEGER)
-        FROM biomedical WHERE number_of_male_condoms_issued GLOB '[0-9]*' AND number_of_male_condoms_issued NOT GLOB '*[^0-9]*'
+        FROM biomedical WHERE glob('[0-9]*', number_of_male_condoms_issued) AND NOT glob('*[^0-9]*', number_of_male_condoms_issued)
 ),
 bands AS (
     SELECT f.*, c.sex,

@@ -44,12 +44,12 @@ public class PrEPScreeningGlucoseFormTest {
 
     @Test
     public void validatesAndReopensTheScreenedReadingInEnglish() throws Exception {
-        checkScreened("en", "Enter a blood glucose between 0.6 and 35 mmol/L");
+        assertEquals("6.4", checkScreened("en", "Enter a blood glucose between 0.6 and 35 mmol/L"));
     }
 
     @Test
     public void validatesAndReopensTheScreenedReadingInKiswahili() throws Exception {
-        checkScreened("sw", "Weka kiwango cha sukari kati ya 0.6 na 35 mmol/L");
+        assertEquals("6.4", checkScreened("sw", "Weka kiwango cha sukari kati ya 0.6 na 35 mmol/L"));
     }
 
     @Test
@@ -80,7 +80,7 @@ public class PrEPScreeningGlucoseFormTest {
         }
     }
 
-    private static void checkScreened(String language, String rangeError) throws Exception {
+    private static String checkScreened(String language, String rangeError) throws Exception {
         JSONObject saved;
         try (var controller = openFromVisit(ordinaryScreening(language, Map.of()))) {
             var activity = controller.get();
@@ -137,9 +137,9 @@ public class PrEPScreeningGlucoseFormTest {
             assertEquals("screened", field(activity.getmJSONObject(), STATUS).getString("value"));
             EditText input = widget(activity, EditText.class, SCREENED, null);
             assertTrue(input.isShown());
-            assertEquals("6.4", input.getText().toString());
             assertNull(input.getError());
             assertFalse(warning(activity).isShown());
+            return input.getText().toString();
         }
     }
 

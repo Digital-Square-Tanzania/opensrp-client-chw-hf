@@ -141,25 +141,7 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
             global.put("prep_visit_type", StringUtils.defaultString(prepVisitStatus));
             restoreAllergyAnswers(jsonObject, allergySource);
 
-            try {
-                String prepStatus = HfKvpDao.getPrepStatus(baseEntityId);
-                if (!historyEdit && RETURNING_CLIENT.equalsIgnoreCase(prepVisitStatus)) {
-                    PrEPSavedFollowUp.Snapshot previous = PrEPSavedFollowUp.read(
-                            KvpLibrary.getInstance().visitRepository().getReadableDatabase(), baseEntityId,
-                            PrEPScreeningHivHistory.clinicDay());
-                    if (previous.status != null) {
-                        prepStatus = NOT_INITIATED.equals(previous.status) && previous.previouslyStarted
-                                ? DISCONTINUED_QUIT : previous.status;
-                    }
-                }
-                if (prepStatus != null) {
-                    global.put(STATUS, prepStatus);
-                } else {
-                    global.put(STATUS, "");
-                }
-            } catch (Exception e) {
-                global.put(STATUS, "");
-            }
+            prepareSavedStatus(global);
 
             JSONArray fields = jsonObject.getJSONObject(org.smartregister.chw.hf.utils.Constants.JsonFormConstants.STEP1).getJSONArray(org.smartregister.chw.referral.util.JsonFormConstants.FIELDS);
 
@@ -199,6 +181,28 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         }
 
         return null;
+    }
+
+    private void prepareSavedStatus(JSONObject global) throws JSONException {
+        try {
+            String prepStatus = HfKvpDao.getPrepStatus(baseEntityId);
+            if (!historyEdit && RETURNING_CLIENT.equalsIgnoreCase(prepVisitStatus)) {
+                PrEPSavedFollowUp.Snapshot previous = PrEPSavedFollowUp.read(
+                        KvpLibrary.getInstance().visitRepository().getReadableDatabase(), baseEntityId,
+                        PrEPScreeningHivHistory.clinicDay());
+                if (previous.status != null) {
+                    prepStatus = NOT_INITIATED.equals(previous.status) && previous.previouslyStarted
+                            ? DISCONTINUED_QUIT : previous.status;
+                }
+            }
+            if (prepStatus != null) {
+                global.put(STATUS, prepStatus);
+            } else {
+                global.put(STATUS, "");
+            }
+        } catch (Exception e) {
+            global.put(STATUS, "");
+        }
     }
 
     static void restoreAllergyAnswers(JSONObject form, Event source) throws JSONException {

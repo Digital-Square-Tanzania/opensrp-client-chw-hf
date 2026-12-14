@@ -140,25 +140,29 @@ public class PrEPPreviousStartFormTest {
 
     @Test
     public void submittedScreeningAfterStartKeepsActiveChoicesInEnglish() throws Exception {
-        corroboratedStart("en", false);
+        Visit screening = corroboratedStart("en", false);
+        assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
     }
 
     @Test
     public void submittedScreeningAfterStartKeepsActiveChoicesInKiswahili() throws Exception {
-        corroboratedStart("sw", false);
+        Visit screening = corroboratedStart("sw", false);
+        assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
     }
 
     @Test
     public void submittedScreeningAfterLocalQuitOffersRestartAndKeepsEarlierHistoryInEnglish() throws Exception {
-        corroboratedStart("en", true);
+        Visit screening = corroboratedStart("en", true);
+        assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
     }
 
     @Test
     public void submittedScreeningAfterLocalQuitOffersRestartAndKeepsEarlierHistoryInKiswahili() throws Exception {
-        corroboratedStart("sw", true);
+        Visit screening = corroboratedStart("sw", true);
+        assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
     }
 
-    private void corroboratedStart(String language, boolean withQuit) throws Exception {
+    private Visit corroboratedStart(String language, boolean withQuit) throws Exception {
         Visit start = save("start", CLIENT, RETURNING_CLIENT, -3, SUBMIT,
                 STATUS, "continuing", PRIMARY_STATUS, "continuing", START_DATE, "01-11-2025");
         Visit quit = withQuit ? save("quit", CLIENT, RETURNING_CLIENT, -2, SUBMIT,
@@ -178,7 +182,7 @@ public class PrEPPreviousStartFormTest {
         }
         assertFalse(visits.isPrEPVisitDraft(screening.getVisitId()));
         assertNull(groupedDetails(screening).get(STATUS));
-        assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
+        return screening;
     }
 
     @Test

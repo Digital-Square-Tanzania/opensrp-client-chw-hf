@@ -211,6 +211,11 @@ public final class PrEPScreeningPriorSupply {
             return 0;
         }
 
+        return estimateOralPills(history, clientId, selected.visitDate, now, today, zone);
+    }
+
+    private static int estimateOralPills(List<VisitEvidence> history, String clientId, long visitDate,
+                                        long now, LocalDate today, DateTimeZone zone) {
         long latest = 0;
         int estimate = 0;
         for (VisitEvidence visit : history) {
@@ -218,14 +223,14 @@ public final class PrEPScreeningPriorSupply {
             if (orderedAt <= 0) {
                 return 0;
             }
-            if (orderedAt > selected.visitDate || orderedAt > now || orderedAt < latest) {
+            if (orderedAt > visitDate || orderedAt > now || orderedAt < latest) {
                 continue;
             }
             Result result = visit.supplyResult(clientId, new LocalDate(orderedAt, zone));
             if (result == Result.NO_VERIFIED_SUPPLY) {
                 continue;
             }
-            estimate = orderedAt > latest && orderedAt < selected.visitDate
+            estimate = orderedAt > latest && orderedAt < visitDate
                     ? visit.oralEstimate(result, today) : 0;
             latest = orderedAt;
         }
