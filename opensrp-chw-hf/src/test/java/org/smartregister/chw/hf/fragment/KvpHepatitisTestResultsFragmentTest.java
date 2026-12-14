@@ -28,6 +28,7 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ApplicationProvider;
 
@@ -192,13 +193,36 @@ public class KvpHepatitisTestResultsFragmentTest {
     }
 
     @Test
-    public void prepAdapterStillUsesItsOwnResultBinder() {
+    public void prepRowsFollowTheAppLanguageAndFitANarrowScreen() {
         RuntimeEnvironment.setQualifiers("en");
         selectLanguage("sw");
         try (Fixture fixture = new Fixture(true)) {
             fixture.bind("prep-hbv", "hep_b", "negative", 0);
-            assertEquals("Hepatitis B", fixture.row.testType.getText().toString());
-            assertEquals("Negative", fixture.row.testResult.getText().toString());
+            assertEquals("Homa ya Ini B", fixture.row.testType.getText().toString());
+            assertEquals("Hasi", fixture.row.testResult.getText().toString());
+            assertEquals("Hakiki", fixture.row.recordTestResults.getText().toString());
+
+            fixture.bind("prep-hcv", PrepTestResults.HCV, null, null, "1", "registration");
+            assertEquals("Homa ya Ini C", fixture.row.testType.getText().toString());
+            assertEquals("Inasubiri majibu", fixture.row.testResult.getText().toString());
+            assertEquals("Andika majibu", fixture.row.recordTestResults.getText().toString());
+            assertStackedRow(fixture.row);
+        }
+    }
+
+    private static void assertStackedRow(TestResultsViewProvider.RegisterViewHolder row) {
+        View item = row.itemView;
+        float density = item.getResources().getDisplayMetrics().density;
+        int width = Math.round(320 * density);
+        item.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        item.layout(0, 0, width, item.getMeasuredHeight());
+        assertTrue(row.testResult.getWidth() >= width - Math.round(32 * density));
+        assertTrue(row.dueWrapper.getTop() >= row.testResultsWrapper.getBottom());
+        assertTrue(row.recordTestResults.getHeight() >= Math.round(48 * density));
+        for (TextView field : new TextView[]{row.testType, row.testDate, row.testResult}) {
+            assertNull(field.getEllipsize());
+            assertTrue(field.getMaxLines() != 1);
         }
     }
 
@@ -210,7 +234,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             for (String type : List.of(PrepTestResults.HBV, PrepTestResults.HCV)) {
                 Map<String, String> selected = fixture.bind("dated-" + type, type, null,
                         "2026-12-01", "1", "documented-specimen");
-                assertCollectionDate(fixture, "01-12-2026");
+                assertCollectionDate(fixture, "Collection date · 01-12-2026");
                 assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
                 assertEquals("Waiting for result", fixture.row.testResult.getText().toString());
                 assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
@@ -238,6 +262,7 @@ public class KvpHepatitisTestResultsFragmentTest {
 
     @Test
     public void marpCombinedListHidesTheLocalVisitDateAndKeepsTheEditCutoff() {
+        selectLanguage("en");
         inEastAfricaTime(() -> {
             try (Fixture fixture = new Fixture(true, true)) {
                 Map<String, String> selected = fixture.bind("screening-hep_c", PrepTestResults.HCV, null,
@@ -255,8 +280,7 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertCollectionDate(fixture, null);
                 assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
                 assertEquals(View.VISIBLE, fixture.row.dueWrapper.getVisibility());
-                assertEquals(fixture.row.itemView.getContext().getString(R.string.edit),
-                        fixture.row.recordTestResults.getText().toString());
+                assertEquals("Edit", fixture.row.recordTestResults.getText().toString());
 
                 fixture.bind("old-hep_c", PrepTestResults.HCV, "negative",
                         collected.minusDays(1) + lateClock, "1", LOCAL_HEPATITIS_REVISION);
@@ -278,12 +302,12 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertSame(linked, prep.clickPrepRow().getColumnmaps());
                 prep.bind("linked-hep_c", PrepTestResults.HCV, null, "2026-12-02T01:00:00.000+05:00",
                         KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT, "marp-registration");
-                assertEquals("01-12-2026", prep.row.testDate.getText().toString());
+                assertCollectionDate(prep, "Collection date · 01-12-2026");
                 prep.bind("offset-hep_c", PrepTestResults.HCV, null, "2026-12-01T21:21:29.626+0000",
                         "1", "offset-registration");
-                assertEquals("02-12-2026", prep.row.testDate.getText().toString());
+                assertCollectionDate(prep, "Collection date · 02-12-2026");
                 prep.bind("date-only-hep_c", PrepTestResults.HCV, null, "2026-12-01", "1", "older-registration");
-                assertEquals("01-12-2026", prep.row.testDate.getText().toString());
+                assertCollectionDate(prep, "Collection date · 01-12-2026");
 
                 legacy.bind("marp-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME);
                 assertCollectionDate(legacy, null);
@@ -316,11 +340,13 @@ public class KvpHepatitisTestResultsFragmentTest {
                     String pending = "sw".equals(language) ? "Inasubiri majibu" : "Waiting for result";
                     for (Fixture route : new Fixture[]{prep, combined, legacy}) {
                         String missingDate = route == prep ? notRecorded : null;
+                        String collection = "sw".equals(language) ? "Tarehe ya kuchukua sampuli" : "Collection date";
+                        String dated = route == legacy ? "01-12-2026" : collection + " · 01-12-2026";
                         for (String virus : new String[]{PrepTestResults.HBV, PrepTestResults.HCV}) {
                             for (String origin : List.of("1", KvpHepatitisTestResultsFragmentModel.LINKED_MARP_RESULT)) {
                                 String specimen = "dated-" + virus;
                                 route.bind(specimen, virus, null, "2026-12-01", origin, "registration");
-                                assertCollectionDate(route, "01-12-2026");
+                                assertCollectionDate(route, dated);
                                 assertEquals(route == prep ? View.VISIBLE : View.GONE,
                                         route.row.testResultsWrapper.getVisibility());
                                 assertEquals(route == legacy ? View.GONE : View.VISIBLE,
@@ -330,11 +356,10 @@ public class KvpHepatitisTestResultsFragmentTest {
                                 }
 
                                 route.bind(specimen, virus, "positive", "2026-12-01", origin, "result-revision");
-                                assertCollectionDate(route, "01-12-2026");
+                                assertCollectionDate(route, dated);
                                 assertEquals(View.VISIBLE, route.row.testResultsWrapper.getVisibility());
                                 if (route == prep) {
-                                    assertEquals(route.row.testResult.getContext().getString(
-                                                    org.smartregister.chw.hf.R.string.prep_hepatitis_positive),
+                                    assertEquals("sw".equals(language) ? "Chanya" : "Positive",
                                             route.row.testResult.getText().toString());
                                 }
 
@@ -557,9 +582,9 @@ public class KvpHepatitisTestResultsFragmentTest {
                 assertCreatinineRow(fixture, second, "Collection date · 01-12-2026\nSpecimen ID · lab-two");
                 fixture.bind("screening-hep_b", PrepTestResults.HBV, null, LATE_EAT_WALL_TIME, "1", "registration");
                 assertCollectionDate(fixture, "Date not recorded");
-                assertEquals(View.VISIBLE, fixture.row.itemView.findViewById(R.id.test_date_title).getVisibility());
+                assertEquals("Hepatitis B", fixture.row.testType.getText().toString());
                 assertEquals(View.VISIBLE, fixture.row.testResultsWrapper.getVisibility());
-                assertEquals(1, fixture.row.testType.getMaxLines());
+                assertStackedRow(fixture.row);
                 assertTrue(fixture.row.recordTestResults.getTag() instanceof CommonPersonObjectClient);
             }
         });
@@ -640,6 +665,7 @@ public class KvpHepatitisTestResultsFragmentTest {
             assertSame(micromoles, ReflectionHelpers.getField(fixture.row.recordTestResults.getTag(), "selection"));
 
             bindCreatinine(fixture, milligrams);
+            assertStackedRow(fixture.row);
             assertEquals("CrCl 47 mL/min\n" + serumLabel + " 1.7 mg/dL\n" + resultDateLabel + " · 27-11-2026",
                     fixture.row.testResult.getText().toString());
             assertSame(milligrams, ReflectionHelpers.getField(fixture.row.recordTestResults.getTag(), "selection"));
@@ -728,8 +754,15 @@ public class KvpHepatitisTestResultsFragmentTest {
             activity.getSupportFragmentManager().beginTransaction().add(fragment, null).commitNow();
             fragment.tablename = TABLE;
             fragment.clientsView = new RecyclerView(activity);
+            fragment.clientsView.setLayoutManager(new LinearLayoutManager(activity));
             fragment.initializeAdapter(Collections.emptySet());
             assertSame(fragment.clientAdapter, fragment.clientsView.getAdapter());
+
+            if (prep) {
+                row = (TestResultsViewProvider.RegisterViewHolder) fragment.clientAdapter.onCreateViewHolder(
+                        fragment.clientsView, org.smartregister.cursoradapter.RecyclerViewCursorAdapter.Type.ITEM.ordinal());
+                return;
+            }
 
             // Isolate the row binder from the rest of the register and its custom font resources.
             RelativeLayout item = new RelativeLayout(activity);

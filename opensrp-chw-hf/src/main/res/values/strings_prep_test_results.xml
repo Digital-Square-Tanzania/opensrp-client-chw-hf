@@ -2,6 +2,7 @@
 <resources>
     <string name="prep_test_results">Test Results</string>
     <string name="prep_hepatitis_test_results">Hepatitis Test Results</string>
+    <string name="prep_edit_test_results">Edit</string>
     <string name="prep_record_test_results">Record Results</string>
     <string name="prep_hepatitis_negative">Negative</string>
     <string name="prep_hepatitis_positive">Positive</string>
@@ -11,7 +12,7 @@
     <string name="prep_creatinine_waiting_unavailable">Creatinine result entry is currently unavailable. Your result was not saved.</string>
     <string name="prep_creatinine_test_type">Creatinine clearance (CrCl)</string>
     <string name="prep_creatinine_waiting_for_result">Waiting for result</string>
-    <string name="prep_creatinine_collection_date">Collection date · %1$s</string>
+    <string name="prep_specimen_collection_date">Collection date · %1$s</string>
     <string name="prep_creatinine_specimen_identifier">Specimen ID · %1$s</string>
     <string name="prep_creatinine_result_date">Result date · %1$s</string>
     <string name="prep_creatinine_card_clearance">CrCl %1$s mL/min</string>

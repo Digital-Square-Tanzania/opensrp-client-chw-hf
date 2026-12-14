@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="prep_test_results">Majibu ya vipimo</string>
-    <string name="prep_hepatitis_test_results">Majibu ya vipimo vya Hepatitis</string>
+    <string name="prep_hepatitis_test_results">Majibu ya vipimo vya homa ya ini</string>
+    <string name="prep_edit_test_results">Hakiki</string>
     <string name="prep_record_test_results">Andika majibu</string>
     <string name="prep_hepatitis_negative">Hasi</string>
     <string name="prep_hepatitis_positive">Chanya</string>
@@ -11,7 +12,7 @@
     <string name="prep_creatinine_waiting_unavailable">Kuandika majibu ya creatinine hakupatikani kwa sasa. Majibu hayajahifadhiwa.</string>
     <string name="prep_creatinine_test_type">Kiwango cha usafishaji wa creatinine (CrCl)</string>
     <string name="prep_creatinine_waiting_for_result">Inasubiri majibu</string>
-    <string name="prep_creatinine_collection_date">Tarehe ya kuchukua sampuli · %1$s</string>
+    <string name="prep_specimen_collection_date">Tarehe ya kuchukua sampuli · %1$s</string>
     <string name="prep_creatinine_specimen_identifier">Kitambulisho cha sampuli · %1$s</string>
     <string name="prep_creatinine_result_date">Tarehe ya majibu · %1$s</string>
     <string name="prep_creatinine_card_clearance">CrCl %1$s mL/min</string>

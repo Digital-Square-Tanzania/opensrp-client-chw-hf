@@ -99,7 +99,7 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
                     holder.dueWrapper.setVisibility(View.GONE);
                 }
                 if (hepatitis || bound) {
-                    bindLocalizedLabels(result, holder, resultLabelContext(holder));
+                    bindLocalizedLabels(result, holder, resultLabelContext(holder.itemView.getContext()));
                 }
                 bindCollectionDay(result, holder, hepatitis);
             }
@@ -109,8 +109,7 @@ public class KvpHepatitisTestResultsFragment extends BaseTestResultsFragment {
         clientsView.setAdapter(clientAdapter);
     }
 
-    protected static Context resultLabelContext(TestResultsViewProvider.RegisterViewHolder holder) {
-        Context context = holder.itemView.getContext();
+    protected static Context resultLabelContext(Context context) {
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
         Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ENGLISH;
         configuration.setLocale(locale);
