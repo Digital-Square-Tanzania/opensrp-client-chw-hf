@@ -30,6 +30,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPActualDatePicker;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralAppointmentPicker;
@@ -37,6 +38,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensingInputs
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.utils.MarpAgywScreening;
@@ -247,7 +249,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
             ResourceBundle copy = ResourceBundle.getBundle("prep_initiation", locale);
             formInteractor = new JsonFormInteractor(formInteractor.map);
-            formInteractor.map.put("date_picker", new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
+            formInteractor.map.put(JsonFormConstants.DATE_PICKER,
+                    new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
+        } else if (isPrEPScreening(formFragment.getJsonApi().getmJSONObject())) {
+            formInteractor = new JsonFormInteractor(formInteractor.map);
+            formInteractor.map.put(JsonFormConstants.DATE_PICKER,
+                    new PrEPActualDatePicker(PrEPScreeningHivHistory.ACTUAL_TEST_DATE,
+                            PrEPScreeningHivHistory::clinicDay,
+                            formFragment.getString(R.string.prep_hiv_actual_test_date_future)));
         }
         final JsonFormInteractor stepInteractor = formInteractor;
         try {

@@ -244,7 +244,7 @@ public final class PrEPOralDispensingInputs {
                 left.isShown() ? PrEPOralSupply.pillsLeft(text(left)) : 0);
     }
 
-    private static LocalDate clinicDay(JsonApi api) {
+    static LocalDate clinicDay(JsonApi api) {
         return PrEPScreeningHivHistory.parseFormDate(api.getmJSONObject().optJSONObject("global")
                 .optString(PrEPSuppliedAppointment.CLINIC_DAY));
     }

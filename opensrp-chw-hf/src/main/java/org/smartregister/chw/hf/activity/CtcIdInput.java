@@ -18,6 +18,7 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import com.vijay.jsonwizard.R;
+import com.vijay.jsonwizard.validators.edittext.RequiredValidator;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -51,6 +52,16 @@ final class CtcIdInput {
         }
 
         MaskedEditText input = (MaskedEditText) view;
+        if (input.getValidators() != null) {
+            input.getValidators().replaceAll(validator -> validator instanceof RequiredValidator
+                    ? new RequiredValidator(validator.getErrorMessage()) {
+                        @Override
+                        public boolean isValid(CharSequence formatted, boolean isEmpty) {
+                            // The visible padding and separators are not an entered CTC number.
+                            return !TextUtils.isEmpty(input.getRawText().trim());
+                        }
+                    } : validator);
+        }
         CharSequence caption = input.getFloatingLabelText();
         CharSequence hint = input.getHint();
         if (TextUtils.isEmpty(caption) || !(hint instanceof Spanned) || !hint.toString().endsWith(" *")) {

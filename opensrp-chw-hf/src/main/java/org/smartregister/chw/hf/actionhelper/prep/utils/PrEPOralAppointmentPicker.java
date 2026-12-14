@@ -16,7 +16,6 @@ import com.rengwuxian.materialedittext.MaterialEditText;
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.customviews.DatePickerDialog;
 import com.vijay.jsonwizard.interfaces.JsonApi;
-import com.vijay.jsonwizard.widgets.DatePickerFactory;
 
 import org.joda.time.DateTimeConstants;
 import org.joda.time.LocalDate;
@@ -26,12 +25,14 @@ import java.util.ResourceBundle;
 import java.util.function.Consumer;
 
 /** Month picker for the ordinary oral PrEP appointment field. Other dates use Native Form. */
-public final class PrEPOralAppointmentPicker extends DatePickerFactory {
+public final class PrEPOralAppointmentPicker extends PrEPActualDatePicker {
     private final JsonApi api;
     private final Locale locale;
     private final ResourceBundle copy;
 
     public PrEPOralAppointmentPicker(JsonApi api, Locale locale, ResourceBundle copy) {
+        super(PrEPDispensing.DATE, () -> PrEPOralDispensingInputs.clinicDay(api),
+                copy.getString(PrEPOralSupply.FUTURE_ERROR));
         this.api = api;
         this.locale = locale;
         this.copy = copy;

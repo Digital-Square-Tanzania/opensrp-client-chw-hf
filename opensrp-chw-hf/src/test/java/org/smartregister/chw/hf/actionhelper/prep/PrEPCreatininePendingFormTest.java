@@ -1324,7 +1324,15 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isShown());
             select(form, "prep_hiv_testing", "tested_received_results");
             select(form, "prep_hiv_result", "negative");
-            assertEquals("", widget(form, EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+            EditText date = widget(form, EditText.class, "prep_hiv_actual_test_date", null);
+            assertTrue(date.isShown());
+            assertEquals("", date.getText().toString());
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date",
+                    java.time.LocalDate.parse(clinicDay.plusDays(1).toString()));
+            assertEquals("", date.getText().toString());
+            assertEquals("", date.getTag(com.vijay.jsonwizard.R.id.locale_independent_value));
+            assertEquals(error, date.getError());
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_hiv_actual_test_date", error);
         }
 
         saveIssue363MarpCard("undated-copy", biomedical, now, Date.from(now.toInstant().minusSeconds(2)), CLIENT, today,
@@ -1357,6 +1365,13 @@ public class PrEPCreatininePendingFormTest {
             select(form, "prep_ctc_enrolled", "no");
 
             long changes = totalChanges();
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date",
+                    java.time.LocalDate.parse(clinicDay.plusDays(1).toString()));
+            assertEquals(today, date.getText().toString());
+            assertEquals(today, date.getTag(com.vijay.jsonwizard.R.id.locale_independent_value));
+            assertEquals(error, date.getError());
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_hiv_actual_test_date", error);
+
             date.setText(tomorrow);
             date.setTag(com.vijay.jsonwizard.R.id.locale_independent_value, tomorrow);
             PrEPPreferredTypeFormTest.assertRejected(form, "prep_hiv_actual_test_date", error);

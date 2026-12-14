@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Show localized errors for future PrEP HIV-test and oral dispensing date attempts, and distinguish missing CTC IDs from malformed IDs in MARP HTS and PrEP Screening (Facility #363, #370 and #380, UCSW-539).
+
 - Apply the approved prevention, PrEP dispensing and first HIV care confirmation counts to the MARPs monthly report (UCSW-540).
 
 - Update the MARPs monthly report to the October indicator layout, with bilingual labels, separate population bands and explicit unavailable indicators (UCSW-540).

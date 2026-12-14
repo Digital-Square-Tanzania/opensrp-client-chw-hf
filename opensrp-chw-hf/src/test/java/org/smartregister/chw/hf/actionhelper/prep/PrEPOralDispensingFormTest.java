@@ -165,6 +165,17 @@ public class PrEPOralDispensingFormTest {
             var prompt = widget(form, android.view.View.class, "prep_oral_more_pills_prompt", null);
             assertTrue(prompt.isShown());
 
+            String error = copy("The dispensing date cannot be in the future",
+                    "Tarehe ya kutoa PrEP haiwezi kuwa ya baadaye");
+            EditText dispensingDate = input(form, "prep_dispensing_date");
+            chooseAppointment(form, LocalDate.parse("2027-01-16"));
+            chooseDate(form, "prep_dispensing_date", clinicDay.plusDays(1));
+            assertEquals("12-12-2026", dispensingDate.getText().toString());
+            assertEquals("12-12-2026", dispensingDate.getTag(R.id.locale_independent_value));
+            assertEquals(error, dispensingDate.getError());
+            assertRejected(form, "prep_dispensing_date", error);
+            assertEquals("16-01-2027", appointment.getTag(R.id.locale_independent_value));
+
             change(form, "prep_dispensing_date", "14-12-2026");
             assertRejected(form, "prep_dispensing_date", copy("The dispensing date cannot be in the future",
                     "Tarehe ya kutoa PrEP haiwezi kuwa ya baadaye"));
