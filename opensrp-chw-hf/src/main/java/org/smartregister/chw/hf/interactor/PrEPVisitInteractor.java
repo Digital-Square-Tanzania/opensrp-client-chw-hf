@@ -1336,7 +1336,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 throw new IllegalStateException("The saved PrEP stop no longer matches the selected Screening");
             }
         }
-        if (confirmStop) {
+        // A Returning Positive Screening ends the visit even when the optional stop card was skipped.
+        boolean closePositiveOnSubmit = submitting && condomRule && confirmedHivPositive(event)
+                && "returning_client".equals(singleAnswer(event, VISIT_TYPE_FIELD))
+                && !isNotInitiated(event) && !PrEPDirectHivStop.isRecorded(event);
+        if (confirmStop || closePositiveOnSubmit) {
             String admission = stopAdmission(previous, retained, now, zone);
             if (admission == null) {
                 throw new IllegalStateException("The selected PrEP visit cannot record this stop");

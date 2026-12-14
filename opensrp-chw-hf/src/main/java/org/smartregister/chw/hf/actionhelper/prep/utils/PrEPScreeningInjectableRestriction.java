@@ -242,7 +242,7 @@ public final class PrEPScreeningInjectableRestriction {
         }
     }
 
-    /** Binds an explicit stop to the saved Returning type and the actual Positive Screening. */
+    /** Binds an HIV stop to the saved Returning type and the actual Positive Screening. */
     static String positiveReturningScreening(Visit visit, Map<String, List<VisitDetail>> details,
                                              LocalDate latestDay, boolean staged) {
         if (visit == null || visit.getDate() == null || StringUtils.isNotBlank(visit.getParentVisitID())) {

@@ -60,6 +60,7 @@ import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPMedicineAdmission;
@@ -72,6 +73,8 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
+import org.smartregister.chw.hf.dao.PrEPOverdueQuery;
+import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.interactor.PrEPVisitInteractor;
@@ -1467,14 +1470,30 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void activeConfirmedHivPositiveSavesClosureAndProcessesItsLinkedEvent() throws Exception {
+        activePositiveCloseOut("en", false, true);
+    }
+
+    @Test
+    public void ordinarySubmitClosesActivePositiveWithCtcEnrollmentInKiswahili() throws Exception {
+        activePositiveCloseOut("sw", true, false);
+    }
+
+    @Test
+    public void ordinarySubmitClosesActivePositiveWithoutCtcEnrollmentInEnglish() throws Exception {
+        activePositiveCloseOut("en", false, false);
+    }
+
+    private void activePositiveCloseOut(String language, boolean ctcEnrolled, boolean explicitStop) throws Exception {
         addSavedFollowUpColumns();
         Instant now = Instant.now();
         Instant previousDay = now.minusSeconds(86400);
         clock(previousDay.toString());
+        var clinicDay = PrEPScreeningHivHistory.clinicDay(now.toEpochMilli());
         String priorDate = PrEPScreeningHivHistory.clinicDay(previousDay.toEpochMilli()).toString("dd-MM-yyyy");
         Visit prior = draft("active-prior-supply", "returning_client", obs("prep_status", "continuing"),
                 obs("prep_drug_offered", "tdf_ftc"), obs("prep_pills_number", "30"),
-                obs("prep_days_supplied", "30"), obs("prep_dispensing_date", priorDate));
+                obs("prep_days_supplied", "30"), obs("prep_dispensing_date", priorDate),
+                obs("next_visit_date", clinicDay.toString("dd-MM-yyyy")));
         String priorJson = new JSONObject(prior.getJson()).put("eventDate",
                 new DateTime(previousDay.toEpochMilli(), DateTimeZone.UTC).toString("yyyy-MM-dd'T'HH:mm:ss.SSSZZ"))
                 .toString();
@@ -1484,42 +1503,91 @@ public class PrEPCreatininePendingFormTest {
 
         clock(now.toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
-        try (Screening screening = launch(draft("positive-active", "returning_client"), "returning_client", "en")) {
+        String ctc = ctcEnrolled ? "yes" : "no";
+        String ctcId = ctcEnrolled ? "01-02-0304-000123" : null;
+        try (Screening screening = launch(draft("positive-active", "returning_client"), "returning_client", language)) {
             fillScreeningForHivTest(screening.form());
             select(screening.form(), "prep_hiv_result", "positive");
-            select(screening.form(), "prep_ctc_enrolled", "no");
+            select(screening.form(), "prep_ctc_enrolled", ctc);
+            if (ctcEnrolled) {
+                widget(screening.form(), EditText.class, "prep_ctc_id", null).setText(ctcId);
+            }
             Visit screened = screening.save();
             assertEquals("positive", answer(screened, "prep_hiv_result"));
             assertNull(answer(screened, "prep_status"));
             assertScreeningOnlyActions(screening, false);
+            assertEquals(clinicDay.toString(), activeAppointment(clinicDay));
+            assertEquals(1, activeFollowUpCount(clinicDay, true));
+            assertEquals(1, activeFollowUpCount(clinicDay.plusDays(1), false));
 
             var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, screening.host, "visitInteractor");
             var actions = (Map<?, ?>) read(BaseKvpVisitInteractor.class, interactor, "actionList");
-            var stop = (BaseKvpVisitAction) actions.get("Stopped PrEP – HIV positive");
-            assertNotNull("The active closure action is available after Screening", stop);
-            var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
-            var revision = new AtomicReference<String>();
-            interactor.saveDirectHivStop(stop, screened.getVisitId(), screened.getFormSubmissionId(),
-                    (result, visitId, submissionId) -> {
-                        outcome.set(result);
-                        revision.set(submissionId);
-                    });
-            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
-            Visit stopped = visits.getPrEPVisit(CLIENT, screened.getVisitId(), revision.get());
-            assertEquals("discontinued_quit", answer(stopped, "prep_status"));
-            assertEquals("hiv_positive", answer(stopped, "reasons_stopping_prep"));
-            assertEquals("no", answer(stopped, "prep_ctc_enrolled"));
-            assertNull(answer(stopped, "next_visit_date"));
-            assertNull(answer(stopped, "prep_pills_number"));
+            var stop = actions.values().stream().map(BaseKvpVisitAction.class::cast)
+                    .filter(action -> PrEPDirectHivStop.CARD.equals(action.getFormName()))
+                    .findFirst().orElse(null);
+            assertNotNull("The explicit closure action is still available after Screening", stop);
+            Visit draftToSubmit = screened;
+            if (explicitStop) {
+                var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+                var revision = new AtomicReference<String>();
+                interactor.saveDirectHivStop(stop, screened.getVisitId(), screened.getFormSubmissionId(),
+                        (result, visitId, submissionId) -> {
+                            outcome.set(result);
+                            revision.set(submissionId);
+                        });
+                assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+                draftToSubmit = visits.getPrEPVisit(CLIENT, screened.getVisitId(), revision.get());
+                assertEquals("discontinued_quit", answer(draftToSubmit, "prep_status"));
+            }
 
-            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(stopped));
+            assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(draftToSubmit));
             Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
-            assertEquals(stopped.getVisitId(), submitted.getVisitId());
+            assertEquals(screened.getVisitId(), submitted.getVisitId());
             String primary = submitted.getFormSubmissionId();
             String closure = UUID.nameUUIDFromBytes(("prep:closure:" + primary)
                     .getBytes(StandardCharsets.UTF_8)).toString();
-            assertEquals(List.of(primary, closure), processPrEPFixture(submitted));
-            assertTrue(visits.getPrEPVisit(CLIENT, submitted.getVisitId(), primary).getProcessed());
+            List<Object> projected = processPrEPFixture(submitted);
+            Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), primary);
+            assertTrue(processed.getProcessed());
+            assertEquals("Ordinary Process must leave the active Positive client discontinued",
+                    "discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, clinicDay).status);
+            assertEquals("hiv_positive", answer(processed, "reasons_stopping_prep"));
+            assertEquals("positive", answer(processed, "prep_hiv_result"));
+            assertEquals(clinicDay.toString("dd-MM-yyyy"), answer(processed, "prep_hiv_test_date"));
+            assertEquals(ctc, answer(processed, "prep_ctc_enrolled"));
+            assertEquals(answer(screened, "prep_ctc_id"), answer(processed, "prep_ctc_id"));
+            if (ctcEnrolled) {
+                assertEquals(ctcId.replace("-", ""), answer(processed, "prep_ctc_id").replace("-", ""));
+            } else {
+                assertNull(answer(processed, "prep_ctc_id"));
+            }
+            assertNull(answer(processed, "next_visit_date"));
+            assertNull(answer(processed, "prep_pills_number"));
+            assertNull(answer(processed, "prep_drug_offered"));
+            assertNull(activeAppointment(clinicDay));
+            assertEquals(0, activeFollowUpCount(clinicDay, true));
+            assertEquals(0, activeFollowUpCount(clinicDay.plusDays(1), false));
+            assertEquals(List.of(primary, closure), projected);
+        }
+    }
+
+    private String activeAppointment(LocalDate clinicDay) {
+        String saved = PrEPSavedFollowUp.select(db, clinicDay);
+        try (var row = db.rawQuery("SELECT appointment_day FROM (" + saved + ") WHERE entity_id = ?",
+                new String[]{CLIENT})) {
+            assertTrue(row.moveToFirst());
+            return row.getString(0);
+        }
+    }
+
+    private int activeFollowUpCount(LocalDate day, boolean due) {
+        String saved = PrEPSavedFollowUp.select(db, day);
+        String predicate = due ? PrEPOverdueQuery.isDue("s", day)
+                : PrEPOverdueQuery.isOverdue("s", day);
+        try (var row = db.rawQuery("SELECT count(*) FROM (" + saved + ") s WHERE s.entity_id = ? AND " + predicate,
+                new String[]{CLIENT})) {
+            assertTrue(row.moveToFirst());
+            return row.getInt(0);
         }
     }
 
