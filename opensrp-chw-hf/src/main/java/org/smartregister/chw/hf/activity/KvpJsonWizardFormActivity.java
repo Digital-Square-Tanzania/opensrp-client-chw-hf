@@ -4,32 +4,49 @@ import static com.vijay.jsonwizard.constants.JsonFormConstants.ENCOUNTER_TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.FIELDS;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.IS_VISIBLE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.KEY;
+import static com.vijay.jsonwizard.constants.JsonFormConstants.MAX_DATE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.MLS.PROPERTIES_FILE_NAME;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.OPTIONS_FIELD_NAME;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_RAW;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_UNIT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.SERUM_UNIT;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTION_DAY;
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.COLLECTION_DAY_FUTURE_ERROR;
 import static org.smartregister.chw.hf.utils.JsonFormUtils.getFieldJSONObject;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
 import androidx.annotation.MainThread;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.rengwuxian.materialedittext.MaterialEditText;
+import com.rengwuxian.materialedittext.validation.METValidator;
 import com.vijay.jsonwizard.R;
 import com.vijay.jsonwizard.utils.Utils;
 
+import org.joda.time.LocalDate;
+import org.joda.time.format.DateTimeFormat;
+import org.joda.time.format.DateTimeFormatter;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityReasonDisplay.Reason;
 import org.smartregister.chw.hf.fragment.PrEPEligibilityWarningBinding;
@@ -48,6 +65,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
+    private static final DateTimeFormatter DATE_PICKER_FORMAT = DateTimeFormat.forPattern("dd-MM-yyyy");
+
     private static final String STOPPING_REASON_STEP = "step2";
     public static final String STOPPING_REASON_FIELD = "reasons_stopping_prep";
     private static final String OTHER_STOPPING_REASON_FIELD = "other_reason_stopping_prep";
@@ -87,6 +106,8 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             task -> getAppExecutors().mainThread().execute(task),
             (view, visible) -> super.toggleViewVisibility(view, visible, false));
 
+    @Nullable
+    private String pendingSerumReading;
     private boolean stoppingReasonsEdited;
     private boolean awaitingInitialForm = true;
     @Nullable
@@ -103,6 +124,42 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         restoredFormState = savedInstanceState;
         super.onCreate(savedInstanceState);
         restoredFormState = null;
+        if (isPrEPVisitForm()) {
+            resetFocus();
+        }
+    }
+
+    @Override
+    public void resetFocus() {
+        if (!isPrEPVisitForm()) {
+            super.resetFocus();
+            return;
+        }
+
+        // Native Forms calls resetFocus after mounting each page and normally focuses a 1 dp EditText.
+        // Give the wizard container initial focus so its editors can still take focus on deliberate input.
+        ViewGroup container = findViewById(R.id.container);
+        findViewById(R.id.default_focus_view).setVisibility(View.INVISIBLE);
+        container.setFocusableInTouchMode(true);
+        container.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        container.requestFocus();
+
+        InputMethodManager inputMethod = getSystemService(InputMethodManager.class);
+        if (inputMethod != null && container.getWindowToken() != null) {
+            inputMethod.hideSoftInputFromWindow(container.getWindowToken(), 0);
+        }
+    }
+
+    private boolean isPrEPVisitForm() {
+        JSONObject form = getmJSONObject();
+        if (form == null) {
+            return false;
+        }
+        String formName = form.optString(PROPERTIES_FILE_NAME);
+        return Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)
+                || Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
+                || Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
+                || Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES.equals(formName);
     }
 
     static boolean isPrEPInitiationForm(String payload) {
@@ -168,6 +225,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     @Override
     public void setmJSONObject(JSONObject form) {
         if (form != getmJSONObject()) {
+            pendingSerumReading = null;
             if (form != null && "PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
                     && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString(PROPERTIES_FILE_NAME))) {
                 CtcIdInput.clearInvalidPrefill(form, "prep_ctc_id");
@@ -175,8 +233,8 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             pendingHbvCode = null;
             pendingHcvCode = null;
             pendingHepatitis = awaitingInitialForm
-                    ? initialLinkedHepatitis(form, "hbv", PrepTestResults.HBV, RESTORE_HBV_WAITING)
-                    | initialLinkedHepatitis(form, "hcv", PrepTestResults.HCV, RESTORE_HCV_WAITING)
+                    ? initialCarriedHepatitis(form, "hbv", PrepTestResults.HBV, RESTORE_HBV_WAITING)
+                    | initialCarriedHepatitis(form, "hcv", PrepTestResults.HCV, RESTORE_HCV_WAITING)
                     : 0;
             awaitingInitialForm = false;
         }
@@ -190,9 +248,10 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         }
     }
 
-    private int initialLinkedHepatitis(@Nullable JSONObject form, String virus, String resultType, int waitingMask) {
+    private int initialCarriedHepatitis(@Nullable JSONObject form, String virus, String resultType, int waitingMask) {
         if (form == null || !"PrEP Screening".equals(form.optString(ENCOUNTER_TYPE))
-                || form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty()) {
+                || (!PrEPCarriedAnswers.hasSuggestion(form, "tested_" + virus)
+                    && form.optString(PrEPMarpHepatitis.key(resultType)).trim().isEmpty())) {
             return 0;
         }
         JSONObject global = form.optJSONObject("global");
@@ -213,7 +272,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             }
             return pending & restoreMask;
         }
-        // The prepared launch supplies the verified specimen link and answers.
+        // The prepared launch supplies the carried codes before the dependent widgets become visible.
         JSONArray fields = step.optJSONArray(FIELDS);
         JSONObject result = getFieldJSONObject(fields, virus + "_results");
         if (result == null
@@ -345,8 +404,113 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
     }
 
     @Override
+    public void addFormDataView(View view) {
+        super.addFormDataView(view);
+        CtcIdInput.bindRequiredCaption(view, "prep_ctc_id");
+        if (!(view instanceof MaterialEditText)) {
+            return;
+        }
+        Object address = view.getTag(R.id.address);
+        PrEPBloodPressureInput.bind(this, (MaterialEditText) view);
+        if (!isPrEPScreeningSerumForm()) {
+            return;
+        }
+        if ((STEP1 + ":" + COLLECTION_DAY).equals(address)) {
+            bindCollectionDay((MaterialEditText) view);
+        } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("umol_l")).equals(address)) {
+            bindSerumReading((MaterialEditText) view, "umol_l");
+        } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("mg_dl")).equals(address)) {
+            bindSerumReading((MaterialEditText) view, "mg_dl");
+        }
+    }
+
+    private void bindCollectionDay(MaterialEditText date) {
+        JSONObject field = (JSONObject) date.getTag(R.id.json_object);
+        if (field == null || !field.has(COLLECTION_DAY_FUTURE_ERROR)) {
+            return;
+        }
+        LocalDate visitDay = DATE_PICKER_FORMAT.parseLocalDate(field.optString(MAX_DATE));
+        // Native Form's max_date caps the picker. Save runs the widget validators and writes the
+        // locale-independent tag, so check both the displayed entry and the value Save will write.
+        date.addValidator(new METValidator(field.optString(COLLECTION_DAY_FUTURE_ERROR)) {
+            @Override
+            public boolean isValid(@NonNull CharSequence text, boolean isEmpty) {
+                return !date.isShown() || (!isAfterVisitDay(text.toString(), visitDay)
+                        && !isAfterVisitDay((String) date.getTag(R.id.locale_independent_value), visitDay));
+            }
+        });
+    }
+
+    private static boolean isAfterVisitDay(String value, LocalDate visitDay) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        try {
+            return DATE_PICKER_FORMAT.parseLocalDate(value).isAfter(visitDay);
+        } catch (IllegalArgumentException invalidDate) {
+            return false;
+        }
+    }
+
+    private boolean isPrEPScreeningSerumForm() {
+        JSONObject form = getmJSONObject();
+        return form != null && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(form.optString(PROPERTIES_FILE_NAME))
+                && form.optJSONObject("global") != null && form.optJSONObject("global").optBoolean("prep_crcl_numeric");
+    }
+
+    private String selectedSerumUnit() {
+        return Utils.getValueAfterTranslation(getFieldJSONObject(getStep(STEP1).optJSONArray(FIELDS), SERUM_UNIT));
+    }
+
+    private void bindSerumReading(MaterialEditText reading, String unit) {
+        String fieldKey = PrEPScreeningCreatinineResult.rawField(unit);
+        JSONObject field = getFieldJSONObject(getStep(STEP1).optJSONArray(FIELDS), fieldKey);
+        JSONObject global = getmJSONObject().optJSONObject("global");
+        METValidator range = new METValidator(field.optJSONObject("v_numeric").optString("err")) {
+            @Override
+            public boolean isValid(@NonNull CharSequence text, boolean isEmpty) {
+                return PrEPScreeningCreatinineResult.acceptsScreeningReading(unit, text.toString(),
+                        global.optString(RECORDED_UNIT), global.optString(RECORDED_RAW));
+            }
+        };
+        reading.addValidator(range);
+        reading.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                if (unit.equals(selectedSerumUnit()) && !range.isValid(text, text.length() == 0)) {
+                    // Native Form skips writes for invalid text. Clear the prior fact so its CrCl cannot linger.
+                    try {
+                        writeValue(STEP1, fieldKey, "", "", "", "", false);
+                    } catch (JSONException e) {
+                        throw new IllegalStateException("Cannot clear the invalid serum creatinine reading", e);
+                    }
+                }
+            }
+        });
+    }
+
+    private View serumReading(String unit) {
+        String field = PrEPScreeningCreatinineResult.rawField(unit);
+        return field == null ? null : getFormDataView(STEP1 + ":" + field);
+    }
+
+    @Override
     protected void widgetsWriteValue(String step, String key, String value, String entityParent,
                                      String entity, String entityId, boolean popup) throws JSONException {
+        if (!popup && STEP1.equals(step) && SERUM_UNIT.equals(key) && isPrEPScreeningSerumForm()) {
+            String previousUnit = selectedSerumUnit();
+            if (!previousUnit.equals(value)) {
+                View previous = serumReading(previousUnit);
+                if (!(previous instanceof MaterialEditText) || serumReading(value) == null) {
+                    pendingSerumReading = null;
+                } else if (pendingSerumReading == null) {
+                    pendingSerumReading = ((MaterialEditText) previous).getText().toString();
+                }
+            }
+        }
         if (!popup && STEP1.equals(step) && "no".equals(value)) {
             if (HBV_TESTED.equals(key) || (HBV_RETURNED.equals(key) && pendingHbvCode != null)) {
                 pendingHepatitis &= ~RESTORE_HBV;
@@ -419,9 +583,17 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             return;
         }
         super.toggleViewVisibility(view, visible, popup);
+        if (visible && !popup && pendingSerumReading != null && view instanceof MaterialEditText
+                && view == serumReading(selectedSerumUnit())) {
+            // Native Form clears hidden input values. Move the text when the new unit's field is shown.
+            MaterialEditText reading = (MaterialEditText) view;
+            String raw = pendingSerumReading;
+            pendingSerumReading = null;
+            reading.setText(raw);
+        }
         if (visible && !popup && view instanceof LinearLayout
                 && ("step2:" + PrEPInitiationActionHelper.SIDE_EFFECTS).equals(view.getTag(R.id.address))
-                && PrEPInitiationActionHelper.isOrdinarySideEffectsForm(getmJSONObject())) {
+                && PrEPInitiationActionHelper.isOrdinaryInitiationForm(getmJSONObject())) {
             KvpScreeningJsonFormFragment.collapseHiddenPrEPInjectionSiteRows((LinearLayout) view);
         }
         if (visible && !popup && pendingHepatitis != 0) {

@@ -48,6 +48,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHtsPrefill;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
@@ -629,6 +630,29 @@ public class MarpHtsTest {
         }
 
         @Test
+        public void issue363OrdinaryHtsRecordsOnlyAnExplicitHivDate() throws Exception {
+            for (String locale : List.of("en", "sw")) {
+                RuntimeEnvironment.setQualifiers(locale);
+                BaseKvpVisitAction action = open("", Map.of(), RuntimeEnvironment.getApplication());
+                try (ActivityController<MarpHtsFormActivity> controller = openNative(action, true)) {
+                    MarpHtsFormActivity activity = controller.get();
+                    choose(activity, "testing_site", "facility");
+                    choose(activity, "kits_distributed", "no");
+                    EditText date = (EditText) activity.getFormDataView("step1:" + MarpHts.TEST_DATE);
+                    assertTrue(date.isShown());
+                    assertEquals("sw".equals(locale) ? "Tarehe halisi ya kupima VVU" : "Actual HIV test date",
+                            date.getHint().toString());
+                    assertEquals("", date.getText().toString());
+                    date.setText("26-11-2026");
+                    date.setTag(com.vijay.jsonwizard.R.id.locale_independent_value, "26-11-2026");
+                    action.setJsonPayload(save(activity).toString());
+                }
+                Event event = submitAndCheckDownstream(action, true);
+                assertEquals(List.of("26-11-2026"), observation(event, MarpHts.TEST_DATE).getValues());
+            }
+        }
+
+        @Test
         public void openingCancellingAndSubmittingWithoutSavingHtsDoNotSupplyEvidence() throws Exception {
             Context context = RuntimeEnvironment.getApplication();
             BaseKvpVisitAction action = open("", Map.of(), context);
@@ -725,7 +749,7 @@ public class MarpHtsTest {
                 Event emptyScreening = new Event();
                 emptyScreening.setObs(List.of());
                 JSONObject next = PrEPScreeningHtsPrefill.withSuggestion(screening, selected, emptyScreening, CLIENT,
-                        day, visits, RuntimeEnvironment.getApplication(), true);
+                        day, visits, RuntimeEnvironment.getApplication(), true, null);
                 if (hasResult) {
                     assertEquals(List.of("negative"), observation(event, "hiv_status").getValues());
                     assertEquals("negative", field(next, "prep_hiv_result").optString(VALUE));
@@ -745,29 +769,24 @@ public class MarpHtsTest {
                                                      VisitRepository visits, Calendar day) throws Exception {
             LocalDate clinicDay = new LocalDate(2026, 11, 26);
             JSONObject returned = new JSONObject(prepared.toString());
-            Event returnedEvent = new Event();
-            addScreeningAnswer(returnedEvent, "prep_hiv_testing", "tested_received_results");
-            addScreeningAnswer(returnedEvent, "prep_hiv_result", "negative");
+            assertEquals("marp", field(prepared, "prep_hiv_result_source").optString(VALUE));
+            assertEquals("", field(prepared, "prep_hiv_actual_test_date").optString(VALUE));
             try {
-                PrEPScreeningHtsPrefill.verifyMarpSuggestionSave(prepared, returned, selected, saved,
-                        returnedEvent, visits, day, clinicDay);
+                PrEPScreeningHivHistory.prepareSave(
+                        prepared.toString(), returned.toString(), clinicDay);
                 fail("The Biomedical service day alone must not validate an HIV test date");
             } catch (JSONException expected) {
-                assertEquals("Invalid actual HIV test date for the MARP result", expected.getMessage());
+                assertEquals("Invalid actual PrEP HIV test date", expected.getMessage());
             }
 
             String actualDay = "25-11-2026";
             field(returned, "prep_hiv_actual_test_date").put(VALUE, actualDay);
-            addScreeningAnswer(returnedEvent, "prep_hiv_actual_test_date", actualDay);
-            addScreeningAnswer(returnedEvent, "prep_hiv_test_date", actualDay);
+            field(returned, "prep_hiv_test_date").put(VALUE, actualDay);
             PrEPScreeningHtsPrefill.verifyMarpSuggestionSave(prepared, returned, selected, saved,
-                    returnedEvent, visits, day, clinicDay);
-            assertEquals(List.of(actualDay), observation(returnedEvent, "prep_hiv_test_date").getValues());
-            assertNull(observation(returnedEvent, "prep_hiv_actual_test_date"));
-        }
-
-        private static void addScreeningAnswer(Event event, String key, String value) {
-            event.addObs(new Obs("concept", "text", key, "", List.of(value), List.of(value), null, key));
+                    visits, day, clinicDay, null);
+            String payload = PrEPScreeningHivHistory.prepareSave(
+                    prepared.toString(), returned.toString(), clinicDay);
+            assertEquals(actualDay, field(new JSONObject(payload), "prep_hiv_test_date").optString(VALUE));
         }
 
         private static ActivityController<MarpHtsFormActivity> openNative(BaseKvpVisitAction action, boolean eligible)

@@ -53,6 +53,10 @@ public final class PrEPDirectHivStop {
         event.addDetails(PROOF, admission);
     }
 
+    public static void recordFirstScreeningOutcome(Event event) {
+        event.addObs(observation(STATUS, "not_initiated"));
+    }
+
     public static void clear(Event event) {
         event.getDetails().remove(PROOF);
         event.getObs().removeIf(obs -> matchesField(obs, STATUS) || matchesField(obs, REASON));

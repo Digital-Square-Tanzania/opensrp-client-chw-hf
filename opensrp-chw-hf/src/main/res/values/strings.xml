@@ -548,12 +548,13 @@
     <string name="covid_vaccination">COVID vaccination</string>
     <string name="vaccine_type">Previous vaccination</string>
     <string name="prep_initiation_launch_error">unable to save visit</string>
-    <string name="prep_direct_hiv_stop">Stopped PrEP — HIV positive</string>
+    <string name="prep_direct_hiv_stop">Stopped PrEP – HIV positive</string>
     <string name="prep_direct_hiv_stop_confirmation">Save HIV positive as the sole reason for stopping PrEP? The PrEP register will close when this visit is processed.</string>
     <string name="prep_direct_hiv_stop_save">Save</string>
     <string name="prep_visit_type">Visit Type</string>
     <string name="prep_initiation">PrEP Initiation</string>
     <string name="prep_initiation_wizard_title">PrEP Initiation</string>
+    <string name="prep_save_screening_before_submit">Save PrEP Screening before submitting this visit.</string>
     <string name="prep_save_initiation_before_submit">Save PrEP Initiation before submitting this visit.</string>
     <string name="prep_save_other_services_before_submit">Save Other Services before submitting this visit.</string>
     <string name="prep_save_initiation_and_other_services_before_submit">Save PrEP Initiation and Other Services before submitting this visit.</string>
@@ -574,7 +575,7 @@
     <string name="marp_mhr_option">A man at higher risk (MHR)</string>
     <string name="marp_whr_option">A woman at high risk (WHR)</string>
     <string name="marp_mhr_enrollment_option">Men at High Risk (MHR)</string>
-    <string name="marp_whr_enrollment_option">Most-at-risk women (WHR)</string>
+    <string name="marp_whr_enrollment_option">Women at High Risk (WHR)</string>
     <string name="marp_agyw_option">Adolescent girls and young women</string>
     <string name="marp_discordant_partner_option">Discordant partner</string>
     <string name="marp_pwid_enrollment_option">People who inject drugs</string>
@@ -2059,4 +2060,5 @@
 
     <string name="prep_original_appointment_window">Original appointment window</string>
     <string name="prep_original_appointment_window_dates">%1$s to %2$s</string>
+    <string name="prep_serum_creatinine_result">Serum creatinine result %1$s</string>
 </resources>

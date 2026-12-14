@@ -44,9 +44,11 @@ import org.smartregister.chw.hf.activity.KvpRegisterActivity;
 import org.smartregister.chw.hf.fragment.KvpScreeningJsonFormFragment;
 import org.smartregister.chw.hf.interactor.KvpBioMedicalServiceInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
+import org.smartregister.chw.kvp.util.NCUtil;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.family.FamilyLibrary;
@@ -220,7 +222,7 @@ public class MarpWhrAndHepatitisLocaleTest {
                         result.getString("label"));
                 assertOptions(tested, List.of("yes", "no"), List.of(copy("Yes", "Ndiyo"), copy("No", "Hapana")));
                 assertOptions(returned, List.of("yes", "no"),
-                        List.of(copy("Yes", "Ndiyo"), copy("No,waiting result", "Hapana, anasubiri majibu")));
+                        List.of(copy("Yes", "Ndiyo"), copy("No, waiting result", "Hapana, anasubiri majibu")));
                 assertOptions(result, List.of("negative", "positive"),
                         List.of(copy("Negative", "Hasi"), copy("Positive", "Chanya")));
 
@@ -277,14 +279,54 @@ public class MarpWhrAndHepatitisLocaleTest {
         assertFalse(event.getObs().stream().anyMatch(obs -> "hep_b_result".equals(obs.getFieldCode())));
     }
 
+    @Test
+    public void savesAndReopensBothWaitingAnswersByTheirOriginalCode() throws Exception {
+        KvpBioMedicalServiceActivity visit = Robolectric.buildActivity(KvpBioMedicalServiceActivity.class).get();
+        BaseKvpVisitAction action = hepatitisAction(visit);
+        try (ActivityController<FamilyWizardFormActivity> controller = openHepatitis(visit, action)) {
+            FamilyWizardFormActivity wizard = controller.get();
+            JSONObject form = wizard.getmJSONObject();
+            for (String prefix : List.of("hep_b", "hep_c")) {
+                choose(wizard, "step1", field(form, "step1", prefix + "_testing"), 0);
+                choose(wizard, "step1", field(form, "step1", prefix + "_result_given"), 1);
+            }
+            save(wizard, action);
+        }
+
+        Event event = KvpJsonFormUtils.processVisitJsonForm(mock(AllSharedPreferences.class),
+                "synthetic-hepatitis-client", Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT,
+                Map.of(action.getTitle(), action.getJsonPayload()), "ec_kvp_bio_medical_services");
+        assertNotNull(event);
+        assertObservation(event, "hep_b_testing_given", "no");
+        assertObservation(event, "hep_c_testing_given", "no");
+
+        Map<String, List<VisitDetail>> details = NCUtil.eventsObsToDetails(
+                event.getObs(), "synthetic-hepatitis-visit", "synthetic-hepatitis-client");
+        try (ActivityController<FamilyWizardFormActivity> controller = openHepatitis(visit, hepatitisAction(visit, details))) {
+            FamilyWizardFormActivity wizard = controller.get();
+            for (String prefix : List.of("hep_b", "hep_c")) {
+                JSONObject reopened = field(wizard.getmJSONObject(), "step1", prefix + "_result_given");
+                RadioButton waiting = radio(wizard, "step1", reopened, 1);
+                assertTrue(waiting.isShown());
+                assertTrue(waiting.isChecked());
+                assertEquals(copy("No, waiting result", "Hapana, anasubiri majibu"), waiting.getText().toString());
+                assertCodedAnswer(reopened, "no");
+            }
+        }
+    }
+
     private BaseKvpVisitAction hepatitisAction(KvpBioMedicalServiceActivity visit) {
+        return hepatitisAction(visit, Map.of());
+    }
+
+    private BaseKvpVisitAction hepatitisAction(KvpBioMedicalServiceActivity visit, Map<String, List<VisitDetail>> details) {
         CoreConstants.JSON_FORM.setLocaleAndAssetManager(
                 Locale.forLanguageTag(appLanguage), RuntimeEnvironment.getApplication().getAssets());
         FamilyLibrary.init(CoreLibrary.getInstance().context(), new HealthFacilityApplication().getMetadata(), 67, 32);
         ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", mock(KvpLibrary.class));
         KvpBioMedicalServiceInteractor interactor = new KvpBioMedicalServiceInteractor(false, null, null, null, null);
         ReflectionHelpers.setField(interactor, "context", visit);
-        ReflectionHelpers.callInstanceMethod(interactor, "evaluateHepatitis", ClassParameter.from(Map.class, Map.of()));
+        ReflectionHelpers.callInstanceMethod(interactor, "evaluateHepatitis", ClassParameter.from(Map.class, details));
         Map<String, BaseKvpVisitAction> actions = ReflectionHelpers.getField(interactor, "actionList");
         BaseKvpVisitAction action = actions.get(visit.getString(org.smartregister.chw.hf.R.string.kvp_heptitis_test));
         assertNotNull(action);

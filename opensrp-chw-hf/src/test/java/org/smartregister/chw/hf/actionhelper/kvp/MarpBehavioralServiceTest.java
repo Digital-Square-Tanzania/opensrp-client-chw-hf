@@ -40,6 +40,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.Context;
 import org.smartregister.CoreLibrary;
@@ -78,8 +80,16 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(application = Application.class, sdk = 28)
+@Config(application = Application.class, sdk = 28, shadows = MarpBehavioralServiceTest.ProjectedHivStatus.class)
 public class MarpBehavioralServiceTest {
+    @Implements(value = HfKvpDao.class, isInAndroidSdk = false)
+    public static class ProjectedHivStatus {
+        @Implementation
+        protected static String getHivStatus(String clientId) {
+            return "";
+        }
+    }
+
     private static final String OTHER = "other";
     private static final Locale SWAHILI = new Locale("sw");
 
@@ -402,6 +412,11 @@ public class MarpBehavioralServiceTest {
             when(visits.getLatestVisit(anyString(), eq(VISIT_TYPE)))
                     .thenAnswer(call -> latestByClient.get(call.getArgument(0)));
             when(visits.getVisitByVisitId(anyString())).thenAnswer(call -> visitsById.get(call.getArgument(0)));
+            net.zetetic.database.sqlcipher.SQLiteDatabase writable =
+                    mock(net.zetetic.database.sqlcipher.SQLiteDatabase.class);
+            when(visits.getWritableDatabase()).thenReturn(writable);
+            when(visits.getVisitByVisitId(eq(writable), anyString()))
+                    .thenAnswer(call -> visitsById.get(call.getArgument(1)));
             when(detailsRepository.getVisits(anyString()))
                     .thenAnswer(call -> new ArrayList<>(detailsByVisit.getOrDefault(call.getArgument(0), List.of())));
             doAnswer(call -> {

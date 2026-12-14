@@ -37,9 +37,19 @@ public class KvpHealthEducationHelper implements BaseKvpVisitAction.KvpVisitActi
             "vmmc", "cacx", "drug_disorder", "hiv_aids", OTHER, NONE);
     private static final List<String> DELIVERY_CODES = Arrays.asList("leaflets", "health_care_provider", "television", OTHER);
 
+    private final Set<String> excludedTopics;
     private boolean complete;
     private boolean restoringLegacy;
+    private String initialForm;
     private String processedPayload;
+
+    public KvpHealthEducationHelper() {
+        excludedTopics = Collections.emptySet();
+    }
+
+    public KvpHealthEducationHelper(MarpServiceEligibility eligibility) {
+        excludedTopics = eligibility.excludedTopics();
+    }
 
     public static boolean isSavedEducationComplete(JSONArray observations) {
         Map<String, JSONArray> answers = new HashMap<>();
@@ -98,11 +108,21 @@ public class KvpHealthEducationHelper implements BaseKvpVisitAction.KvpVisitActi
         // KVP evaluates the restored payload before the provider opens the form.
         restoringLegacy = details != null && details.containsKey(TOPICS)
                 && details.keySet().stream().noneMatch(key -> key.startsWith(DELIVERY_MODES) || key.startsWith(DELIVERY_OTHER));
+        initialForm = null;
+        if (!excludedTopics.isEmpty()) {
+            try {
+                JSONObject form = new JSONObject(jsonPayload);
+                filterTopics(form);
+                initialForm = form.toString();
+            } catch (JSONException e) {
+                Timber.e(e);
+            }
+        }
     }
 
     @Override
     public String getPreProcessed() {
-        return null;
+        return initialForm;
     }
 
     @Override
@@ -117,6 +137,9 @@ public class KvpHealthEducationHelper implements BaseKvpVisitAction.KvpVisitActi
 
         try {
             JSONObject form = new JSONObject(jsonPayload);
+            if (!excludedTopics.isEmpty()) {
+                filterTopics(form);
+            }
             JSONObject topics = FormUtils.getFieldFromForm(form, TOPICS);
             JSONArray topicOptions = topics.optJSONArray(JsonFormConstants.OPTIONS_FIELD_NAME);
             if (topicOptions == null) {
@@ -153,6 +176,20 @@ public class KvpHealthEducationHelper implements BaseKvpVisitAction.KvpVisitActi
             complete = valid;
         } catch (JSONException e) {
             Timber.e(e);
+        }
+    }
+
+    private void filterTopics(JSONObject form) throws JSONException {
+        MarpServiceEligibility.removeOptions(FormUtils.getFieldFromForm(form, TOPICS), excludedTopics);
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            String key = fields.getJSONObject(i).getString(JsonFormConstants.KEY);
+            for (String topic : excludedTopics) {
+                if (key.equals(DELIVERY_MODES + topic) || key.equals(DELIVERY_OTHER + topic)) {
+                    fields.remove(i);
+                    break;
+                }
+            }
         }
     }
 

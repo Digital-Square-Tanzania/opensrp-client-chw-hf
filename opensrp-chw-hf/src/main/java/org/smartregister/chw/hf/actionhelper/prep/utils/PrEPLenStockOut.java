@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Set;
 
 public final class PrEPLenStockOut {
+    // The availability radio displays Yes for the stored stock-out code "no".
+    // Old and new records use the same codes for rules, history and sync.
     public static final String STOCK = "prep_len_stock_out";
     public static final String NO_SUPPLY = "prep_len_no_medicine_supplied";
     private static final String LEGACY_REFERRAL_CONFIRMATION = "prep_len_confirm_provider_referral";
@@ -36,8 +38,15 @@ public final class PrEPLenStockOut {
     private PrEPLenStockOut() {
     }
 
-    public static void prepare(JSONObject form, boolean acceptedInjectableOnly) throws JSONException {
+    public static void prepare(JSONObject form, boolean acceptedInjectableOnly, Event saved) throws JSONException {
         form.getJSONObject("global").put("prep_len_stock_out_available", acceptedInjectableOnly);
+        if (acceptedInjectableOnly && "continuing".equals(single(saved, "prep_status"))) {
+            String stock = single(saved, STOCK);
+            if ("yes".equals(stock) || "no".equals(stock)) {
+                // Historical details may contain the old readable label; use the exact event code.
+                field(form.getJSONObject("step2").getJSONArray("fields"), STOCK).put("value", stock);
+            }
+        }
     }
 
     private static final String ACTIVE = "prep_stock_out_referral_active";

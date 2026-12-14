@@ -199,13 +199,30 @@ public final class PrEPScreeningHypertension {
         }
     }
 
-    public static boolean validReading(Object reading) {
-        return reading != null && reading.toString().matches("[0-9]{1,3}");
+    public static boolean validSystolic(Object reading) {
+        return inRange(reading, 60, 260);
+    }
+
+    public static boolean validDiastolic(Object reading) {
+        return inRange(reading, 40, 200);
+    }
+
+    private static boolean inRange(Object reading, int minimum, int maximum) {
+        if (reading == null || !reading.toString().matches("[0-9]{1,3}")) {
+            return false;
+        }
+        int value = Integer.parseInt(reading.toString());
+        return value >= minimum && value <= maximum;
+    }
+
+    public static boolean invertedPair(Object systolic, Object diastolic) {
+        return validSystolic(systolic) && validDiastolic(diastolic)
+                && Integer.parseInt(diastolic.toString()) > Integer.parseInt(systolic.toString());
     }
 
     /** Called by Native Form relevance rules, which may pass either numbers or strings. */
     public static String screenedResult(Object systolic, Object diastolic) {
-        if (!validReading(systolic) || !validReading(diastolic)) {
+        if (!validSystolic(systolic) || !validDiastolic(diastolic) || invertedPair(systolic, diastolic)) {
             return "";
         }
         return Integer.parseInt(systolic.toString()) > 140 || Integer.parseInt(diastolic.toString()) > 90

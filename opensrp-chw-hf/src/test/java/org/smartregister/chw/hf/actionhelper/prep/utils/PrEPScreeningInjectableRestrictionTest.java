@@ -87,6 +87,43 @@ public class PrEPScreeningInjectableRestrictionTest {
     }
 
     @Test
+    public void issue348OnlyTheVerifiedSerumAnswerDisarmsTheMedicineRestriction() {
+        add("nephrotoxic_drugs", "yes");
+        add("hypertension_treatment", "referred");
+        stage();
+        var legacy = Set.of(NEPHROTOXIC_MEDICINE, HYPERTENSION_TREATMENT);
+        assertEquals(legacy, reasons());
+
+        String kidney = "prep_known_kidney_disease";
+        for (String currentAnswer : List.of("no", "yes")) {
+            replace(kidney, currentAnswer);
+            stage();
+            assertEquals(Set.of(HYPERTENSION_TREATMENT), reasons());
+        }
+        VisitDetail current = details.get(kidney).get(0);
+        Date stale = Date.from(Instant.parse("2026-11-28T20:59:00Z"));
+        current.setCreatedAt(stale);
+        current.setUpdatedAt(stale);
+        assertEquals(legacy, reasons());
+        current.setCreatedAt(SAVED);
+        current.setUpdatedAt(SAVED);
+        current.setVisitId("another-visit");
+        assertEquals(legacy, reasons());
+        current.setVisitId(VISIT);
+        current.setJsonDetails(gson.toJson(code(kidney, "no")));
+        assertEquals(legacy, reasons());
+
+        replace(kidney, "unknown");
+        stage();
+        assertEquals(legacy, reasons());
+        replace(kidney, "yes");
+        event.addObs(code(kidney, "no"));
+        stage();
+        assertEquals(legacy, reasons());
+        assertEquals(Set.of(), read(CLIENT, VISIT, "superseded-submission", CLINIC_DAY));
+    }
+
+    @Test
     public void knownOrScreenedHighHypertensionMustMatchTheCurrentEventAndDetails() {
         add("hypertension_treatment", "referred");
         stage();
@@ -289,18 +326,18 @@ public class PrEPScreeningInjectableRestrictionTest {
         assertEquals(Set.of(), reasons());
         replace("acute_hiv", "no");
         add(PrEPScreeningWeightCriterion.LEGACY_FIELD, "yes");
-        replace("client_weight", "35.0");
+        replace("client_weight", "34.9");
         stage();
         assertFalse(acceptedFollowUp());
         assertEquals(Set.of(), reasons());
 
         replace(PrEPScreeningWeightCriterion.LEGACY_FIELD, "no");
-        replace("client_weight", "35.01");
+        replace("client_weight", "35.0");
         stage();
         assertTrue(acceptedFollowUp());
         assertEquals(Set.of(NEPHROTOXIC_MEDICINE), reasons());
 
-        for (String invalid : List.of("19.99", "250.01", "3..5", "")) {
+        for (String invalid : List.of("9", "301", "3..5", "")) {
             replace("client_weight", invalid);
             stage();
             assertFalse(acceptedFollowUp());

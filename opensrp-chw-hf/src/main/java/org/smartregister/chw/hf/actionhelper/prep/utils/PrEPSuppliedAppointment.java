@@ -35,7 +35,6 @@ public final class PrEPSuppliedAppointment {
     public static final String DATE_FIELD = "next_visit_date";
     public static final String GUIDANCE_FIELD = "prep_appointment_guidance";
     public static final String CLINIC_DAY = "prep_supplied_appointment_day";
-    private static final String GUIDANCE_TEMPLATE = "prep_supplied_appointment_guidance";
     public static final String ELAPSED_ADMISSION = "prep_elapsed_appointment_admission_v1";
     private static final String ELAPSED_GUIDANCE = "prep_elapsed_appointment_guidance";
     private static final String RANGE_ERROR = "prep_supplied_appointment_range_error";
@@ -109,15 +108,18 @@ public final class PrEPSuppliedAppointment {
     private final PrEPAppointmentWindow window;
     private final String days;
     private final String savedDate;
+    private final boolean initiationOwnsDate;
 
     private PrEPSuppliedAppointment(Decision decision, LocalDate clinicDay, LocalDate actualDay,
-                                   PrEPAppointmentWindow window, String days, String savedDate) {
+                                   PrEPAppointmentWindow window, String days, String savedDate,
+                                   boolean initiationOwnsDate) {
         this.decision = decision;
         this.clinicDay = clinicDay;
         this.actualDay = actualDay;
         this.window = window;
         this.days = days;
         this.savedDate = savedDate;
+        this.initiationOwnsDate = initiationOwnsDate;
     }
 
     /**
@@ -185,7 +187,7 @@ public final class PrEPSuppliedAppointment {
                     return blocked(Decision.STOCK_OUT_REFERRAL_PENDING, clinicDay);
                 }
                 String stockOutDate = Objects.equals(savedDate, stockOut.providerSavedFollowUpDate) ? savedDate : null;
-                return new PrEPSuppliedAppointment(Decision.STOCK_OUT, clinicDay, null, null, null, stockOutDate);
+                return new PrEPSuppliedAppointment(Decision.STOCK_OUT, clinicDay, null, null, null, stockOutDate, false);
             }
 
             LocalDate actualDay = actualDay(event);
@@ -195,13 +197,14 @@ public final class PrEPSuppliedAppointment {
                 return blocked(Decision.CORRECT_SUPPLY, clinicDay);
             }
             Decision outcome = Decision.SUPPLIED;
-            if (window.getLatestDate().isBefore(clinicDay)) {
+            boolean initiationOwnsDate = PrEPOralSupply.usesWindow(event);
+            if (!initiationOwnsDate && window.getLatestDate().isBefore(clinicDay)) {
                 outcome = Decision.ELAPSED_WINDOW;
             } else if (!window.hasSelectableDate()) {
                 // The last calendar date is today, so the original window has not fully passed.
                 outcome = Decision.WINDOW_ENDS_TODAY;
             }
-            return new PrEPSuppliedAppointment(outcome, clinicDay, actualDay, window, days, savedDate);
+            return new PrEPSuppliedAppointment(outcome, clinicDay, actualDay, window, days, savedDate, initiationOwnsDate);
         } catch (RuntimeException e) {
             return blocked(explicitNoSupply ? Decision.INCOMPLETE_STOCK_OUT : Decision.CORRECT_SUPPLY, clinicDay);
         }
@@ -213,7 +216,7 @@ public final class PrEPSuppliedAppointment {
             return this;
         }
         return new PrEPSuppliedAppointment(Decision.UNADMITTED_ELAPSED_WINDOW,
-                clinicDay, actualDay, window, days, savedDate);
+                clinicDay, actualDay, window, days, savedDate, false);
     }
 
     /** Only Initiation Save may admit an exact new draft that has never recorded an appointment. */
@@ -329,7 +332,7 @@ public final class PrEPSuppliedAppointment {
                 return null;
             }
             PrEPSuppliedAppointment recorded = new PrEPSuppliedAppointment(
-                    Decision.ELAPSED_WINDOW, entered, dispensed, range, duration, value(appointment));
+                    Decision.ELAPSED_WINDOW, entered, dispensed, range, duration, value(appointment), false);
             return recorded.hasElapsedAdmission(visit) ? recorded : null;
         } catch (RuntimeException e) {
             return null;
@@ -337,7 +340,7 @@ public final class PrEPSuppliedAppointment {
     }
 
     private static PrEPSuppliedAppointment blocked(Decision decision, LocalDate clinicDay) {
-        return new PrEPSuppliedAppointment(decision, clinicDay, null, null, null, null);
+        return new PrEPSuppliedAppointment(decision, clinicDay, null, null, null, null, false);
     }
 
     private static boolean matchesSnapshot(Event event, JsonObject canonical, JsonObject pending,
@@ -368,7 +371,8 @@ public final class PrEPSuppliedAppointment {
                 || !("tdf_ftc".equals(medicine) || PrEPDispensing.LEN.equals(medicine))) {
             return null;
         }
-        return PrEPAppointmentWindow.fromSavedSupply(actualDay, clinicDay, days);
+        return PrEPOralSupply.usesWindow(event) ? PrEPOralSupply.window(event, clinicDay)
+                : PrEPAppointmentWindow.fromSavedSupply(actualDay, clinicDay, days);
     }
 
     private static LocalDate actualDay(Event event) {
@@ -379,6 +383,18 @@ public final class PrEPSuppliedAppointment {
         for (String field : Arrays.asList(DRUG, DATE, DAYS)) {
             if (!matchesDetail(draft, details, codedAnswer(event, field), field)) {
                 return false;
+            }
+        }
+        if (PrEPOralSupply.usesWindow(event)) {
+            String route = PrEPOralDispensing.ROUTE;
+            if (!matchesDetail(draft, details, codedAnswer(event, route), route)) {
+                return false;
+            }
+            for (String field : PrEPOralSupply.ANSWERS) {
+                if ((hasObservation(event, field) || details.containsKey(field))
+                        && !matchesDetail(draft, details, codedAnswer(event, field), field)) {
+                    return false;
+                }
             }
         }
         String other = PrEPDispensing.OTHER_DRUG;
@@ -483,21 +499,27 @@ public final class PrEPSuppliedAppointment {
         return allows(savedDate);
     }
 
+    public boolean initiationOwnsDate() {
+        return initiationOwnsDate;
+    }
+
     public void prepareOtherServices(JSONObject form) throws JSONException {
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        if (initiationOwnsDate) {
+            removeField(fields, DATE_FIELD);
+            removeField(fields, GUIDANCE_FIELD);
+            return;
+        }
         JSONObject appointment = getFieldJSONObject(fields, DATE_FIELD);
         JSONObject guidance = getFieldJSONObject(fields, GUIDANCE_FIELD);
         JSONObject global = form.getJSONObject("global");
-        if (guidance == null || (decision.guidanceKey == null && appointment == null)) {
+        if ((decision != Decision.SUPPLIED && guidance == null)
+                || (decision.guidanceKey == null && appointment == null)) {
             throw new JSONException("Missing PrEP appointment fields in Other Services");
         }
         if (decision.guidanceKey != null) {
             guidance.put("text", global.getString(decision.guidanceKey));
-            for (int i = fields.length() - 1; i >= 0; i--) {
-                if (DATE_FIELD.equals(fields.getJSONObject(i).optString("key"))) {
-                    fields.remove(i);
-                }
-            }
+            removeField(fields, DATE_FIELD);
             return;
         }
         if (requiresFutureDate()) {
@@ -530,15 +552,13 @@ public final class PrEPSuppliedAppointment {
                 .put("constraints", new JSONArray()
                         .put(dateConstraint("greaterThanEqualTo", earliest, error))
                         .put(dateConstraint("lessThanEqualTo", latest, error)));
-        guidance.put("text", global.getString(GUIDANCE_TEMPLATE).replace("{date}", suggested)
-                .replace("{dispensed}", format(actualDay))
-                .replace("{days}", Integer.toString(Integer.parseInt(days)))
-                .replace("{min}", earliest).replace("{max}", latest));
-        for (int i = 0; i < fields.length() - 1; i++) {
-            if (fields.optJSONObject(i) == guidance) {
+        removeField(fields, GUIDANCE_FIELD);
+    }
+
+    private static void removeField(JSONArray fields, String key) throws JSONException {
+        for (int i = fields.length() - 1; i >= 0; i--) {
+            if (key.equals(fields.getJSONObject(i).optString("key"))) {
                 fields.remove(i);
-                fields.put(guidance);
-                break;
             }
         }
     }
@@ -600,7 +620,7 @@ public final class PrEPSuppliedAppointment {
                 || field.equalsIgnoreCase(observation.getFieldCode()));
     }
 
-    private static String value(Obs obs) {
+    static String value(Obs obs) {
         if (obs == null || obs.getValues() == null || obs.getValues().size() != 1
                 || !(obs.getValues().get(0) instanceof String)) {
             return null;

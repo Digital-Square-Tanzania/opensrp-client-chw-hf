@@ -40,6 +40,8 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
     private static final String SERVICES = "services";
     private static final String REFERRALS = "services_and_referral";
     private static final String RCH = "rch";
+    private static final String LEGACY_PREP = "prep";
+    private static final String INELIGIBLE_REFERRALS = "prep_ineligible_referral_codes";
     private static final String REFERRAL_OTHER = "services_and_referral_other";
     private static final String LEGACY_PEP = "pep";
     private static final String OTHER = "other";
@@ -134,7 +136,8 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
                 ? "yes".equals(completionAnswer) || "no".equals(completionAnswer)
                 : StringUtils.isNotBlank(completionAnswer);
         if (suppliedAppointment != null) {
-            complete = complete && suppliedAppointment.hasSavedDate() && suppliedAppointment.allows(appointment);
+            complete = complete && suppliedAppointment.hasSavedDate()
+                    && (suppliedAppointment.initiationOwnsDate() || suppliedAppointment.allows(appointment));
         } else if (needsAppointment) {
             complete = complete && StringUtils.isNotBlank(appointment);
         }
@@ -207,6 +210,18 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
     public static JSONObject withMaternalOptions(JSONObject prepared, String registrationSex,
                                                 List<Obs> observations, Map<String, List<VisitDetail>> details,
                                                 boolean stagedHistoryEdit) throws JSONException {
+        return withServiceOptions(prepared, registrationSex, observations, details, true, stagedHistoryEdit);
+    }
+
+    public static JSONObject withCurrentServiceOptions(JSONObject prepared, String registrationSex,
+                                                      List<Obs> observations, Map<String, List<VisitDetail>> details)
+            throws JSONException {
+        return withServiceOptions(prepared, registrationSex, observations, details, false, false);
+    }
+
+    private static JSONObject withServiceOptions(JSONObject prepared, String registrationSex,
+                                                 List<Obs> observations, Map<String, List<VisitDetail>> details,
+                                                 boolean history, boolean stagedHistoryEdit) throws JSONException {
         boolean female = Constants.FEMALE.equalsIgnoreCase(StringUtils.trimToEmpty(registrationSex));
         Set<String> observedFields = savedFieldKeys(observations, Collections.emptySet());
         JSONObject copy = new JSONObject(prepared.toString());
@@ -218,10 +233,6 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             }
             JSONArray options = field.getJSONArray("options");
             JSONObject maternal = uniqueByKey(options, RCH);
-            if (maternal == null) {
-                continue;
-            }
-
             Set<String> stored = storedChecklistCodes(observations, key);
             // On older visits the detail can be the only saved value. An explicit observation,
             // including a blank one, takes precedence over that projection.
@@ -233,23 +244,36 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
                 }
             }
 
-            boolean recordedMaternal = stored.contains(RCH);
-            boolean checkedMaternal = maternal.optBoolean("value");
-            if (!female && (!recordedMaternal || stagedHistoryEdit && !checkedMaternal)) {
-                for (int i = options.length() - 1; i >= 0; i--) {
-                    if (RCH.equals(options.getJSONObject(i).getString("key"))) {
-                        options.remove(i);
-                    }
+            boolean recordedMaternal = maternal != null && stored.contains(RCH);
+            if (maternal != null && !female
+                    && (!history || !recordedMaternal || stagedHistoryEdit && !maternal.optBoolean("value"))) {
+                removeChecklistOption(field, options, RCH);
+            }
+
+            // A saved History answer retains its code. Current visits retire the choice.
+            JSONObject prep = REFERRALS.equals(key) ? uniqueByKey(options, LEGACY_PREP) : null;
+            boolean recordedPrep = prep != null && stored.contains(LEGACY_PREP);
+            if (prep != null && (!history || !recordedPrep || stagedHistoryEdit && !prep.optBoolean("value"))) {
+                removeChecklistOption(field, options, LEGACY_PREP);
+            }
+
+            if (!history && REFERRALS.equals(key)) {
+                JSONArray excluded = new JSONArray().put(LEGACY_PREP);
+                if (!female) {
+                    excluded.put(RCH);
                 }
-                JSONArray values = field.optJSONArray("value");
-                for (int i = values == null ? -1 : values.length() - 1; i >= 0; i--) {
-                    if (RCH.equals(values.optString(i))) {
-                        values.remove(i);
-                    }
-                }
-            } else if (recordedMaternal && !stagedHistoryEdit) {
+                // Save uses the prepared form to distinguish deliberate filtering from legacy readback.
+                field.put(INELIGIBLE_REFERRALS, excluded);
+            }
+
+            if (!stagedHistoryEdit && (recordedMaternal || recordedPrep)) {
                 // A detail projection can omit selections from a multi-answer observation.
-                stored.remove("none");
+                if (!history) {
+                    stored.retainAll(mappedChecklistCodes(field));
+                }
+                if (stored.size() > 1) {
+                    stored.remove("none");
+                }
                 JSONArray values = new JSONArray();
                 for (int i = 0; i < options.length(); i++) {
                     JSONObject option = options.getJSONObject(i);
@@ -264,6 +288,29 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             }
         }
         return copy;
+    }
+
+    private static void removeChecklistOption(JSONObject field, JSONArray options, String code) throws JSONException {
+        for (int i = options.length() - 1; i >= 0; i--) {
+            if (code.equals(options.getJSONObject(i).getString("key"))) {
+                options.remove(i);
+            }
+        }
+        JSONArray values = field.optJSONArray("value");
+        for (int i = values == null ? -1 : values.length() - 1; i >= 0; i--) {
+            if (code.equals(values.optString(i))) {
+                values.remove(i);
+            }
+        }
+    }
+
+    private static Set<String> ineligibleReferralCodes(JSONObject referrals) {
+        Set<String> codes = new HashSet<>();
+        JSONArray excluded = referrals == null ? null : referrals.optJSONArray(INELIGIBLE_REFERRALS);
+        for (int i = 0; excluded != null && i < excluded.length(); i++) {
+            codes.add(excluded.optString(i));
+        }
+        return codes;
     }
 
     private static Set<String> storedChecklistCodes(List<Obs> observations, String key) {
@@ -371,6 +418,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             return prepared;
         }
         List<String> savedCodes = exactReferralValues(observations, REFERRALS);
+        savedCodes.removeAll(ineligibleReferralCodes(referrals));
         boolean legacyPep = savedCodes.contains(LEGACY_PEP);
         if (legacyPep) {
             savedCodes.remove(LEGACY_PEP);
@@ -380,7 +428,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
                 && savedText.size() == 1 && (savedCodes.isEmpty() || savedCodes.contains(OTHER));
         Set<String> checked = checkedOptions(referrals);
         boolean restoreChoice = !detailAnswers.contains(REFERRALS) && checked.isEmpty() && !hasPreparedValue(referrals)
-                && !savedCodes.isEmpty() && mappedReferralCodes(referrals).containsAll(savedCodes)
+                && !savedCodes.isEmpty() && mappedChecklistCodes(referrals).containsAll(savedCodes)
                 && (!savedCodes.contains("none") || savedCodes.size() == 1)
                 && (!savedCodes.contains(OTHER) || hasPreparedValue(specify) || restoreText);
         restoreText = restoreText && (checked.contains(OTHER) || (restoreChoice && savedCodes.contains(OTHER)));
@@ -424,7 +472,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             throws JSONException {
         JSONObject referrals = uniqueByKey(prepared.getJSONObject("step1").getJSONArray("fields"), REFERRALS);
         List<String> savedCodes = exactReferralValues(previous, REFERRALS);
-        Set<String> mappedCodes = mappedReferralCodes(referrals);
+        Set<String> mappedCodes = mappedChecklistCodes(referrals);
         Set<String> checked = checkedOptions(referrals);
         if (savedCodes.contains(LEGACY_PEP)) {
             // Compare with the original editable answers, even when History reopened a staged edit.
@@ -438,7 +486,9 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
         // The provider left the referral selection alone. Blank output cannot clear a stored answer
         // the form did not show, and recognized choices cannot replace an unrendered legacy code.
         Set<String> retained = new HashSet<>();
-        if ((checked.isEmpty() || savedCodes.isEmpty() || !mappedCodes.containsAll(savedCodes))
+        boolean filteredPreviousAnswer = !Collections.disjoint(
+                storedChecklistCodes(previous, REFERRALS), ineligibleReferralCodes(referrals));
+        if (!filteredPreviousAnswer && (checked.isEmpty() || savedCodes.isEmpty() || !mappedCodes.containsAll(savedCodes))
                 && hasStoredAnswer(previous, REFERRALS)) {
             retained.add(REFERRALS);
         }
@@ -461,7 +511,7 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
         return checked;
     }
 
-    private static Set<String> mappedReferralCodes(JSONObject referrals) throws JSONException {
+    private static Set<String> mappedChecklistCodes(JSONObject referrals) throws JSONException {
         Set<String> mapped = new HashSet<>();
         JSONArray options = referrals == null ? null : referrals.optJSONArray("options");
         for (int i = 0; options != null && i < options.length(); i++) {
@@ -481,7 +531,8 @@ public class PrEPOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisi
             if (obs == null || (!key.equals(obs.getFormSubmissionField()) && !key.equals(obs.getFieldCode()))) {
                 continue;
             }
-            if (found || obs.getValues() == null || !key.equals(obs.getFormSubmissionField())
+            // Native Form can return one observation per checkbox. Specify text has only one observation.
+            if ((found && !REFERRALS.equals(key)) || obs.getValues() == null || !key.equals(obs.getFormSubmissionField())
                     || !key.equals(obs.getFieldCode())) {
                 return Collections.emptyList();
             }

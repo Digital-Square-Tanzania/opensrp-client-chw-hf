@@ -44,13 +44,11 @@ actions:
 
 ---
 name: step1_pregnancy_breast_feeding_status
-description: pregnancy_breast_feeding_status
+description: Keep the field definition for saved History only
 priority: 1
-condition: "global_sex.equalsIgnoreCase('Female') && 
-            (!step1_prep_status_not_discontinued.isEmpty() || !step1_prep_status_was_discontinued.isEmpty()) && 
-            step1_prep_status_not_discontinued != 'initiated' && step1_prep_status_not_discontinued != 'not_initiated' "
+condition: "false"
 actions:
-  - "isRelevant = true "
+  - "isRelevant = true"
 ---
 name: step2_other_prep_drug_offered
 description: other_prep_drug_offered
@@ -80,6 +78,17 @@ condition: "(step1_prep_status == 'initiated' || step1_prep_status == 'continuin
 actions:
   - "isRelevant = true"
 ---
+name: step2_prep_oral_weekend_or_holiday
+description: Confirm the oral dispensing extension
+priority: 1
+condition: "global_prep_ordinary_side_effects == true
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.needsConfirmation(org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensing.count(step2_prep_days_supplied.toString()))"
+actions:
+  - "isRelevant = true"
+---
 name: step2_reasons_stopping_prep
 description: step2_reasons_stopping_prep
 priority: 1
@@ -91,7 +100,19 @@ name: step2_next_visit_date
 description: step2_next_visit_date
 priority: 1
 condition: "step1_prep_status != '' && step1_prep_status != 'discontinued_quit' && step1_prep_status != 'not_initiated'
-            && global_prep_supplied_appointment_day == '' && step2_prep_len_stock_out != 'yes'"
+            && (global_prep_supplied_appointment_day == '' || (global_prep_oral_supply_window == true
+                && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'))
+            && step2_prep_len_stock_out != 'yes'"
+actions:
+  - "isRelevant = true "
+---
+name: step2_prep_oral_appointment_empty_days
+description: Show next-visit help before oral days are entered
+priority: 1
+condition: "global_prep_oral_supply_window == true
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes' && step2_prep_days_supplied == ''"
 actions:
   - "isRelevant = true "
 ---
@@ -144,6 +165,13 @@ condition: "step1_prep_status == 'initiated' || step1_prep_status == 'continuing
 actions:
   - "isRelevant = true "
 ---
+name: step2_prep_crcl_initiation_low_clearance
+description: Explain the restricted route where PrEP route is asked
+priority: 1
+condition: "global_prep_crcl_initiation_low_clearance && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')"
+actions:
+  - "isRelevant = true"
+---
 name: step2_prep_preferred_type_other_specification
 description: prep_preferred_type_other_specification
 priority: 1
@@ -176,5 +204,104 @@ name: step2_prep_len_no_medicine_supplied
 description: record explicit no supply independently of stock availability
 priority: 1
 condition: "global_prep_len_stock_out_available && step1_prep_status == 'continuing' && step2_prep_len_stock_out == 'yes'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_known_kidney_check
+description: show the current Screening reminder below the Oral route
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'not_screened'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_known_kidney_pending
+description: show the current Screening reminder below the Oral route
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'pending'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_crcl_medicines_check
+description: show the medicines reminder below the Oral route when creatinine was not tested
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'medicines_not_screened'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_crcl_medicines_pending
+description: show the medicines reminder below the Oral route when the result is pending
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'medicines_pending'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_crcl_diabetes_stale
+description: show the medicines reminder below the Oral route when the result is pending
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'diabetes_stale'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_crcl_diabetes_pending
+description: show the medicines reminder below the Oral route when the result is pending
+priority: 1
+condition: "step2_prep_preferred_type == 'oral_prep' && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start') && global_prep_crcl_oral_reminder == 'diabetes_pending'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_pills_left
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_pills_left_help
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_fewer_pills_reason
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) >= 0
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) < global_prep_oral_pills_estimate"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_fewer_pills_specify
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) >= 0
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) < global_prep_oral_pills_estimate
+            && step2_prep_oral_fewer_pills_reason == 'other'"
+actions:
+  - "isRelevant = true"
+
+---
+name: step2_prep_oral_more_pills_prompt
+condition: "global_prep_oral_supply_window == true
+            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_len_stock_out != 'yes'
+            && step1_prep_status == 'continuing'
+            && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply.pillsLeft(step2_prep_oral_pills_left.toString()) > global_prep_oral_pills_estimate"
 actions:
   - "isRelevant = true"

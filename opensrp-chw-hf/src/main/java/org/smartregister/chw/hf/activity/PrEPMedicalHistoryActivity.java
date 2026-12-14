@@ -14,6 +14,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.core.view.ViewCompat;
+
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTime;
 import org.joda.time.Days;
@@ -26,9 +28,9 @@ import org.smartregister.chw.anc.presenter.BaseAncMedicalHistoryPresenter;
 import org.smartregister.chw.core.activity.CoreAncMedicalHistoryActivity;
 import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.hf.R;
-import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDirectHivStop;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningKidneyTreatment;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCriterion;
@@ -36,6 +38,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
+import org.smartregister.chw.hf.utils.MarpVisitHistory;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.util.Constants;
@@ -43,15 +46,14 @@ import org.smartregister.util.LangUtils;
 
 import java.text.DateFormat;
 import java.text.MessageFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
-import java.util.regex.Pattern;
+import java.util.TimeZone;
+import java.util.stream.Collectors;
 
 import timber.log.Timber;
 
@@ -160,18 +162,26 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
     }
 
     private static class KvpPrEPMedicalHistoryActivityFlv extends DefaultAncMedicalHistoryActivityFlv {
-        private static final String PREFERRED_TYPE = "prep_preferred_type";
-        private static final String OTHER_SPECIFICATION = "prep_preferred_type_other_specification";
         private static final String VISIT_TYPE = "visit_type";
         private static final String PLACE = "place";
         private static final String KIDNEY_DISEASE = "kidney_disease";
         private static final String SIDE_EFFECTS = "prep_side_effects";
         private static final String OTHER_SIDE_EFFECT = "other_prep_side_effects";
         private static final String OTHER_STOPPING_REASON = "other_reason_stopping_prep";
-        private static final String OTHER_EFFECT_CODE = "others";
-        private static final List<String> VISIT_TYPE_CHOICES = Arrays.asList(
-                "new_client", "returning_client", "transfer_in", "visited_another_facility");
-        private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
+
+        private static final List<String> LEGACY_MARP_SERVICES = List.of("sti_screening", "treatment_provided",
+                "tb_screening", "vmcc_provided", "cervical_cancer_screening", "client_status", "other_kvp_category",
+                "other_services_referrals_provided", "other_other_services_referrals_provided");
+
+        private static final List<String> LEGACY_VISIT_FIELDS = List.of(
+                PLACE, VISIT_TYPE, "diabetes", "blood_pressure", KIDNEY_DISEASE,
+                "other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs",
+                "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "acute_hiv",
+                "substantial_criteria", "should_initiate", PrEPDirectHivStop.STATUS, PrEPDispensing.PILLS,
+                PrEPDispensing.DATE, PrEPDispensing.DAYS, "prep_adherence", "poor_prep_adherence_reason",
+                "other_poor_prep_adherence_reason", SIDE_EFFECTS, OTHER_SIDE_EFFECT, PrEPDirectHivStop.REASON,
+                OTHER_STOPPING_REASON, PrEPHistoryAnswers.APPOINTMENT, "sti_screening", "treatment_provided",
+                "tb_screening", "vmcc_provided", "cervical_cancer_screening", "client_status", "other_kvp_category");
 
         private final StyleSpan boldSpan = new StyleSpan(android.graphics.Typeface.BOLD);
         private final String memberId;
@@ -194,233 +204,24 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         @Override
         public void processViewData(List<Visit> visits, Context context) {
 
-            if (visits.size() > 0) {
-                int days = 0;
-                List<LinkedHashMap<String, String>> hf_visits = new ArrayList<>();
-
-                int x = 0;
-                while (x < visits.size()) {
-                    LinkedHashMap<String, String> visitDetails = new LinkedHashMap<>();
-
-                    // the first object in this list is the days difference
-                    if (x == 0) {
-                        days = Days.daysBetween(new DateTime(visits.get(visits.size() - 1).getDate()), new DateTime()).getDays();
-                    }
-
-                    String[] visitTypeParams = {PLACE, VISIT_TYPE};
-                    extractVisitDetails(visits, visitTypeParams, visitDetails, x, context);
-
-                    String[] prepScreeningParams = {"diabetes", "blood_pressure", KIDNEY_DISEASE, ""};
-                    extractVisitDetails(visits, prepScreeningParams, visitDetails, x, context);
-                    String measuredWeight = getMeasuredWeight(visits.get(x));
-                    if (measuredWeight != null) {
-                        visitDetails.put(PrEPScreeningWeightCriterion.FIELD, measuredWeight);
-                    }
-
-                    String[] otherServicesParams = {"other_services_referrals_provided", "other_other_services_referrals_provided", "nephrotoxic_drugs", "tested_hbv", "hbv_results", "tested_hcv", "hcv_results", "tested_crcl", "crcl_results", "acute_hiv", "substantial_criteria", "should_initiate"};
-                    if (isClientPrEPVisit(visits.get(x)) && visits.get(x).getVisitDetails() != null
-                            && !visits.get(x).getVisitDetails().containsKey(PrEPScreeningWeightCriterion.FIELD)) {
-                        List<String> codes = getSelectedCodes(visits.get(x), PrEPScreeningWeightCriterion.LEGACY_FIELD);
-                        if (codes.size() == 1 && ("yes".equals(codes.get(0)) || "no".equals(codes.get(0)))) {
-                            visitDetails.put(PrEPScreeningWeightCriterion.LEGACY_FIELD, codes.get(0));
-                        }
-                    }
-                    extractVisitDetails(visits, otherServicesParams, visitDetails, x, context);
-
-                    String[] prepInitiationServicesParams = {PrEPDirectHivStop.STATUS, PrEPDispensing.PILLS,
-                            PrEPDispensing.DATE, PrEPDispensing.DAYS, "prep_adherence", "poor_prep_adherence_reason",
-                            "other_poor_prep_adherence_reason", SIDE_EFFECTS, OTHER_SIDE_EFFECT,
-                            PrEPDirectHivStop.REASON, OTHER_STOPPING_REASON, "next_visit_date"};
-                    extractVisitDetails(visits, prepInitiationServicesParams, visitDetails, x, context);
-
-                    String[] stiScreeningServicesParams = {"sti_screening", "treatment_provided"};
-                    extractVisitDetails(visits, stiScreeningServicesParams, visitDetails, x, context);
-
-                    String[] tbScreeningServicesParams = {"tb_screening"};
-                    extractVisitDetails(visits, tbScreeningServicesParams, visitDetails, x, context);
-
-                    String[] vmmcServicesParams = {"vmcc_provided"};
-                    extractVisitDetails(visits, vmmcServicesParams, visitDetails, x, context);
-
-                    String[] cervicalCancerScreeningServicesParams = {"cervical_cancer_screening"};
-                    extractVisitDetails(visits, cervicalCancerScreeningServicesParams, visitDetails, x, context);
-
-                    String[] clientStatusServicesParams = {"client_status", "other_kvp_category"};
-                    extractVisitDetails(visits, clientStatusServicesParams, visitDetails, x, context);
-                    
-                    String[] nextAppointmentDateParams = {"next_visit_date"};
-                    extractVisitDetails(visits, nextAppointmentDateParams, visitDetails, x, context);
-
-                    hf_visits.add(visitDetails);
-
-                    x++;
-                }
-
+            if (!visits.isEmpty()) {
+                int days = Days.daysBetween(new DateTime(visits.get(visits.size() - 1).getDate()),
+                        new DateTime()).getDays();
                 processLastVisit(days, context);
-                processVisit(hf_visits, context, visits);
+                processVisit(context, visits);
             }
         }
 
-        private String getMeasuredWeight(Visit visit) {
-            if (!Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
-                    || StringUtils.isNotBlank(visit.getParentVisitID())
-                    || StringUtils.isBlank(memberId) || !memberId.equals(visit.getBaseEntityId())
-                    || StringUtils.isBlank(visit.getVisitId()) || visit.getVisitDetails() == null) {
-                return null;
-            }
-
-            String field = PrEPScreeningWeightCriterion.FIELD;
-            List<VisitDetail> weights = visit.getVisitDetails().get(field);
-            if (weights == null || weights.size() != 1) {
-                return null;
-            }
-
-            VisitDetail weight = weights.get(0);
-            // The writer can leave the detail's client ID unset. Its visit ID links it to the client-owned row.
-            if (weight == null || !field.equals(weight.getVisitKey())
-                    || !visit.getVisitId().equals(weight.getVisitId())
-                    || (StringUtils.isNotBlank(weight.getBaseEntityId()) && !memberId.equals(weight.getBaseEntityId()))) {
-                return null;
-            }
-
-            String value = weight.getDetails();
-            return PrEPScreeningWeightCriterion.evaluate(value) == PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID
-                    ? null : value;
-        }
-
-        private void extractVisitDetails(List<Visit> sourceVisits, String[] hf_params, LinkedHashMap<String, String> visitDetailsMap, int iteration, Context context) {
-            // get the hf details
-            Map<String, String> map = new HashMap<>();
-            for (String param : hf_params) {
-                try {
-                    List<VisitDetail> details = sourceVisits.get(iteration).getVisitDetails().get(param);
-                    map.put(param, getTexts(context, details));
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-
-            }
-            visitDetailsMap.putAll(map);
-        }
-
-        private void renderPreferredType(Visit visit, Context context, LinearLayout layout) {
-            if (!isClientPrEPVisit(visit) || visit.getVisitDetails() == null) {
-                return;
-            }
-
-            String preference = getSavedAnswer(visit, PREFERRED_TYPE);
-            if (preference == null) {
-                return;
-            }
-            int label;
-            switch (preference) {
-                case "oral_prep":
-                    label = R.string.prep_history_preference_oral;
-                    break;
-                case "len_injection":
-                    label = R.string.prep_history_preference_len;
-                    break;
-                case "other":
-                    label = R.string.prep_history_preference_other;
-                    break;
-                default:
-                    return;
-            }
-            addLiteralRow(context, layout, R.string.prep_history_preference_question, context.getString(label));
-            if ("other".equals(preference)) {
-                String specification = getSavedAnswer(visit, OTHER_SPECIFICATION);
-                if (specification != null && NON_WHITESPACE.matcher(specification).find()) {
-                    addLiteralRow(context, layout, R.string.prep_history_preference_specification, specification);
-                }
-            }
-        }
-
-        private boolean isClientPrEPVisit(Visit visit) {
+        private boolean canReadPrEPAnswers(Visit visit) {
             return Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
                     && StringUtils.isBlank(visit.getParentVisitID())
                     && StringUtils.isNotBlank(memberId) && memberId.equals(visit.getBaseEntityId())
-                    && StringUtils.isNotBlank(visit.getVisitId()) && StringUtils.isNotBlank(visit.getFormSubmissionId());
+                    && StringUtils.isNotBlank(visit.getVisitId())
+                    && (StringUtils.isNotBlank(visit.getFormSubmissionId()) || StringUtils.isBlank(visit.getJson()));
         }
 
-        private void renderDispensedMedicine(Visit visit, Context context, LinearLayout layout) {
-            if (!isClientPrEPVisit(visit)) {
-                return;
-            }
-            try {
-                // Read the exact source event when available, including visits projected by sync.
-                String rawCode = getRecordedAnswer(visit, PrEPDispensing.DRUG);
-                String medicine = PrEPDispensing.clinicalMedicine(rawCode);
-                if (StringUtils.isBlank(medicine)) {
-                    return;
-                }
-                String label;
-                switch (medicine) {
-                    case PrEPDispensing.LEN:
-                        label = context.getString(R.string.prep_history_dispensed_len);
-                        break;
-                    case "tdf_ftc":
-                        label = "TDF/FTC";
-                        break;
-                    case "other_drugs":
-                        label = context.getString(R.string.prep_history_dispensed_other);
-                        break;
-                    default:
-                        label = medicine;
-                        break;
-                }
-                addLiteralRow(context, layout, R.string.prep_prep_drug_offered, label);
-                if ("other_drugs".equals(rawCode)) {
-                    String specification = getRecordedAnswer(visit, PrEPDispensing.OTHER_DRUG);
-                    if (StringUtils.isNotBlank(specification)) {
-                        addLiteralRow(context, layout, R.string.prep_history_dispensed_specification, specification);
-                    }
-                }
-            } catch (JSONException e) {
-                Timber.w(e);
-            }
-        }
-
-        private void renderNotInitiatedReasons(Visit visit, Context context, LinearLayout layout) {
-            if (!isClientPrEPVisit(visit) || visit.getVisitDetails() == null) {
-                return;
-            }
-            try {
-                if (!"not_initiated".equals(getRecordedAnswer(visit, "prep_status"))) {
-                    return;
-                }
-                String field = PrEPInitiationActionHelper.NOT_INITIATED_REASONS;
-                List<String> saved = getSelectedCodes(visit, field);
-                if (saved.isEmpty()) {
-                    return;
-                }
-                Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
-                ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", locale);
-                List<String> labels = new ArrayList<>();
-                for (String code : PrEPInitiationActionHelper.NOT_INITIATED_REASON_OPTIONS) {
-                    if (saved.contains(code)) {
-                        labels.add(captions.getString(field + "_" + code));
-                    }
-                }
-                if (!labels.isEmpty()) {
-                    addLiteralRow(context, layout, captions.getString(field + "_prompt"), String.join("\n", labels));
-                }
-                if (saved.contains("other")) {
-                    String otherField = PrEPInitiationActionHelper.NOT_INITIATED_OTHER_REASON;
-                    String other = getRecordedAnswer(visit, otherField);
-                    if (other != null && NON_WHITESPACE.matcher(other).find()) {
-                        addLiteralRow(context, layout, captions.getString(otherField + "_hint"), other);
-                    }
-                }
-            } catch (JSONException e) {
-                Timber.w(e);
-            }
-        }
-
-        private String getRecordedAnswer(Visit visit, String field) throws JSONException {
-            if (StringUtils.isNotBlank(visit.getJson())) {
-                return singleObservationValue(getProjectedObservation(visit, field), field);
-            }
-            return getSavedAnswer(visit, field);
+        private boolean isClientPrEPVisit(Visit visit) {
+            return canReadPrEPAnswers(visit) && StringUtils.isNotBlank(visit.getFormSubmissionId());
         }
 
         private String getSavedAnswer(Visit visit, String field) {
@@ -460,6 +261,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         }
 
         private JSONObject getProjectedObservation(Visit visit, String field) throws JSONException {
+            return getProjectedObservation(visit, field, false);
+        }
+
+        private JSONObject getProjectedObservation(Visit visit, String field, boolean rejectDuplicates) throws JSONException {
             // Sync projection can omit detail JSON while retaining the source event on the same visit row.
             if (StringUtils.isBlank(visit.getJson())) {
                 return null;
@@ -478,6 +283,9 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 if (observation != null && (field.equals(observation.opt("formSubmissionField"))
                         || field.equals(observation.opt("fieldCode")))) {
                     if (match != null) {
+                        if (rejectDuplicates) {
+                            throw new JSONException("Duplicate saved observation for " + field);
+                        }
                         return null;
                     }
                     match = observation;
@@ -486,17 +294,72 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             return match;
         }
 
+        private String savedVisitTitleKey(Visit visit) {
+            if (isClientPrEPVisit(visit)) {
+                try {
+                    String status = savedStatus(visit);
+                    if (PrEPPreviousStart.RE_START.equals(status)) {
+                        return "restart_visit";
+                    }
+                    if ((PrEPPreviousStart.INITIATED.equals(status) || PrEPPreviousStart.NOT_INITIATED.equals(status))
+                            && PrEPPreviousStart.NEW_CLIENT.equals(savedTitleAnswer(visit, VISIT_TYPE))) {
+                        return "initial_visit";
+                    }
+                } catch (JSONException e) {
+                    Timber.w(e);
+                }
+            }
+            // Retain the existing heading when the saved visit cannot establish Initial or Re-start.
+            return "follow_up_visit";
+        }
+
+        private String savedStatus(Visit visit) throws JSONException {
+            String status = savedTitleAnswer(visit, PrEPPreviousStart.STATUS);
+            if (status != null) {
+                return status;
+            }
+            String primary = savedTitleAnswer(visit, PrEPPreviousStart.PRIMARY_STATUS);
+            String alternate = savedTitleAnswer(visit, PrEPPreviousStart.ALTERNATE_STATUS);
+            if (primary != null && alternate == null) {
+                return primary;
+            }
+            return primary == null && (PrEPPreviousStart.RE_START.equals(alternate)
+                    || PrEPPreviousStart.NOT_INITIATED.equals(alternate)) ? alternate : null;
+        }
+
+        private String savedTitleAnswer(Visit visit, String field) throws JSONException {
+            // The selected event takes precedence. Only an absent field can fall back to a legacy selector.
+            if (StringUtils.isNotBlank(visit.getJson())) {
+                JSONObject observation = getProjectedObservation(visit, field, true);
+                return observation == null ? null : StringUtils.defaultString(singleObservationValue(observation, field));
+            }
+            List<VisitDetail> details = visit.getVisitDetails() == null ? null : visit.getVisitDetails().get(field);
+            if (details == null || details.isEmpty()) {
+                return null;
+            }
+            if (details.size() != 1 || !isSelectedDetail(visit, field, details.get(0))) {
+                return "";
+            }
+            VisitDetail detail = details.get(0);
+            return StringUtils.isBlank(detail.getJsonDetails()) ? StringUtils.trimToEmpty(detail.getDetails())
+                    : StringUtils.defaultString(getSavedAnswer(visit, field));
+        }
+
         private void addLiteralRow(Context context, LinearLayout layout, int title, String value) {
             addLiteralRow(context, layout, context.getString(title), value);
         }
 
         private void addLiteralRow(Context context, LinearLayout layout, String title, String value) {
-            TextView row = new TextView(context);
-            int padding = (int) (10 * context.getResources().getDisplayMetrics().density + 0.5f);
-            row.setPadding(padding, 0, 0, 0);
             SpannableStringBuilder text = new SpannableStringBuilder();
             text.append(title, new StyleSpan(android.graphics.Typeface.BOLD),
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n").append(value).append("\n");
+            addHistoryText(context, layout, text);
+        }
+
+        private void addHistoryText(Context context, LinearLayout layout, CharSequence text) {
+            TextView row = new TextView(context);
+            int padding = Math.round(10 * context.getResources().getDisplayMetrics().density);
+            row.setPadding(padding, 0, 0, 0);
             row.setText(text);
             layout.addView(row, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
@@ -511,82 +374,51 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         }
 
 
-        protected void processVisit(List<LinkedHashMap<String, String>> community_visits, Context context, List<Visit> visits) {
-            if (community_visits != null && community_visits.size() > 0) {
-                linearLayoutHealthFacilityVisit.setVisibility(View.VISIBLE);
-                Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ENGLISH;
-                ResourceBundle history = ResourceBundle.getBundle("prep_history",
-                        Locale.ENGLISH.equals(locale) ? Locale.ROOT : locale);
-                DateFormat visitDateFormat = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, locale);
+        private void processVisit(Context context, List<Visit> visits) {
+            linearLayoutHealthFacilityVisit.setVisibility(View.VISIBLE);
+            Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ENGLISH;
+            ResourceBundle history = ResourceBundle.getBundle("prep_history",
+                    Locale.ENGLISH.equals(locale) ? Locale.ROOT : locale);
+            TimeZone clinicZone = TimeZone.getTimeZone("Africa/Dar_es_Salaam");
+            DateFormat visitDateFormat = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT);
+            DateFormat visitTimeFormat = DateFormat.getTimeInstance(DateFormat.LONG, locale);
+            visitDateFormat.setTimeZone(clinicZone);
+            visitTimeFormat.setTimeZone(clinicZone);
 
-                int latestPrEP = visits.size() - 1;
-                while (latestPrEP >= 0 && !Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT
-                        .equals(visits.get(latestPrEP).getVisitType())) {
-                    latestPrEP--;
+            Map<String, JSONArray> forms = PrEPHistoryAnswers.forms(context);
+            MarpVisitHistory marpCaptions = new MarpVisitHistory(context, locale,
+                    name -> PrEPHistoryAnswers.readForm(context, name));
+            int latestPrEP = visits.size() - 1;
+            while (latestPrEP >= 0 && !Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT
+                    .equals(visits.get(latestPrEP).getVisitType())) {
+                latestPrEP--;
+            }
+            for (int x = 0; x < visits.size(); x++) {
+                View view = inflater.inflate(R.layout.medical_history_visit, null);
+                TextView tvTitle = view.findViewById(R.id.title);
+                View edit = view.findViewById(R.id.textview_edit);
+                LinearLayout visitDetailsLayout = view.findViewById(R.id.visit_details_layout);
+
+                Visit selected = visits.get(x);
+                String visitTitle = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())
+                        ? history.getString(savedVisitTitleKey(selected)) : selected.getVisitType();
+                tvTitle.setText(selected.getDate() == null ? visitTitle
+                        : visitTitle + " " + visitDateFormat.format(selected.getDate())
+                        + " " + visitTimeFormat.format(selected.getDate()));
+
+                org.smartregister.chw.kvp.domain.Visit directStop = selectedDirectStop(selected);
+                if (x == latestPrEP && directStop == null) {
+                    edit.setVisibility(View.VISIBLE);
+                    edit.setOnClickListener(view1 -> ((PrEPMedicalHistoryActivity) context).editVisit(selected));
                 }
-                int x = 0;
-                for (LinkedHashMap<String, String> vals : community_visits) {
-                    View view = inflater.inflate(R.layout.medical_history_visit, null);
-                    TextView tvTitle = view.findViewById(R.id.title);
-                    View edit = view.findViewById(R.id.textview_edit);
-                    LinearLayout visitDetailsLayout = view.findViewById(R.id.visit_details_layout);
 
-                    Visit selected = visits.get(x);
-                    if (Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())) {
-                        String visitTitle = history.getString("follow_up_visit");
-                        tvTitle.setText(selected.getDate() == null ? visitTitle
-                                : visitTitle + " " + visitDateFormat.format(selected.getDate()));
-                    } else {
-                        tvTitle.setText(selected.getVisitType() + " " + selected.getDate());
-                    }
-
-                    org.smartregister.chw.kvp.domain.Visit directStop = selectedDirectStop(selected);
-                    if (x == latestPrEP && directStop == null) {
-                        edit.setVisibility(View.VISIBLE);
-                        edit.setOnClickListener(view1 -> ((PrEPMedicalHistoryActivity) context).editVisit(selected));
-                    }
-
-                    renderPreferredType(selected, context, visitDetailsLayout);
-                    renderDispensedMedicine(selected, context, visitDetailsLayout);
-                    renderNotInitiatedReasons(selected, context, visitDetailsLayout);
-                    renderExactPrEPDetails(selected, context, visitDetailsLayout);
-                    renderRecordedCreatinine(selected, context, visitDetailsLayout);
-                    if (directStop != null && PrEPDirectHivStop.matchesSaved(directStop, directStop.getVisitDetails(),
-                            PrEPScreeningHivHistory.clinicDay())) {
-                        addLiteralRow(context, visitDetailsLayout,
-                                historyCaption(context, PrEPDirectHivStop.STATUS, locale, history),
-                                context.getString(R.string.prep_direct_hiv_stop));
-                        vals.remove(PrEPDirectHivStop.STATUS);
-                        vals.remove(PrEPDirectHivStop.REASON);
-                    }
-
-                    for (LinkedHashMap.Entry<String, String> entry : vals.entrySet()) {
-                        TextView visitDetailTv = new TextView(context);
-                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams
-                                ((int) LinearLayout.LayoutParams.MATCH_PARENT, (int) LinearLayout.LayoutParams.WRAP_CONTENT);
-
-                        visitDetailTv.setLayoutParams(params);
-                        float scale = context.getResources().getDisplayMetrics().density;
-                        int dpAsPixels = (int) (10 * scale + 0.5f);
-                        visitDetailTv.setPadding(dpAsPixels, 0, 0, 0);
-                        visitDetailsLayout.addView(visitDetailTv);
-
-
-                        try {
-                            String field = entry.getKey();
-                            String title = historyCaption(context, field, locale, history);
-                            if (title != null && !renderLocalizedPrEPAnswer(selected, context, visitDetailTv,
-                                    field, title, entry.getValue(), locale)) {
-                                evaluateView(context, vals, visitDetailTv, field, title, "");
-                            }
-                        } catch (Exception e) {
-                            Timber.e(e);
-                        }
-                    }
-                    linearLayoutHealthFacilityVisitDetails.addView(view, 0);
-
-                    x++;
+                if (canReadPrEPAnswers(selected)) {
+                    renderGroupedVisit(selected, directStop, context, visitDetailsLayout, locale, history, forms, marpCaptions);
+                } else if (!Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(selected.getVisitType())
+                        || StringUtils.isNotBlank(selected.getParentVisitID())) {
+                    renderLegacyVisit(selected, context, visitDetailsLayout, locale, history, forms, marpCaptions);
                 }
+                linearLayoutHealthFacilityVisitDetails.addView(view, 0);
             }
         }
 
@@ -634,218 +466,260 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             return exact;
         }
 
-        private void renderRecordedCreatinine(Visit selected, Context context, LinearLayout layout) {
-            if (!isClientPrEPVisit(selected) || selected.getDate() == null || selected.getJson() == null
-                    || !selected.getJson().contains(PrEPCreatinineCapture.CLEARANCE)) {
-                return;
-            }
-            PrEPCreatinineRestrictionEvidence.Measurement result = PrEPCreatinineRestrictionEvidence.selectedHistory(
-                    KvpLibrary.getInstance().visitRepository(), memberId, selected.getVisitId(),
-                    selected.getFormSubmissionId(), selected.getDate().getTime());
-            if (result == null) {
-                return;
-            }
+        private void renderGroupedVisit(Visit visit, org.smartregister.chw.kvp.domain.Visit directStop,
+                                        Context context, LinearLayout layout, Locale locale, ResourceBundle history,
+                                        Map<String, JSONArray> forms, MarpVisitHistory marpCaptions) {
             try {
-                JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
-                        .put("result", "{{prep_crcl_result}}").put("date", "{{prep_crcl_collection_day}}")
-                        .put("serum", "{{prep_crcl_serum_value}}").put("resultDate", "{{prep_crcl_result_day}}");
-                JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
-                        .getTranslatedString(labels.toString(), context));
-                addLiteralRow(context, layout, localized.getString("result"),
-                        context.getString(R.string.prep_creatinine_clearance_label, result.clearanceMlMin));
-                if ("serum".equals(result.result.method)) {
-                    String unit = "umol_l".equals(result.result.unit) ? "µmol/L" : "mg/dL";
-                    addLiteralRow(context, layout, localized.getString("serum"), result.result.raw + " " + unit);
+                boolean legacyHiv = isClientPrEPVisit(visit) && StringUtils.isBlank(visit.getJson())
+                        && visit.getVisitDetails() != null
+                        && visit.getVisitDetails().containsKey(PrEPScreeningHivHistory.TESTING)
+                        && KvpLibrary.getInstance().visitRepository().getPrEPVisit(
+                                memberId, visit.getVisitId(), visit.getFormSubmissionId()) != null;
+                String status;
+                try {
+                    status = savedStatus(visit);
+                } catch (JSONException e) {
+                    // A conflicting status must not affect other independently recorded answers.
+                    status = null;
                 }
-                if (result.collectionDay != null) {
-                    addLiteralRow(context, layout, localized.getString("date"),
-                            org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.collectionDay));
-                }
-                if (result.resultDay != null) {
-                    addLiteralRow(context, layout, localized.getString("resultDate"),
-                            org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(result.resultDay));
+                PrEPHistoryAnswers answers = new PrEPHistoryAnswers(visit, status, legacyHiv);
+                boolean stopped = directStop != null && PrEPDirectHivStop.matchesSaved(
+                        directStop, directStop.getVisitDetails(), PrEPScreeningHivHistory.clinicDay());
+                boolean hasCapturedCreatinine = visit.getJson() != null
+                        && visit.getJson().contains(PrEPCreatinineCapture.CLEARANCE);
+                PrEPCreatinineRestrictionEvidence.Measurement creatinine = hasCapturedCreatinine
+                        ? recordedCreatinine(visit) : null;
+                org.smartregister.chw.kvp.domain.Visit exact = visitWithSpecialHistory(visit);
+
+                for (String form : PrEPHistoryAnswers.FORMS) {
+                    JSONArray fields = forms.get(form);
+                    if (fields == null || PrEPHistoryAnswers.OTHER_SERVICES.equals(form)
+                            && !answers.includesOtherServices()) {
+                        continue;
+                    }
+                    int start = layout.getChildCount();
+                    ResourceBundle captions = PrEPHistoryAnswers.bundle(form, locale);
+                    boolean hasAppointmentField = false;
+                    for (int i = 0; i < fields.length(); i++) {
+                        JSONObject field = fields.getJSONObject(i);
+                        String key = field.optString("key");
+                        hasAppointmentField |= PrEPHistoryAnswers.APPOINTMENT.equals(key);
+                        if (renderSpecialHistoryField(key, form, answers, creatinine, hasCapturedCreatinine, exact, stopped,
+                                context, layout, captions)) {
+                            continue;
+                        }
+                        if (PrEPHistoryAnswers.isQuestion(field) && answers.asked(form, key)) {
+                            renderFormAnswer(field, answers, context, layout, history, captions);
+                        }
+                    }
+                    if (!hasAppointmentField && PrEPHistoryAnswers.OTHER_SERVICES.equals(form)
+                            && answers.asked(form, PrEPHistoryAnswers.APPOINTMENT)) {
+                        // A previously saved Other Services date remains visible after its widget is removed.
+                        String date = answers.displayedDate(PrEPHistoryAnswers.APPOINTMENT);
+                        if (StringUtils.isNotBlank(date)) {
+                            addLiteralRow(context, layout, R.string.prep_next_visit_date, date);
+                        }
+                    }
+                    if (PrEPHistoryAnswers.OTHER_SERVICES.equals(form)) {
+                        renderLegacyServices(answers, context, layout, marpCaptions);
+                    }
+                    if (layout.getChildCount() > start) {
+                        TextView heading = new TextView(context);
+                        heading.setText(history.getString(form + "_heading"));
+                        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+                        int padding = Math.round(10 * context.getResources().getDisplayMetrics().density);
+                        heading.setPadding(padding, padding, padding, padding / 2);
+                        ViewCompat.setAccessibilityHeading(heading, true);
+                        layout.addView(heading, start, new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                    }
                 }
             } catch (JSONException e) {
                 Timber.w(e);
             }
         }
 
-        private void renderExactPrEPDetails(Visit displayed, Context context, LinearLayout layout) {
-            if (!isClientPrEPVisit(displayed) || displayed.getJson() == null
-                    || !displayed.getJson().contains(PrEPSuppliedAppointment.ELAPSED_ADMISSION)
-                            && !displayed.getJson().contains(PrEPScreeningKidneyTreatment.FIELD)) {
-                return;
+        private void renderFormAnswer(JSONObject field, PrEPHistoryAnswers answers, Context context,
+                                      LinearLayout layout, ResourceBundle history, ResourceBundle captions) {
+            String key = field.optString("key");
+            String title = PrEPHistoryAnswers.caption(field, captions);
+            if (answers.usesLegacyCardLayout()) {
+                int legacyTitle = legacyHistoryTitle(key);
+                if (legacyTitle != 0) {
+                    title = context.getString(legacyTitle);
+                }
+            }
+            List<String> labels = answers.labels(field, captions);
+            if (PrEPDispensing.DRUG.equals(key)) {
+                String medicine = PrEPDispensing.clinicalMedicine(answers.answer(key));
+                if (PrEPDispensing.LEN.equals(medicine)) {
+                    labels = List.of(context.getString(R.string.prep_history_dispensed_len));
+                }
+            } else if ("crcl_results".equals(key) && answers.usesLegacyCardLayout() && !labels.isEmpty()) {
+                title = context.getString(R.string.prep_crcl_results);
+                if (!"sw".equals(LangUtils.getLanguage(context))) {
+                    // The old English History card included guidance beside these two result categories.
+                    String category = answers.answer(key);
+                    if ("less_than_60".equals(category)) {
+                        labels = List.of(context.getString(R.string.less_than_60));
+                    } else if ("greater_than_60".equals(category)) {
+                        labels = List.of(context.getString(R.string.greater_than_60));
+                    }
+                }
+            } else if (history.containsKey(key)) {
+                // Preserve the History captions established by the HIV/CTC and acute-HIV fixes.
+                title = history.getString(key);
+            }
+            if (StringUtils.isNotBlank(title) && !labels.isEmpty()) {
+                if (labels.size() == 1) {
+                    addLiteralRow(context, layout, title, labels.get(0));
+                } else {
+                    SpannableStringBuilder text = historyRowTitle(title);
+                    for (String label : labels) {
+                        text.append(label + "\n", new BulletSpan(10), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    addHistoryText(context, layout, text);
+                }
+            }
+        }
+
+        private int legacyHistoryTitle(String key) {
+            switch (key) {
+                case VISIT_TYPE:
+                    return R.string.prep_visit_type;
+                case PrEPDispensing.DRUG:
+                    return R.string.prep_prep_drug_offered;
+                case PrEPDispensing.OTHER_DRUG:
+                    return R.string.prep_history_dispensed_specification;
+                case SIDE_EFFECTS:
+                    return R.string.prep_prep_side_effects;
+                case OTHER_SIDE_EFFECT:
+                    return R.string.prep_other_prep_side_effects;
+                case PrEPDirectHivStop.REASON:
+                    return R.string.prep_reasons_stopping_prep;
+                case OTHER_STOPPING_REASON:
+                    return R.string.prep_other_reason_stopping_prep;
+                case PrEPHistoryAnswers.APPOINTMENT:
+                    return R.string.prep_next_visit_date;
+                default:
+                    return 0;
+            }
+        }
+
+        private boolean renderSpecialHistoryField(String key, String form, PrEPHistoryAnswers answers,
+                PrEPCreatinineRestrictionEvidence.Measurement creatinine, boolean hasCapturedCreatinine,
+                org.smartregister.chw.kvp.domain.Visit exact,
+                boolean stopped, Context context, LinearLayout layout, ResourceBundle captions) {
+            switch (key) {
+                case PrEPPreviousStart.PRIMARY_STATUS:
+                    String status = answers.status();
+                    String statusLabel = "prep_status_" + status;
+                    if (stopped || !answers.hivEndsVisit() && captions.containsKey(statusLabel)) {
+                        addLiteralRow(context, layout, captions.getString("prep_status_prompt"), stopped
+                                ? context.getString(R.string.prep_direct_hiv_stop) : captions.getString(statusLabel));
+                    }
+                    return true;
+                case PrEPPreviousStart.ALTERNATE_STATUS:
+                    return true;
+                case PrEPScreeningWeightCriterion.FIELD:
+                    if (answers.answer(key).isEmpty()) {
+                        String legacyWeight = answers.answer(PrEPScreeningWeightCriterion.LEGACY_FIELD);
+                        if (StringUtils.equalsAny(legacyWeight, "yes", "no")) {
+                            addLiteralRow(context, layout, R.string.prep_weight_35_or_above,
+                                    captions.getString("prep_hiv_" + legacyWeight));
+                        }
+                        return true;
+                    }
+                    return false;
+                case "prep_crcl_collection_documented":
+                case "crcl_result_given":
+                    return hasCapturedCreatinine && creatinine == null;
+                case "prep_crcl_collection_day":
+                case "prep_crcl_result_day":
+                    if (creatinine != null) {
+                        org.joda.time.LocalDate day = "prep_crcl_collection_day".equals(key)
+                                ? creatinine.collectionDay : creatinine.resultDay;
+                        if (day != null) {
+                            addLiteralRow(context, layout, captions.getString(key),
+                                    org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(day));
+                        }
+                    }
+                    return true;
+                case "prep_crcl_serum_umol_l":
+                case "prep_crcl_serum_mg_dl":
+                    if (creatinine != null && key.equals("prep_crcl_serum_" + creatinine.result.unit)
+                            && creatinine.result.serumReading() != null) {
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_serum_value"),
+                                creatinine.result.serumReading());
+                    }
+                    return true;
+                case "prep_crcl_estimated":
+                case "prep_crcl_lab_ml_min":
+                    if (creatinine != null && ("lab".equals(creatinine.result.method)
+                            == "prep_crcl_lab_ml_min".equals(key))) {
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_result"),
+                                context.getString(R.string.prep_creatinine_clearance_label,
+                                        creatinine.result.displayedClearance()));
+                    }
+                    return true;
+                case "kidney_disease_treatment_new":
+                    if (exact != null && answers.answer(key).isEmpty()
+                            && answers.answer("kidney_disease_treatment_known").isEmpty()) {
+                        String kidney = PrEPScreeningKidneyTreatment.readRecordedChoice(exact);
+                        if (kidney != null) {
+                            addLiteralRow(context, layout, captions.getString("prep_kidney_disease_treatment"),
+                                    captions.getString("prep_diabetes_" + kidney));
+                        }
+                    }
+                    return false;
+                case PrEPHistoryAnswers.APPOINTMENT:
+                    if (exact != null && form.equals(answers.appointmentForm())) {
+                        PrEPSuppliedAppointment elapsed = PrEPSuppliedAppointment.readElapsedHistory(exact);
+                        if (elapsed != null) {
+                            addLiteralRow(context, layout, R.string.prep_original_appointment_window,
+                                    context.getString(R.string.prep_original_appointment_window_dates,
+                                            PrEPSuppliedAppointment.format(elapsed.getOriginalWindowStart()),
+                                            PrEPSuppliedAppointment.format(elapsed.getOriginalWindowEnd())));
+                        }
+                    }
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        private PrEPCreatinineRestrictionEvidence.Measurement recordedCreatinine(Visit visit) {
+            if (visit.getDate() == null) {
+                return null;
+            }
+            return PrEPCreatinineRestrictionEvidence.selectedHistory(KvpLibrary.getInstance().visitRepository(),
+                    memberId, visit.getVisitId(), visit.getFormSubmissionId(), visit.getDate().getTime());
+        }
+
+        private org.smartregister.chw.kvp.domain.Visit visitWithSpecialHistory(Visit visit) {
+            if (visit.getJson() == null || !visit.getJson().contains(PrEPSuppliedAppointment.ELAPSED_ADMISSION)
+                    && !visit.getJson().contains(PrEPScreeningKidneyTreatment.FIELD)) {
+                return null;
             }
             org.smartregister.chw.kvp.KvpLibrary library = org.smartregister.chw.kvp.KvpLibrary.getInstance();
             org.smartregister.chw.kvp.domain.Visit exact = library.visitRepository().getPrEPVisit(
-                    memberId, displayed.getVisitId(), displayed.getFormSubmissionId());
-            if (exact == null) {
+                    memberId, visit.getVisitId(), visit.getFormSubmissionId());
+            if (exact != null) {
+                exact.setVisitDetails(org.smartregister.chw.kvp.util.VisitUtils.getVisitGroups(
+                        library.visitDetailsRepository().getPrEPVisitDetails(exact.getVisitId())));
+            }
+            return exact;
+        }
+
+        private void renderLegacyServices(PrEPHistoryAnswers answers, Context context, LinearLayout layout,
+                                          MarpVisitHistory captions) {
+            if (!answers.usesLegacyCardLayout()) {
                 return;
             }
-            exact.setVisitDetails(org.smartregister.chw.kvp.util.VisitUtils.getVisitGroups(
-                    library.visitDetailsRepository().getPrEPVisitDetails(exact.getVisitId())));
-            PrEPSuppliedAppointment elapsed = PrEPSuppliedAppointment.readElapsedHistory(exact);
-            if (elapsed != null) {
-                addLiteralRow(context, layout, R.string.prep_original_appointment_window,
-                        context.getString(R.string.prep_original_appointment_window_dates,
-                                PrEPSuppliedAppointment.format(elapsed.getOriginalWindowStart()),
-                                PrEPSuppliedAppointment.format(elapsed.getOriginalWindowEnd())));
+            for (String field : LEGACY_MARP_SERVICES) {
+                captions.renderField(field, checklist -> answers.values(field, checklist),
+                        (title, labels) -> addLiteralRow(context, layout, title, String.join("\n", labels)));
             }
-            String kidney = PrEPScreeningKidneyTreatment.readRecordedChoice(exact);
-            if (kidney != null) {
-                try {
-                    JSONObject labels = new JSONObject().put("properties_file_name", "prep_screening")
-                            .put("title", "{{prep_kidney_disease_treatment}}")
-                            .put("answer", "{{prep_diabetes_" + kidney + "}}");
-                    JSONObject localized = new JSONObject(com.vijay.jsonwizard.utils.NativeFormLangUtils
-                            .getTranslatedString(labels.toString(), context));
-                    addLiteralRow(context, layout, localized.getString("title"), localized.getString("answer"));
-                } catch (JSONException e) {
-                    Timber.w(e);
-                }
-            }
-        }
-
-        private boolean renderLocalizedPrEPAnswer(Visit visit, Context context, TextView row, String field,
-                                                  String title, String previousText, Locale locale) {
-            boolean visitType = VISIT_TYPE.equals(field);
-            boolean place = PLACE.equals(field);
-            boolean kidneyDisease = KIDNEY_DISEASE.equals(field);
-            boolean otherSideEffect = OTHER_SIDE_EFFECT.equals(field);
-            boolean literalField = otherSideEffect || OTHER_STOPPING_REASON.equals(field);
-            if (!visitType && !place && !kidneyDisease && !literalField && !SIDE_EFFECTS.equals(field)
-                    && !PrEPDirectHivStop.STATUS.equals(field) && !PrEPDirectHivStop.REASON.equals(field)) {
-                return false;
-            }
-            if (!Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT.equals(visit.getVisitType())
-                    || StringUtils.isNotBlank(visit.getParentVisitID()) || StringUtils.isBlank(memberId)
-                    || !memberId.equals(visit.getBaseEntityId())
-                    || StringUtils.isBlank(visit.getVisitId()) || visit.getVisitDetails() == null) {
-                return false;
-            }
-            if (literalField) {
-                if (otherSideEffect && !getSelectedCodes(visit, SIDE_EFFECTS).contains(OTHER_EFFECT_CODE)) {
-                    return false;
-                }
-                String literal = getLiteralAnswer(visit, field);
-                if (literal == null || !NON_WHITESPACE.matcher(literal).find()) {
-                    return false;
-                }
-                row.setText(historyRowTitle(title).append(literal).append("\n"));
-                return true;
-            }
-
-            List<String> codes = getSelectedCodes(visit, field);
-            if (codes.isEmpty()) {
-                return false;
-            }
-            String bundle = "prep_initiation";
-            if (visitType || place) {
-                bundle = "prep_visit_type";
-            } else if (kidneyDisease) {
-                bundle = "prep_screening";
-            }
-            ResourceBundle captions = ResourceBundle.getBundle(bundle, locale);
-            String[] previousValues = StringUtils.split(previousText, ',');
-            SpannableStringBuilder text = historyRowTitle(title);
-            boolean localized = false;
-            for (int index = 0; index < codes.size(); index++) {
-                String code = codes.get(index);
-                String key = historyAnswerKey(field, code);
-                boolean known = key != null && captions.containsKey(key);
-                String value;
-                if (known) {
-                    value = captions.getString(key);
-                    localized = true;
-                } else {
-                    String fallback = previousValues != null && previousValues.length == codes.size()
-                            ? previousValues[index].trim() : code;
-                    value = getStringResource(context, "", fallback);
-                }
-                if (codes.size() > 1) {
-                    text.append(value + "\n", new BulletSpan(10), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                } else {
-                    text.append(value).append("\n");
-                }
-            }
-            if (localized) {
-                row.setText(text);
-            }
-            return localized;
-        }
-
-        private String historyAnswerKey(String field, String code) {
-            switch (field) {
-                case VISIT_TYPE:
-                    return VISIT_TYPE_CHOICES.contains(code) ? code : null;
-                case PLACE:
-                    return "facility".equals(code) || "community_outreach".equals(code) ? code : null;
-                case KIDNEY_DISEASE:
-                    return "treated".equals(code) || "not_treated".equals(code) || "no_disease".equals(code)
-                            ? "prep_kidney_disease_" + code : null;
-                default:
-                    return "prompt".equals(code) ? null : field + "_" + code;
-            }
-        }
-
-        private List<String> getSelectedCodes(Visit visit, String field) {
-            List<String> codes = new ArrayList<>();
-            List<VisitDetail> details = visit.getVisitDetails().get(field);
-            if (details == null) {
-                return codes;
-            }
-            for (VisitDetail detail : details) {
-                if (!isSelectedDetail(visit, field, detail)) {
-                    continue;
-                }
-                JSONArray values = getSelectedChoiceValues(visit, field, detail, details.size() == 1);
-                if (values != null) {
-                    for (int index = 0; index < values.length(); index++) {
-                        Object value = values.opt(index);
-                        if (value instanceof String && StringUtils.isNotBlank((String) value)) {
-                            codes.add(((String) value).trim());
-                        }
-                    }
-                } else if (StringUtils.isNotBlank(detail.getDetails())) {
-                    // Older rows may retain only the flattened, comma-separated codes.
-                    for (String value : detail.getDetails().split(",")) {
-                        if (StringUtils.isNotBlank(value)) {
-                            codes.add(value.trim());
-                        }
-                    }
-                }
-            }
-            return codes;
-        }
-
-        private JSONArray getSelectedChoiceValues(Visit visit, String field, VisitDetail detail, boolean singleDetail) {
-            try {
-                JSONObject observation = null;
-                if (StringUtils.isNotBlank(detail.getJsonDetails())) {
-                    observation = new JSONObject(detail.getJsonDetails());
-                } else if (singleDetail && isClientPrEPVisit(visit)) {
-                    observation = getProjectedObservation(visit, field);
-                }
-                if (observation != null && field.equals(observation.opt("formSubmissionField"))
-                        && field.equals(observation.opt("fieldCode"))) {
-                    return observation.optJSONArray("values");
-                }
-            } catch (JSONException e) {
-                Timber.w(e);
-            }
-            return null;
-        }
-
-        private String getLiteralAnswer(Visit visit, String field) {
-            String literal = isClientPrEPVisit(visit) ? getSavedAnswer(visit, field) : null;
-            List<VisitDetail> details = visit.getVisitDetails().get(field);
-            if (literal == null && StringUtils.isBlank(visit.getJson()) && details != null && details.size() == 1) {
-                VisitDetail detail = details.get(0);
-                if (isSelectedDetail(visit, field, detail) && StringUtils.isBlank(detail.getJsonDetails())) {
-                    return detail.getDetails();
-                }
-            }
-            return literal;
         }
 
         private SpannableStringBuilder historyRowTitle(String title) {
@@ -853,49 +727,66 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     .append(title, boldSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n");
         }
 
-        private void evaluateView(Context context, Map<String, String> vals, TextView tv, String valueKey, String title, String valuePrefixInStringResources) {
-            if (StringUtils.isNotBlank(getMapValue(vals, valueKey))) {
-                SpannableStringBuilder spannableStringBuilder = historyRowTitle(title);
-
-                String stringValue = getMapValue(vals, valueKey);
-                String[] stringValueArray;
-                if (PrEPScreeningWeightCriterion.FIELD.equals(valueKey)) {
-                    spannableStringBuilder.append(stringValue).append("\n");
-                } else if (PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(valueKey)) {
-                    Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
-                    String answer = ResourceBundle.getBundle("prep_screening", locale).getString("prep_hiv_" + stringValue);
-                    spannableStringBuilder.append(answer).append("\n");
-                } else if (stringValue.contains(",")) {
-                    stringValueArray = stringValue.split(",");
-                    for (String value : stringValueArray) {
-                        spannableStringBuilder.append(getStringResource(context, valuePrefixInStringResources, value.trim()) + "\n", new BulletSpan(10), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    }
-                } else {
-                    spannableStringBuilder.append(getStringResource(context, valuePrefixInStringResources, stringValue)).append("\n");
+        private void renderLegacyVisit(Visit selected, Context context, LinearLayout layout, Locale locale,
+                                       ResourceBundle history, Map<String, JSONArray> forms, MarpVisitHistory marpCaptions) {
+            Map<String, List<VisitDetail>> saved = selected.getVisitDetails();
+            if (saved == null) {
+                return;
+            }
+            for (String field : LEGACY_VISIT_FIELDS) {
+                List<VisitDetail> details = saved.get(field);
+                if (details == null || details.isEmpty()) {
+                    continue;
                 }
-                tv.setText(spannableStringBuilder);
-            } else {
-                tv.setVisibility(View.GONE);
+                if (LEGACY_MARP_SERVICES.contains(field)) {
+                    marpCaptions.renderField(field, checklist -> MarpVisitHistory.recordedAnswers(details, checklist),
+                            (title, labels) -> addLiteralRow(context, layout, title, String.join("\n", labels)));
+                    continue;
+                }
+                String title = historyCaption(context, field, locale, history);
+                if (StringUtils.isNotBlank(title)) {
+                    List<String> labels = legacyVisitLabels(field, details, forms, locale);
+                    if (!labels.isEmpty()) {
+                        addLiteralRow(context, layout, title, String.join("\n", labels));
+                    }
+                }
             }
         }
 
-
-        private String getMapValue(Map<String, String> map, String key) {
-            if (map.containsKey(key)) {
-                return map.get(key);
+        private List<String> legacyVisitLabels(String field, List<VisitDetail> details, Map<String, JSONArray> forms,
+                                               Locale locale) {
+            List<String> saved = MarpVisitHistory.recordedAnswers(details, false);
+            if (PrEPHistoryAnswers.APPOINTMENT.equals(field) || PrEPDispensing.DATE.equals(field)) {
+                return saved.stream().map(PrEPHistoryAnswers::formatDate).filter(StringUtils::isNotBlank)
+                        .collect(Collectors.toList());
             }
-            return "";
-        }
-
-        private String getStringResource(Context context, String prefix, String resourceName) {
-            int resourceId = context.getResources().
-                    getIdentifier(prefix + resourceName.trim(), "string", context.getPackageName());
-            try {
-                return context.getString(resourceId);
-            } catch (Exception e) {
-                Timber.e(e);
-                return prefix + resourceName;
+            if (PrEPDirectHivStop.STATUS.equals(field)) {
+                ResourceBundle initiation = PrEPHistoryAnswers.bundle(PrEPHistoryAnswers.INITIATION, locale);
+                return saved.stream().map(value -> "prep_status_" + value).filter(initiation::containsKey)
+                        .map(initiation::getString).collect(Collectors.toList());
             }
+            if ("substantial_criteria".equals(field)) {
+                ResourceBundle screening = PrEPHistoryAnswers.bundle(PrEPHistoryAnswers.SCREENING, locale);
+                return saved.stream().filter(value -> "yes".equals(value) || "no".equals(value))
+                        .map(value -> screening.getString("prep_hiv_" + value))
+                        .collect(Collectors.toList());
+            }
+            for (Map.Entry<String, JSONArray> form : forms.entrySet()) {
+                JSONArray fields = form.getValue();
+                for (int i = 0; i < fields.length(); i++) {
+                    JSONObject definition = fields.optJSONObject(i);
+                    JSONArray options = definition == null ? null : definition.optJSONArray("options");
+                    if (options != null && field.equals(definition.optString("key"))) {
+                        ResourceBundle captions = PrEPHistoryAnswers.bundle(form.getKey(), locale);
+                        Map<String, String> choices = PrEPHistoryAnswers.choiceCaptions(options, captions);
+                        List<String> values = "check_box".equals(definition.optString("type"))
+                                ? MarpVisitHistory.recordedAnswers(details, true) : saved;
+                        return values.stream().map(value -> choices.getOrDefault(value, value))
+                                .filter(StringUtils::isNotBlank).distinct().collect(Collectors.toList());
+                    }
+                }
+            }
+            return saved;
         }
     }
 }

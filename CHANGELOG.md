@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Show localized errors for future PrEP HIV-test and oral dispensing date attempts, and distinguish missing CTC IDs from malformed IDs in MARP HTS and PrEP Screening (Facility #363, #370 and #380, UCSW-539).
+
+- Apply the approved prevention, PrEP dispensing and first HIV care confirmation counts to the MARPs monthly report (UCSW-540).
+
+- Update the MARPs monthly report to the October indicator layout, with bilingual labels, separate population bands and explicit unavailable indicators (UCSW-540).
+
+- Preserve entered PrEP blood pressure answers when the provider corrects a transient invalid glucose reading (Facility #389, UCSW-538).
+
+- Keep a first Facility PrEP visit in draft until Screening has been saved (UCSW-539).
+
+- Keep the PrEP Submit button functional when required HIV testing is declined and both refill cards are disabled (Facility #354, UCSW-539).
+
+- Retain the selected Missed Appointments month and replace the rows on Refresh (Facility #359, UCSW-504 and UCSW-539).
+
+- Record the HIV-positive closure on ordinary Submit for a Returning PrEP client with verified prior supply (Facility #355 and #365, UCSW-539).
+
+- Apply the low-clearance PrEP Initiation restriction when a returned result belongs to an original pending specimen retained through a processed History amendment (Facility #352, UCSW-539).
+
+- Process a PrEP History amendment with its original documented pending creatinine specimen and keep the original specimen and companion (Facility #342 and #389, UCSW-539).
+
+- Carry a recorded Other Services None selection from completed same-day MARP into PrEP independently of referrals (Facility #361, UCSW-539).
+
+- Open PrEP Visit History on Android with an ICU-compatible translation token delimiter (Facility #358, #372–374, #378 and #389, UCSW-539).
+
+- Keep the live PrEP Screening notice consistent with the saved serum creatinine decision when a high glucose reading is present (Facility #349, #352 and #386, UCSW-539).
+
+- Require a saved supply status before using a projection-only PrEP appointment for Due, Overdue and Missed Appointments (Facility #359, UCSW-539).
+
+- Reopen saved diabetes and blood pressure answers in PrEP Screening Edit and display the recorded systolic and diastolic values in selected Visit History (Facility #389, UCSW-538).
+
+- Validate systolic and diastolic readings in both PrEP Screening paths, with localized errors and the existing blood pressure warning thresholds (Facility #385, UCSW-533).
+
+- Ask about pregnancy and breastfeeding once in PrEP Visit Type. Use the saved Visit Type answer in Initiation and retain older coded answers in History (Facility #368, UCSW-530).
+
+- Carry a documented same-day MARP HIV test date into editable PrEP Screening, reject future dates, and ask about LEN availability while preserving stored stock-out codes (Facility #363, UCSW-528).
+
+- Choose the oral PrEP next visit in Initiation using a localized four-day calendar and weekday display (Facility #371, UCSW-526).
+
+- Carry confirmed pills left into the four-day oral PrEP appointment window and save the applicable fewer-pills reason (Facility #370, UCSW-525).
+
+- Correct the PrEP profile back caption and use the same English breastfeeding wording in PrEP Registration and MARP (Facility #377, UCSW-520).
+
+- Show bilingual waiting and missing collection date labels for pending PrEP hepatitis results while retaining the selected specimen and Record Results action (Facility #375, UCSW-521).
+
+- Validate Oral TDF/FTC days and pills dispensed, including the weekend or public-holiday confirmation and editable one-pill-per-day default (Facility #369, UCSW-522).
+
+- Save PrEP Not initiated directly from the reasons screen, show a localized error when no reason is selected, and allow visit Submit without Other Services for that decision (Facility #367, UCSW-519).
+
+- Carry same-day MARP pregnancy and hepatitis answers into PrEP Visit Type and Screening. Refresh carried answers after a MARP correction while preserving provider changes and historical codes (Facility #361, UCSW-516).
+
+
+- Carry referrals from the same completed MARP visit day into PrEP Other Services and filter current education and referral options before applying suggestions. Preserve provider choices and historical codes (Facility #360 and #362, UCSW-495 and UCSW-500).
+
+- Use the agreed English and Kiswahili captions on the active PrEP HIV-positive closure action (Facility #355, UCSW-498).
+
+- Keep PrEP clients due for required HIV testing without booking a refill. Read the confirmed HIV result when determining who can receive further PrEP services (Facility #354–355, UCSW-498).
+
+- Use accepted PrEP visits for the Initiation status options, profile badge, register and monthly Missed Appointments Report. Stop follow-up after Discontinued and use the new appointment after Re-start (Facility #359, #364–366, UCSW-498).
+
+- Update MARP register pagination after initial enrolment and when the list reaches a new page (Facility #384, UCSW-512).
+
+- Treat 35 kg as meeting the PrEP Screening weight criterion and clarify the underweight message in English and Kiswahili (Facility #345–346, UCSW-513).
+
+- Warn next to verified PrEP creatinine clearance below 60 mL/min and require a new injectable route choice when a saved Oral selection becomes ineligible (Facility #352, UCSW-511).
+
+- Show the selected PrEP creatinine specimen’s original serum units, clearance, status and verified dates in localized Test Results cards (Facility #350, UCSW-502).
+
+- Reuse dated, verified serum creatinine results in later PrEP Screening and show localized diabetes reminders for overdue results (Facility #349, UCSW-508).
+
+- Keep PrEP kidney screening available for clients taking medicines that affect the kidneys. Use localized reminders in Screening and Oral Initiation while retaining verified low-clearance restrictions (Facility #348, UCSW-503).
+
+- Validate PrEP Screening serum creatinine against the selected unit, recheck the reading after a unit change, and show localized errors (Facility #347, UCSW-501).
+
+- Capture known kidney disease and serum creatinine in PrEP Screening, calculate read-only clearance, and show the applicable Oral reminder and recorded laboratory units (Facility #346, UCSW-499).
+
+- Ask for the client's weight before the kidney questions in PrEP Screening and accept 10–300 kg with localized validation (Facility #345, UCSW-496).
+
 - Enforce one pending PrEP creatinine specimen across visits and sync replay. Keep exact Test Results reconciliation for historical duplicates and commit loss and replacement together (Facility #342, UCSW-490).
 
 - Require an explicit disposition for a pending creatinine specimen in PrEP Screening. Record the returned result and its date, keep waiting specimens open, or close a lost specimen with an optional replacement (UCSW-490, Facility #342).

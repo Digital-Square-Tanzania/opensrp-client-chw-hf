@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.os.Bundle;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 
 import com.vijay.jsonwizard.constants.JsonFormConstants;
 import com.vijay.jsonwizard.domain.Form;
@@ -41,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TimeZone;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import timber.log.Timber;
 
@@ -144,7 +146,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
 
     @Override
     public void startForm(BaseKvpVisitAction action) {
-        if (saving) {
+        if (saving || !action.isEnabled()) {
             return;
         }
         pendingPreparedForm = null;
@@ -216,20 +218,26 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
                 });
             } else if (screening) {
                 startPreparedScreening(action, jsonForm);
-            } else if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
-                    && !getIntent().getBooleanExtra(HISTORY_EDIT, false)) {
+            } else if (!getIntent().getBooleanExtra(HISTORY_EDIT, false)
+                    && (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
+                        || Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName))) {
                 pendingPreparedForm = jsonForm;
-                visitInteractor.prepareInitiationLaunch(action, jsonForm, launchForm -> {
+                Consumer<JSONObject> onReady = launchForm -> {
                     if (pendingPreparedForm != jsonForm || saving || isFinishing() || isDestroyed()) {
                         return;
                     }
                     pendingPreparedForm = null;
                     if (launchForm == null || actionList.get(action.getTitle()) != action) {
-                        reportPreparedFormError(formName, new IllegalStateException("PrEP Initiation selection changed"));
+                        reportPreparedFormError(formName, new IllegalStateException("PrEP card selection changed"));
                         return;
                     }
                     launchPreparedForm(formName, action.getTitle(), launchForm);
-                });
+                };
+                if (Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)) {
+                    visitInteractor.prepareVisitTypeLaunch(action, jsonForm, onReady);
+                } else {
+                    visitInteractor.prepareInitiationLaunch(action, jsonForm, onReady);
+                }
             } else {
                 launchPreparedForm(formName, action.getTitle(), jsonForm);
             }
@@ -449,7 +457,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
 
     @Override
     public void submitVisit() {
-        if (saving || !visitTypeComplete()) {
+        if (!canSubmit()) {
             return;
         }
         pendingPreparedForm = null;
@@ -485,7 +493,9 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         saving = false;
         redrawVisitUI();
         displayProgressBar(false);
-        if (outcome == SaveOutcome.INITIATION_REQUIRED) {
+        if (outcome == SaveOutcome.SCREENING_REQUIRED) {
+            displayToast(getString(R.string.prep_save_screening_before_submit));
+        } else if (outcome == SaveOutcome.INITIATION_REQUIRED) {
             displayToast(getString(R.string.prep_save_initiation_before_submit));
         } else if (outcome == SaveOutcome.OTHER_SERVICES_REQUIRED) {
             displayToast(getString(R.string.prep_save_other_services_before_submit));
@@ -505,6 +515,8 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
             showAppointmentMessage("prep_stock_out_referral_required");
         } else if (outcome == SaveOutcome.STOCK_OUT_DATE_REQUIRED) {
             showAppointmentMessage("next_visit_date_future");
+        } else if (outcome == SaveOutcome.HIV_TEST_DATE_FUTURE) {
+            displayToast(getString(R.string.prep_hiv_actual_test_date_future));
         } else if (outcome == SaveOutcome.CREATININE_PENDING_EXISTS) {
             displayToast(getString(R.string.prep_creatinine_pending_exists));
         } else if (outcome == SaveOutcome.CREATININE_DAY_OCCUPIED) {
@@ -548,10 +560,19 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         return action != null && action.getActionStatus() == BaseKvpVisitAction.Status.COMPLETED;
     }
 
+    private boolean canSubmit() {
+        return !saving && visitTypeComplete() && visitInteractor != null && !visitInteractor.isInitialScreeningRequired();
+    }
+
     @Override
     public void redrawVisitUI() {
         super.redrawVisitUI();
-        tvSubmit.setEnabled(!saving && visitTypeComplete());
+        // Disabled refill cards can accompany a valid Screening-only submission.
+        boolean canSubmit = canSubmit();
+        tvSubmit.setEnabled(canSubmit);
+        tvSubmit.setOnClickListener(canSubmit ? this : null);
+        tvSubmit.setTextColor(ContextCompat.getColor(this,
+                canSubmit ? org.smartregister.chw.kvp.R.color.white : org.smartregister.chw.kvp.R.color.light_grey));
     }
 
     @Override

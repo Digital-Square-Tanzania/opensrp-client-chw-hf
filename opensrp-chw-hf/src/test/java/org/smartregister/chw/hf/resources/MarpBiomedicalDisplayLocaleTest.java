@@ -50,6 +50,7 @@ import org.smartregister.chw.hf.actionhelper.kvp.KvpHealthEducationHelper;
 import org.smartregister.chw.hf.activity.KvpBehavioralServiceActivity;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
 import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
+import org.smartregister.chw.hf.activity.MarpHealthEducationFormActivity;
 import org.smartregister.chw.hf.interactor.KvpBioMedicalServiceInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
@@ -411,8 +412,8 @@ public class MarpBiomedicalDisplayLocaleTest {
                 .withHelper(new KvpHealthEducationHelper())
                 .withFormName("kvp_health_education")
                 .build();
-        try (ActivityController<FamilyWizardFormActivity> controller =
-                     open(behavioral, action, FamilyWizardFormActivity.class)) {
+        try (ActivityController<MarpHealthEducationFormActivity> controller =
+                     open(behavioral, action, MarpHealthEducationFormActivity.class)) {
             FamilyWizardFormActivity form = controller.get();
             assertSaveError(form, topicField, requiredChoice);
             for (String topic : topics) {

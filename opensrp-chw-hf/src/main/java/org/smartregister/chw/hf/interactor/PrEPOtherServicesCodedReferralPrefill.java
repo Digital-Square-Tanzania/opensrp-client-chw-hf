@@ -1,8 +1,13 @@
 package org.smartregister.chw.hf.interactor;
 
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT;
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT;
+import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT;
 
 import android.content.Context;
+
+import com.google.gson.JsonParser;
 
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
@@ -12,23 +17,28 @@ import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
+import org.smartregister.util.JsonFormUtils;
 import org.smartregister.util.LangUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.TimeZone;
+import java.util.function.Function;
 
 final class PrEPOtherServicesCodedReferralPrefill {
     private static final String SOURCE_REFERRALS = "other_services_referrals_provided";
     private static final String DESTINATION_REFERRALS = "services_and_referral";
     private static final String DESTINATION_REFERRAL_OTHER = "services_and_referral_other";
     private static final String DESTINATION_VACCINATION = "vaccination";
+    private static final String NONE = "none";
     private static final List<String> CODED_REFERRALS =
             Arrays.asList("psychosocial", "legal_service", "iga1", "sti", "rch");
     private static final Map<String, String> LOCALIZED_CAPTION_KEYS;
@@ -44,6 +54,96 @@ final class PrEPOtherServicesCodedReferralPrefill {
     }
 
     private PrEPOtherServicesCodedReferralPrefill() {
+    }
+
+    static Calendar referralDay(Date serviceDate) {
+        if (serviceDate == null) {
+            return null;
+        }
+        Calendar day = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        day.setTime(serviceDate);
+        return day;
+    }
+
+    static Visit latestCompletedSource(Function<String, List<Visit>> visitsByType, String clientId,
+                                       Calendar serviceDay) {
+        if (StringUtils.isBlank(clientId) || serviceDay == null) {
+            return null;
+        }
+        return hasSubmittedCards(visitsByType, clientId, serviceDay, KVP_OTHER_SERVICE_VISIT)
+                ? latestSubmittedCard(visitsByType.apply(KVP_OTHER_SERVICE_VISIT),
+                        clientId, KVP_OTHER_SERVICE_VISIT, serviceDay) : null;
+    }
+
+    static Visit latestCompletedBiomedical(Function<String, List<Visit>> visitsByType, String clientId,
+                                             Calendar serviceDay) {
+        return serviceDay != null && hasSubmittedCards(visitsByType, clientId, serviceDay, KVP_BIO_MEDICAL_SERVICE_VISIT)
+                ? latestSubmittedCard(visitsByType.apply(KVP_BIO_MEDICAL_SERVICE_VISIT),
+                        clientId, KVP_BIO_MEDICAL_SERVICE_VISIT, serviceDay) : null;
+    }
+
+    private static boolean hasSubmittedCards(Function<String, List<Visit>> visitsByType, String clientId,
+                                              Calendar serviceDay, String remainingType) {
+        // Verify each card against its saved event and the selected clinical day.
+        for (String type : Arrays.asList(KVP_BIO_MEDICAL_SERVICE_VISIT, KVP_BEHAVIORAL_SERVICE_VISIT,
+                KVP_STRUCTURAL_SERVICE_VISIT, KVP_OTHER_SERVICE_VISIT)) {
+            if (!remainingType.equals(type) && visitsByType.apply(type).stream().noneMatch(
+                    visit -> submittedEvent(visit, clientId, type, serviceDay) != null)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Visit latestSubmittedCard(List<Visit> visits, String clientId, String type, Calendar serviceDay) {
+        Visit latest = null;
+        Date latestSave = null;
+        boolean tied = false;
+        for (Visit visit : visits) {
+            Event event = submittedEvent(visit, clientId, type, serviceDay);
+            if (event == null) {
+                continue;
+            }
+            // Downloading an event creates a new local row timestamp. Compare clinical event
+            // revisions after the service-day check so downloads cannot outrank later saves.
+            Date saved = event.getDateEdited() != null ? event.getDateEdited() : event.getDateCreated();
+            if (saved == null) {
+                saved = visit.getDate();
+            }
+            int order = latestSave == null ? 1 : saved.compareTo(latestSave);
+            if (order == 0) {
+                order = visit.getDate().compareTo(latest.getDate());
+            }
+            if (order > 0) {
+                latest = visit;
+                latestSave = saved;
+                tied = false;
+            } else if (order == 0) {
+                tied = true;
+            }
+        }
+        return tied ? null : latest;
+    }
+
+    private static Event submittedEvent(Visit visit, String clientId, String type, Calendar serviceDay) {
+        if (visit == null || !clientId.equals(visit.getBaseEntityId()) || !type.equals(visit.getVisitType())
+                || !MarpVisitStatus.isOnDate(visit.getDate(), serviceDay)
+                || StringUtils.isAnyBlank(visit.getVisitId(), visit.getFormSubmissionId())) {
+            return null;
+        }
+        Event event = MarpPepVisitInteractor.readEvent(visit);
+        if (event == null || event.getObs() == null || event.getObs().isEmpty() || event.getEventDate() == null
+                || !clientId.equals(event.getBaseEntityId()) || !type.equals(event.getEventType())
+                || !visit.getFormSubmissionId().equals(event.getFormSubmissionId())) {
+            return null;
+        }
+        if (MarpVisitStatus.isOnDate(event.getEventDate(), serviceDay)) {
+            return event;
+        }
+        // Legacy MARP rows can encode local wall time with a literal Z. Admit that format
+        // only when the wire value exactly matches how the stored service instant was encoded.
+        return JsonFormUtils.gson.toJsonTree(visit.getDate()).equals(
+                JsonParser.parseString(visit.getJson()).getAsJsonObject().get("eventDate")) ? event : null;
     }
 
     // Call with the prepared, unanswered referral field on an unsaved card after the completed-day check.
@@ -63,6 +163,11 @@ final class PrEPOtherServicesCodedReferralPrefill {
         }
 
         List<Object> answers = exactReferralValues(event.getObs());
+        if (answers.contains(NONE)) {
+            return hasEditableOption(prepared, NONE)
+                    ? Collections.singletonMap(DESTINATION_REFERRALS, detail(DESTINATION_REFERRALS, NONE))
+                    : Collections.emptyMap();
+        }
         List<String> codes = new ArrayList<>();
         for (String code : CODED_REFERRALS) {
             if (answers.contains(code) && hasEditableOption(prepared, code)) {

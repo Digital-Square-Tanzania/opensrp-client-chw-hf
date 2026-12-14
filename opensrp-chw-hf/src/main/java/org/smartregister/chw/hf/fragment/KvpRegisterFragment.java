@@ -1,9 +1,14 @@
 package org.smartregister.chw.hf.fragment;
 
+import android.database.Cursor;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 
 import androidx.core.content.ContextCompat;
+import androidx.loader.app.LoaderManager;
+import androidx.loader.content.CursorLoader;
+import androidx.loader.content.Loader;
 import androidx.recyclerview.widget.DividerItemDecoration;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -54,6 +59,61 @@ public class KvpRegisterFragment extends CoreKvpRegisterFragment {
         clientAdapter = new RecyclerViewPaginatedAdapter(null, provider, context().commonrepository(tablename));
         clientAdapter.setCurrentlimit(20);
         clientsView.setAdapter(clientAdapter);
+    }
+
+    @Override
+    public Loader<Cursor> onCreateLoader(int id, Bundle args) {
+        if (id != LOADER_ID) {
+            return super.onCreateLoader(id, args);
+        }
+        if (args != null) {
+            clientAdapter.setCurrentoffset(0);
+        }
+        // Reuse Core's page query without its separate count. Fill the cursor on the worker
+        // so the rows and their total are available before the UI binds the footer.
+        CursorLoader pageQuery = (CursorLoader) super.onCreateLoader(id, null);
+        return new CursorLoader(requireContext()) {
+            @Override
+            public Cursor loadInBackground() {
+                Cursor page = pageQuery.loadInBackground();
+                if (page != null) {
+                    try {
+                        page.getCount();
+                    } catch (RuntimeException e) {
+                        page.close();
+                        throw e;
+                    }
+                }
+                return page;
+            }
+        };
+    }
+
+    @Override
+    public void onLoadFinished(Loader<Cursor> loader, Cursor cursor) {
+        if (cursor != null && cursor.moveToFirst()) {
+            clientAdapter.setTotalcount(cursor.getInt(cursor.getColumnIndexOrThrow(
+                    MarpRegisterFragmentModel.PAGE_TOTAL_COLUMN)));
+        } else if (cursor != null && clientAdapter.hasPreviousPage()) {
+            // The last page may disappear when the register changes.
+            showProgressView();
+            clientAdapter.swapCursor(null);
+            filterandSortExecute(countBundle());
+            return;
+        } else {
+            clientAdapter.setTotalcount(0);
+        }
+        super.onLoadFinished(loader, cursor);
+        setTotalPatients();
+    }
+
+    public void refreshAfterEnrollment() {
+        if (getView() != null) {
+            Loader<Cursor> loader = LoaderManager.getInstance(this).getLoader(LOADER_ID);
+            if (loader != null) {
+                loader.onContentChanged();
+            }
+        }
     }
 
     @Override

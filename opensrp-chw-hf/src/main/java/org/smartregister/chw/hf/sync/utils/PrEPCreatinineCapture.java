@@ -1,14 +1,21 @@
 package org.smartregister.chw.hf.sync.utils;
 
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_RAW;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.RECORDED_UNIT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult.SERUM_UNIT;
+
 import android.content.Context;
+import android.database.Cursor;
 
 import com.vijay.jsonwizard.utils.NativeFormLangUtils;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.LocalDate;
+import org.joda.time.Years;
 import org.joda.time.format.DateTimeFormat;
 import org.joda.time.format.DateTimeFormatter;
+import org.joda.time.format.ISODateTimeFormat;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -24,6 +31,7 @@ import java.util.Set;
 /** Validates ordinary Screening capture before it can become a persisted specimen input. */
 public final class PrEPCreatinineCapture {
     public static final String COLLECTION_DAY = "prep_crcl_collection_day";
+    public static final String COLLECTION_DAY_FUTURE_ERROR = "prep_crcl_collection_day_future";
     static final String DOCUMENTED = "prep_crcl_collection_documented";
     public static final String CLEARANCE = "prep_crcl_canonical_ml_min";
     static final String RESULT_AGE = "prep_crcl_result_age";
@@ -40,23 +48,28 @@ public final class PrEPCreatinineCapture {
     static final String DISPOSITION = "prep_crcl_pending_disposition";
     static final String NEW_SAMPLE = "prep_crcl_new_sample_today";
     static final String RESULT_DATE = "prep_crcl_result_day";
+    public static final String KNOWN_KIDNEY_DISEASE = "prep_known_kidney_disease";
+    public static final String SERUM_SCREENING = "prep_crcl_serum_screening";
     private static final String TESTED = "tested_crcl";
     private static final String GIVEN = "crcl_result_given";
     private static final List<String> RESULT_INPUTS = List.of(METHOD, "prep_crcl_lab_ml_min",
-            "prep_crcl_serum_unit", "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl");
+            SERUM_UNIT, "prep_crcl_serum_umol_l", "prep_crcl_serum_mg_dl");
     private static final DateTimeFormatter PICKER_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
 
     private PrEPCreatinineCapture() {
     }
 
-    public static void prepareLaunch(JSONObject form, SQLiteDatabase db, String clientId, Event saved, Context context)
-            throws JSONException {
+    public static void prepareLaunch(JSONObject form, SQLiteDatabase db, String clientId, Event saved,
+                                     LocalDate visitDay, Context context) throws JSONException {
         JSONObject global = form.getJSONObject("global");
         if (!global.optBoolean("prep_crcl_numeric")) {
             return;
         }
         List<PrEPCreatinineSpecimens.State> pending = PrEPCreatinineSpecimens.pending(db, clientId);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JsonFormUtils.getFieldJSONObject(fields, COLLECTION_DAY)
+                .put("max_date", PICKER_DATE.print(visitDay))
+                .put(COLLECTION_DAY_FUTURE_ERROR, translated(context, COLLECTION_DAY_FUTURE_ERROR));
         String savedDisposition = answer(saved, DISPOSITION);
         String savedTarget = "lost".equals(savedDisposition) ? answer(saved, PrEPCreatinineLoss.LOST)
                 : answer(saved, TARGET);
@@ -72,7 +85,9 @@ public final class PrEPCreatinineCapture {
         for (String key : List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE)) {
             clearValue(fields, key);
         }
-        prepareInputs(global, fields, changedSpecimen ? null : saved);
+        global.put(SERUM_SCREENING, true);
+        prepareKidneyQuestions(fields, context);
+        prepareInputs(global, fields, changedSpecimen ? null : saved, db, clientId, visitDay);
         if (pending.size() > 1 || untracked) {
             global.put(PENDING_MODE, "multiple");
             if (untracked && pending.isEmpty()) {
@@ -80,6 +95,13 @@ public final class PrEPCreatinineCapture {
                         .put("text", translated(context, "prep_crcl_use_profile_unverified"));
             }
             return;
+        }
+        if (single == null && PrEPScreeningCreatinineResult.isSerum(global.optString(ENTRY_METHOD))) {
+            JSONObject resultDay = JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE);
+            resultDay.remove("v_required");
+            if (!changedSpecimen) {
+                resultDay.put("value", answer(saved, RESULT_DATE));
+            }
         }
         if (single != null) {
             global.put(PENDING_MODE, "single").put(OPENED_REVISION, single.selection.revision)
@@ -108,15 +130,33 @@ public final class PrEPCreatinineCapture {
         }
     }
 
-    private static void prepareInputs(JSONObject global, JSONArray fields, Event saved) throws JSONException {
+    private static void prepareKidneyQuestions(JSONArray fields, Context context) throws JSONException {
+        JSONObject tested = JsonFormUtils.getFieldJSONObject(fields, TESTED);
+        tested.put("label", translated(context, "prep_kidney_screening"));
+        tested.getJSONArray("options").getJSONObject(0).put("text", translated(context, "prep_kidney_screened"));
+        tested.getJSONArray("options").getJSONObject(1).put("text", translated(context, "prep_kidney_not_screened"));
+    }
+
+    private static void prepareInputs(JSONObject global, JSONArray fields, Event saved, SQLiteDatabase db,
+                                      String clientId, LocalDate visitDay) throws JSONException {
         boolean hasResult = "yes".equals(answer(saved, TESTED)) && "yes".equals(answer(saved, GIVEN));
         String savedMethod = hasResult ? answer(saved, METHOD) : null;
-        boolean serum = "serum".equals(savedMethod);
-        global.put(ENTRY_METHOD, serum ? "serum" : "lab");
+        String method = "lab".equals(savedMethod) || PrEPScreeningCreatinineResult.isSerum(savedMethod)
+                ? savedMethod : PrEPScreeningCreatinineResult.SCREENING_SERUM;
+        global.put(ENTRY_METHOD, method);
+        boolean serum = PrEPScreeningCreatinineResult.isSerum(savedMethod);
         if (serum) {
+            String unit = answer(saved, SERUM_UNIT);
+            String rawField = PrEPScreeningCreatinineResult.rawField(unit);
+            if (rawField != null) {
+                global.put(RECORDED_UNIT, unit);
+                global.put(RECORDED_RAW, answer(saved, rawField));
+            }
             global.put("prep_crcl_age", answer(saved, RESULT_AGE));
             global.put("prep_crcl_sex", answer(saved, RESULT_SEX));
             global.put(SERUM_WEIGHT, serumWeight(answer(saved, RESULT_WEIGHT), answer(saved, "client_weight")));
+        } else if (PrEPScreeningCreatinineResult.SCREENING_SERUM.equals(method)) {
+            prepareRegisteredInputs(global, db, clientId, visitDay);
         }
         for (int index = fields.length() - 1; index >= 0; index--) {
             JSONObject field = fields.getJSONObject(index);
@@ -129,6 +169,46 @@ public final class PrEPCreatinineCapture {
                 field.put("value", matchingMethod ? answer(saved, key) : null);
             }
         }
+    }
+
+    private static void prepareRegisteredInputs(JSONObject global, SQLiteDatabase db, String clientId,
+                                                LocalDate visitDay) throws JSONException {
+        try (Cursor cursor = db.rawQuery("SELECT dob, gender FROM ec_family_member WHERE base_entity_id = ?",
+                new String[]{clientId})) {
+            if (!cursor.moveToFirst()) {
+                return;
+            }
+            String dob = cursor.getString(0);
+            String sex = cursor.getString(1);
+            if (cursor.moveToNext() || dob == null || !dob.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T.*)?")) {
+                return;
+            }
+            LocalDate birthDay = ISODateTimeFormat.dateOptionalTimeParser().withOffsetParsed()
+                    .parseDateTime(dob).toLocalDate();
+            if (!birthDay.isAfter(visitDay)) {
+                global.put("prep_crcl_age", Integer.toString(Years.yearsBetween(birthDay, visitDay).getYears()));
+                global.put("prep_crcl_sex", sex);
+            }
+        } catch (IllegalArgumentException invalidRegistrationDate) {
+            // A malformed registration date cannot be used as a calculation input.
+        }
+    }
+
+    public static String oralReminder(Event screening) {
+        String kidney = answer(screening, KNOWN_KIDNEY_DISEASE);
+        boolean knownDisease = "yes".equals(kidney);
+        boolean medicines = "no".equals(kidney) && "yes".equals(answer(screening, "nephrotoxic_drugs"));
+        if (!knownDisease && !medicines) {
+            return "";
+        }
+        String tested = answer(screening, TESTED);
+        if ("no".equals(tested)) {
+            return knownDisease ? "not_screened" : "medicines_not_screened";
+        }
+        if ("yes".equals(tested) && "no".equals(answer(screening, GIVEN))) {
+            return knownDisease ? "pending" : "medicines_pending";
+        }
+        return "";
     }
 
     static String serumWeight(String savedWeight, String visitWeight) {
@@ -154,7 +234,8 @@ public final class PrEPCreatinineCapture {
             return revision != null && !revision.isEmpty() && "returned".equals(disposition);
         }
         return (mode == null || mode.isEmpty()) && "yes".equals(tested) && "yes".equals(given)
-                && ("no_disease".equals(kidney) || "treated".equals(kidney)) && "no".equals(nephrotoxicDrugs);
+                && ("yes".equals(kidney) || "no".equals(kidney)
+                    || ("no_disease".equals(kidney) || "treated".equals(kidney)) && "no".equals(nephrotoxicDrugs));
     }
 
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
@@ -168,10 +249,30 @@ public final class PrEPCreatinineCapture {
             return;
         }
         String mode = global.optString(PENDING_MODE);
+        String request = answer(card, PrEPCreatinineReuse.REQUEST);
+        boolean reuse = "no".equals(request) && answer(card, PrEPCreatinineReuse.REUSED) != null;
+        boolean clinicianCollection = "yes".equals(request) && !global.optString("prep_crcl_prior_revision").isEmpty();
         boolean single = "single".equals(mode);
         String tested = answer(card, TESTED);
-        String nephrotoxic = answer(card, "nephrotoxic_drugs");
-        boolean captureAllowed = !"not_treated".equals(answer(card, "kidney_disease")) && !"yes".equals(nephrotoxic);
+        if (clinicianCollection && mode.isEmpty()) {
+            tested = "yes";
+            changed.add(TESTED);
+            card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField()));
+            addCoded(card, TESTED, tested);
+        } else if (reuse) {
+            changed.addAll(List.of(TESTED, "crcl_test_date", "crcl_results"));
+            card.getObs().removeIf(obs -> List.of(TESTED, "crcl_test_date", "crcl_results")
+                    .contains(obs.getFormSubmissionField()));
+            tested = null;
+        }
+        boolean serumScreening = global.optBoolean(SERUM_SCREENING);
+        boolean captureAllowed = serumScreening || (!"yes".equals(answer(card, "nephrotoxic_drugs"))
+                && !"not_treated".equals(answer(card, "kidney_disease")));
+        if (serumScreening) {
+            // A retained treatment code belongs to the earlier observation.
+            changed.remove("kidney_disease");
+            card.getObs().removeIf(obs -> "kidney_disease".equals(obs.getFormSubmissionField()));
+        }
         String disposition = single ? answer(card, DISPOSITION) : null;
         boolean returned = "returned".equals(disposition);
         boolean lost = "lost".equals(disposition);
@@ -180,9 +281,12 @@ public final class PrEPCreatinineCapture {
         }
         PrEPCreatinineLoss.clearDerivedActions(card, changed);
         changed.addAll(List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE));
+        boolean freshResult = !single && captureAllowed && mode.isEmpty() && "yes".equals(tested)
+                && "yes".equals(answer(card, GIVEN));
         card.getObs().removeIf(obs -> (!single && DISPOSITION.equals(obs.getFormSubmissionField()))
                 || (!lost && NEW_SAMPLE.equals(obs.getFormSubmissionField()))
-                || (!returned && RESULT_DATE.equals(obs.getFormSubmissionField())));
+                || (!returned && !freshResult
+                        && RESULT_DATE.equals(obs.getFormSubmissionField())));
         boolean ordinaryCapture = mode.isEmpty() && captureAllowed && "yes".equals(tested);
         boolean screened = single && !lost || ordinaryCapture;
         if (!ordinaryCapture && "yes".equals(tested)) {
@@ -272,7 +376,7 @@ public final class PrEPCreatinineCapture {
             add(card, COLLECTION_DAY, PICKER_DATE.print(LocalDate.parse(day)));
         }
         if ("yes".equals(given)) {
-            if (returned) {
+            if (returned || answer(card, RESULT_DATE) != null) {
                 resultDay(answer(card, RESULT_DATE), day, clinicDay);
             }
             String method = global.optString(ENTRY_METHOD, "lab");
@@ -281,7 +385,7 @@ public final class PrEPCreatinineCapture {
                 throw new IllegalArgumentException("The returned creatinine method differs from the prepared card");
             }
             changed.addAll(RESULT_INPUTS);
-            boolean serum = "serum".equals(method);
+            boolean serum = PrEPScreeningCreatinineResult.isSerum(method);
             card.getObs().removeIf(obs -> {
                 String field = obs.getFormSubmissionField();
                 return METHOD.equals(field) || serum && "prep_crcl_lab_ml_min".equals(field)
@@ -291,8 +395,18 @@ public final class PrEPCreatinineCapture {
             String age = global.optString("prep_crcl_age");
             String sex = global.optString("prep_crcl_sex");
             String visitWeight = answer(card, "client_weight");
-            String weight = global.optString(SERUM_WEIGHT, visitWeight);
-            String unit = answer(card, "prep_crcl_serum_unit");
+            String weight = PrEPScreeningCreatinineResult.SCREENING_SERUM.equals(method)
+                    ? visitWeight : global.optString(SERUM_WEIGHT, visitWeight);
+            String unit = answer(card, SERUM_UNIT);
+            if (serum) {
+                String activeRaw = PrEPScreeningCreatinineResult.rawField(unit);
+                if (activeRaw == null || !PrEPScreeningCreatinineResult.acceptsScreeningReading(unit,
+                        answer(card, activeRaw), global.optString(RECORDED_UNIT), global.optString(RECORDED_RAW))) {
+                    throw new IllegalArgumentException("A serum creatinine reading in the selected unit's range is required");
+                }
+                String inactiveRaw = "umol_l".equals(unit) ? "prep_crcl_serum_mg_dl" : "prep_crcl_serum_umol_l";
+                card.getObs().removeIf(obs -> inactiveRaw.equals(obs.getFormSubmissionField()));
+            }
             String umol = answer(card, "prep_crcl_serum_umol_l");
             String mg = answer(card, "prep_crcl_serum_mg_dl");
             String clearance = PrEPScreeningCreatinineResult.canonicalClearance(method, lab, age, sex, weight,
@@ -304,7 +418,7 @@ public final class PrEPCreatinineCapture {
             add(card, METHOD, method);
             add(card, CLEARANCE, clearance);
             add(card, OUTCOME, outcome);
-            if ("serum".equals(method)) {
+            if (serum) {
                 add(card, RESULT_AGE, age);
                 add(card, RESULT_SEX, sex);
                 if (!weight.equals(visitWeight)) {
@@ -314,13 +428,21 @@ public final class PrEPCreatinineCapture {
         }
     }
 
+    public static boolean hasCapturedLowSerumClearance(Event screening) {
+        return "yes".equals(answer(screening, CAPTURE)) && "yes".equals(answer(screening, GIVEN))
+                && PrEPScreeningCreatinineResult.isSerum(answer(screening, METHOD))
+                && "below_60".equals(answer(screening, OUTCOME));
+    }
+
     public static void preserveHistory(Event card, Set<String> changed, Event previous) {
         Set<String> fields = Set.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE, PrEPCreatinineLoss.LOST,
                 PrEPCreatinineLoss.REPLACE, PrEPCreatinineLoss.DAY);
         changed.removeAll(fields);
         card.getObs().removeIf(obs -> obs.getFormSubmissionField() != null && fields.contains(obs.getFormSubmissionField()));
-        if (answer(previous, DISPOSITION) != null) {
-            // A History correction can update other screening answers without rewriting the specimen result.
+        boolean ownsPendingCapture = isNewCapture(answer(previous, CAPTURE), answer(previous, TARGET))
+                && "no".equals(answer(previous, GIVEN));
+        if (ownsPendingCapture || answer(previous, DISPOSITION) != null) {
+            // History retains the exact collected specimen even when the result fields are hidden.
             Set<String> capture = new java.util.HashSet<>(RESULT_INPUTS);
             capture.addAll(List.of(TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, CAPTURE, TARGET, CLEARANCE,
                     OUTCOME, RESULT_AGE, RESULT_SEX, RESULT_WEIGHT, "crcl_test_date", "crcl_results"));
@@ -387,7 +509,7 @@ public final class PrEPCreatinineCapture {
                 || RESULT_WEIGHT.equals(obs.getFormSubmissionField());
     }
 
-    private static void add(Event card, String field, String value) {
+    static void add(Event card, String field, String value) {
         card.addObs(new Obs().withFormSubmissionField(field).withFieldCode(field).withFieldType("formsubmissionField")
                 .withFieldDataType("text").withParentCode("").withValue(value)
                 .withHumanReadableValues(Collections.emptyList()));

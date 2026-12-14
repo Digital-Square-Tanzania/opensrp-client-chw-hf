@@ -4,7 +4,8 @@
   "properties_file_name": "prep_other_services",
   "prep_condom_prefill_notice": {
     "key": "prep_condom_prefill_notice",
-    "type": "label",
+    "type": "toaster_notes",
+    "toaster_type": "warning",
     "text": "{{condom_prefill_notice}}"
   },
   "entity_id": "",
@@ -48,7 +49,6 @@
     "encounter_location": ""
   },
   "global": {
-    "prep_supplied_appointment_guidance": "{{prep_supplied_appointment_guidance}}",
     "prep_supplied_appointment_range_error": "{{prep_supplied_appointment_range_error}}",
     "next_visit_date_future": "{{next_visit_date_future}}",
     "prep_appointment_correct_supply": "{{prep_appointment_correct_supply}}",
@@ -583,7 +583,8 @@
       },
       {
         "key": "prep_appointment_guidance",
-        "type": "label",
+        "type": "toaster_notes",
+        "toaster_type": "info",
         "text": "{{prep_appointment_guidance}}",
         "openmrs_entity_parent": "",
         "openmrs_entity": "",

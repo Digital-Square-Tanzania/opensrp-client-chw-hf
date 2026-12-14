@@ -30,7 +30,7 @@ final class PrEPScreeningHtsSource {
     private static final String TESTED = "tested_hiv";
     private static final String RESULT = "hiv_status";
     private static final String SERVICE_DAY = "kvp_visit_date";
-    private static final String TEST_DATE = "hiv_test_date";
+    private static final String TEST_DATE = MarpHts.TEST_DATE;
     private static final Gson GSON = new Gson();
 
     private PrEPScreeningHtsSource() {
@@ -87,17 +87,25 @@ final class PrEPScreeningHtsSource {
         return sources == 1 ? new Evidence(outcomes.iterator().next(), exact) : new Evidence("", null);
     }
 
-    static String documentedDate(Visit source, Calendar serviceDay) {
+    static Evidence readCompleted(Visit source, Calendar serviceDay) {
+        String outcome = readSource(source, formattedDay(serviceDay));
+        return new Evidence(outcome, outcome.isEmpty() ? null : source);
+    }
+
+    private static String formattedDay(Calendar serviceDay) {
         SimpleDateFormat format = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT);
         format.setTimeZone(serviceDay.getTimeZone());
-        String serviceDate = format.format(serviceDay.getTime());
+        return format.format(serviceDay.getTime());
+    }
+
+    static String documentedDate(Visit source, Calendar serviceDay) {
+        String serviceDate = formattedDay(serviceDay);
         Event saved = exactEvent(source, source.getJson(), serviceDate);
         Event pending = Boolean.TRUE.equals(source.getProcessed())
                 ? saved : exactEvent(source, source.getPreProcessedJson(), serviceDate);
         String recorded = answer(saved, TEST_DATE);
         LocalDate date = PrEPScreeningHivHistory.parseFormDate(recorded);
-        LocalDate sourceDay = PrEPScreeningHivHistory.parseFormDate(serviceDate);
-        if (date == null || date.isAfter(sourceDay) || !recorded.equals(answer(pending, TEST_DATE))) {
+        if (date == null || !serviceDate.equals(recorded) || !recorded.equals(answer(pending, TEST_DATE))) {
             return "";
         }
         List<VisitDetail> details = KvpLibrary.getInstance().visitDetailsRepository()
@@ -159,7 +167,8 @@ final class PrEPScreeningHtsSource {
     }
 
     private static boolean isHtsKey(String key) {
-        return TESTED.equals(key) || RESULT.equals(key) || "previous_hiv_testing_method".equals(key)
+        return TESTED.equals(key) || RESULT.equals(key) || TEST_DATE.equals(key)
+                || "previous_hiv_testing_method".equals(key)
                 || "other_previous_hiv_testing_method".equals(key) || "testing_site".equals(key)
                 || "kits_distributed".equals(key) || MarpHts.CTC_SERVICES.equals(key) || MarpHts.CTC_NUMBER.equals(key);
     }

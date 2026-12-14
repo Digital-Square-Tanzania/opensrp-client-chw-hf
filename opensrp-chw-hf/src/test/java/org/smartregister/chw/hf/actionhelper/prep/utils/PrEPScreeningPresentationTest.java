@@ -16,6 +16,7 @@ import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInje
 import android.app.Application;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
@@ -49,6 +50,7 @@ import org.smartregister.util.JsonFormUtils;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -142,23 +144,44 @@ public class PrEPScreeningPresentationTest {
     public void glucoseReferralUsesOnlyTheActiveReadingInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             String prompt = language.equals("sw")
-                    ? "Kiwango cha sukari kwenye damu kiko juu. Mpe mteja rufaa kwa uchunguzi zaidi."
-                    : "Blood glucose is high. Refer the client for further investigation.";
+                    ? "Mteja ana sukari nyingi kwenye damu, mpe rufaa kwa uchunguzi zaidi"
+                    : "The client has Hyperglycemia, refer for further investigation";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "screened");
-                enter(activity, "diabetes_glucose_screened", "11.0");
+                String screenedGlucose = "diabetes_glucose_screened";
+                View referral = row(activity, "diabetes_high");
+                EditText input = widget(activity, EditText.class, screenedGlucose, null);
+                enter(activity, screenedGlucose, "6.4");
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "11.0");
                 assertInfoNotice(activity, "diabetes_normal", language.equals("sw")
                         ? "Amechunguzwa: hana kisukari" : "Screened: no diabetes");
-                assertFalse(row(activity, "diabetes_high").isShown());
-                enter(activity, "diabetes_glucose_screened", "11.1");
-                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "11.09");
+                assertWarningNotice(activity, "diabetes_high", prompt);
+                enter(activity, screenedGlucose, "11.1");
+                assertWarningNotice(activity, "diabetes_high", prompt);
+                assertGlucoseReferralBelowInput(activity, screenedGlucose, referral);
+
+                enter(activity, screenedGlucose, "35.1");
+                assertEquals(language.equals("sw") ? "Weka kiwango cha sukari kati ya 0.6 na 35 mmol/L"
+                        : "Enter a blood glucose between 0.6 and 35 mmol/L", input.getError());
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "12");
+                assertNull(input.getError());
+                assertWarningNotice(activity, "diabetes_high", prompt);
+                enter(activity, screenedGlucose, "6.4");
+                assertFalse(referral.isShown());
+                enter(activity, screenedGlucose, "12");
+                assertWarningNotice(activity, "diabetes_high", prompt);
 
                 select(activity, "diabetes_screening", "already_has_diabetes");
                 enter(activity, "diabetes_glucose_known", "11.0");
                 assertFalse(row(activity, "diabetes_high").isShown());
                 enter(activity, "diabetes_glucose_known", "11.1");
-                assertProblemNotice(activity, "diabetes_high", prompt);
+                assertWarningNotice(activity, "diabetes_high", prompt);
+                assertGlucoseReferralBelowInput(activity, "diabetes_glucose_known", referral);
                 select(activity, "diabetes_screening", "not_screened");
                 settle(activity);
                 assertFalse(row(activity, "diabetes_high").isShown());
@@ -169,45 +192,91 @@ public class PrEPScreeningPresentationTest {
     @Test
     public void bloodPressureReferralUsesExistingSystolicAndDiastolicThresholdsInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
-            String prompt = language.equals("sw")
-                    ? "Kipimo cha leo kinaonyesha shinikizo la damu liko juu. Mpe mteja rufaa kwa uchunguzi zaidi."
-                    : "Today's reading shows elevated blood pressure. Refer the client for further investigation.";
+            boolean kiswahili = "sw".equals(language);
+            String prompt = kiswahili ? "Mteja ana shinikizo la damu la juu, mpe rufaa kwa matibabu zaidi"
+                    : "The client has elevated blood pressure, refer for further management";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "not_screened");
                 select(activity, "hypertension_screening", "screened");
-                enter(activity, "hypertension_systolic_screened", "141");
-                assertFalse(row(activity, "hypertension_high").isShown());
-                enter(activity, "hypertension_diastolic_screened", "90");
-                assertProblemNotice(activity, "hypertension_high", prompt);
-                enter(activity, "hypertension_systolic_screened", "140");
-                assertInfoNotice(activity, "hypertension_normal", language.equals("sw")
+                String systolicKey = "hypertension_systolic_screened";
+                String diastolicKey = "hypertension_diastolic_screened";
+                EditText systolic = widget(activity, EditText.class, systolicKey, null);
+                EditText diastolic = widget(activity, EditText.class, diastolicKey, null);
+                View referral = row(activity, "hypertension_high");
+
+                enter(activity, systolicKey, "150");
+                assertFalse(referral.isShown());
+                enter(activity, diastolicKey, "70");
+                assertWarningNotice(activity, "hypertension_high", prompt);
+                assertBelowDiastolic(activity, diastolic, referral);
+
+                enter(activity, systolicKey, "140");
+                assertFalse(referral.isShown());
+                enter(activity, diastolicKey, "90");
+                assertFalse(referral.isShown());
+                assertInfoNotice(activity, "hypertension_normal", kiswahili
                         ? "Amechunguzwa: hana shinikizo la juu la damu" : "Screened: no hypertension");
-                assertFalse(row(activity, "hypertension_high").isShown());
-                enter(activity, "hypertension_diastolic_screened", "91");
-                assertProblemNotice(activity, "hypertension_high", prompt);
+                enter(activity, systolicKey, "141");
+                assertWarningNotice(activity, "hypertension_high", prompt);
+                enter(activity, systolicKey, "140");
+                enter(activity, diastolicKey, "91");
+                assertWarningNotice(activity, "hypertension_high", prompt);
+
+                enter(activity, systolicKey, "261");
+                assertEquals(kiswahili ? "Weka kipimo cha systolic kati ya 60 na 260 mmHg"
+                        : "Enter a systolic value between 60 and 260 mmHg", systolic.getError());
+                assertFalse(referral.isShown());
+                enter(activity, systolicKey, "150");
+                assertNull(systolic.getError());
+                assertWarningNotice(activity, "hypertension_high", prompt);
+                enter(activity, diastolicKey, "201");
+                assertEquals(kiswahili ? "Weka kipimo cha diastolic kati ya 40 na 200 mmHg"
+                        : "Enter a diastolic value between 40 and 200 mmHg", diastolic.getError());
+                assertFalse(referral.isShown());
+                enter(activity, diastolicKey, "120");
+                enter(activity, systolicKey, "80");
+                assertEquals(kiswahili ? "Kipimo cha diastolic hakiwezi kuwa kikubwa kuliko systolic."
+                        : "Diastolic BP cannot be greater than systolic BP value.", diastolic.getError());
+                assertFalse(referral.isShown());
+                enter(activity, systolicKey, "120");
+                assertNull(diastolic.getError());
+                assertWarningNotice(activity, "hypertension_high", prompt);
+                enter(activity, diastolicKey, "");
+                assertFalse(referral.isShown());
 
                 select(activity, "hypertension_screening", "already_has_hypertension");
                 enter(activity, "hypertension_systolic_known", "141");
                 enter(activity, "hypertension_diastolic_known", "91");
-                assertFalse(row(activity, "hypertension_high").isShown());
+                assertFalse(referral.isShown());
             }
         }
     }
 
+    private static void assertBelowDiastolic(KvpJsonWizardFormActivity activity, View diastolic, View referral) {
+        ViewGroup page = activity.findViewById(R.id.container);
+        page.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, page.getMeasuredWidth(), page.getMeasuredHeight());
+
+        Rect inputBounds = new Rect();
+        diastolic.getDrawingRect(inputBounds);
+        page.offsetDescendantRectToMyCoords(diastolic, inputBounds);
+        Rect referralBounds = new Rect();
+        referral.getDrawingRect(referralBounds);
+        page.offsetDescendantRectToMyCoords(referral, referralBounds);
+        assertTrue(referralBounds.height() > 0);
+        assertTrue("The raised reading notice should be below the diastolic input",
+                referralBounds.top >= inputBounds.bottom);
+    }
+
     @Test
-    public void readingLengthKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
+    public void glucoseLengthKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             boolean sw = "sw".equals(language);
             String glucoseError = sw
                     ? "Tumia herufi zisizozidi tano kwa kiwango cha sukari, pamoja na nukta ya desimali."
                     : "Enter at most five characters for blood glucose, including the decimal point.";
-            String systolicError = sw
-                    ? "Tumia tarakimu zisizozidi tatu kwa kiwango cha juu cha shinikizo la damu."
-                    : "Enter at most three digits for systolic blood pressure.";
-            String diastolicError = sw
-                    ? "Tumia tarakimu zisizozidi tatu kwa kiwango cha chini cha shinikizo la damu."
-                    : "Enter at most three digits for diastolic blood pressure.";
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 for (boolean known : List.of(false, true)) {
@@ -227,7 +296,22 @@ public class PrEPScreeningPresentationTest {
                     enter(activity, glucose, "11.00");
                     assertFalse(row(activity, "diabetes_high").isShown());
                 }
+            }
+        }
+    }
 
+    @Test
+    public void bloodPressureKeepsInvalidPastesAndClearsTheirOutputsInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            boolean sw = "sw".equals(language);
+            String systolicError = sw
+                    ? "Weka kipimo cha systolic kati ya 60 na 260 mmHg"
+                    : "Enter a systolic value between 60 and 260 mmHg";
+            String diastolicError = sw
+                    ? "Weka kipimo cha diastolic kati ya 40 na 200 mmHg"
+                    : "Enter a diastolic value between 40 and 200 mmHg";
+            try (ActivityController<KvpJsonWizardFormActivity> controller = open(screening(language))) {
+                KvpJsonWizardFormActivity activity = controller.get();
                 select(activity, "diabetes_screening", "not_screened");
                 for (boolean known : List.of(false, true)) {
                     String branch = known ? "_known" : "_screened";
@@ -242,13 +326,13 @@ public class PrEPScreeningPresentationTest {
                     assertEquals("091", field(activity, "hypertension_diastolic").getString("value"));
                     assertEquals(!known, row(activity, "hypertension_high").isShown());
                     assertInvalidPaste(activity, systolic, "1410", systolicError, "hypertension_high");
-                    assertFalse(PrEPScreeningHypertension.validReading(
+                    assertFalse(PrEPScreeningHypertension.validSystolic(
                             field(activity, "hypertension_systolic").optString("value")));
                     enter(activity, systolic, "141");
                     assertEquals("141", field(activity, "hypertension_systolic").getString("value"));
                     assertEquals(!known, row(activity, "hypertension_high").isShown());
                     assertInvalidPaste(activity, diastolic, "0910", diastolicError, "hypertension_high");
-                    assertFalse(PrEPScreeningHypertension.validReading(
+                    assertFalse(PrEPScreeningHypertension.validDiastolic(
                             field(activity, "hypertension_diastolic").optString("value")));
                     enter(activity, diastolic, "091");
                     assertEquals("091", field(activity, "hypertension_diastolic").getString("value"));
@@ -313,8 +397,21 @@ public class PrEPScreeningPresentationTest {
     public void measuredWeightAloneDrivesOrdinaryEligibilityInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             boolean sw = "sw".equals(language);
+            String required = sw ? "Weka uzito wa mteja kwa kg" : "Enter the client's weight in kg";
+            String outOfRange = sw ? "Weka uzito kati ya kilo 10 na 300" : "Enter a weight between 10 and 300 kg";
             JSONObject form = screening(language);
             form.getJSONObject("global").put("prep_part18_ordinary_screening", true);
+            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+            List<String> keys = new ArrayList<>();
+            for (int index = 0; index < fields.length(); index++) {
+                keys.add(fields.getJSONObject(index).getString("key"));
+            }
+            int weightIndex = keys.indexOf("client_weight");
+            assertTrue(weightIndex >= 0);
+            assertEquals(weightIndex, keys.lastIndexOf("client_weight"));
+            assertEquals("kidney_disease", keys.get(weightIndex + 1));
+            assertTrue(keys.indexOf("tested_crcl") > weightIndex);
+
             try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
                 KvpJsonWizardFormActivity activity = controller.get();
                 assertEquals("PrEP Screening", activity.getmJSONObject().getString("encounter_type"));
@@ -323,20 +420,22 @@ public class PrEPScreeningPresentationTest {
                 assertNull(field(activity, PrEPScreeningWeightCriterion.LEGACY_FIELD));
                 JSONObject weight = field(activity, PrEPScreeningWeightCriterion.FIELD);
                 assertEquals(sw ? "Uzito wa mteja (kg)" : "Client weight (kg)", weight.getString("hint"));
-                assertEquals(sw ? "Weka uzito wa mteja kwa kg" : "Enter the client's weight in kg",
-                        weight.getJSONObject("v_required").getString("err"));
+                assertEquals(required, weight.getJSONObject("v_required").getString("err"));
                 answerOrdinaryEligibility(activity);
-                for (String valid : List.of("20", "35.0", "35.01", "250", "35.0")) {
+                for (String valid : List.of("10", "30", "34.9", "35", "35.0", "35.1", "65", "300", "35.0")) {
                     enter(activity, "client_weight", valid);
-                    settle(activity);
-                    boolean passes = "35.01".equals(valid) || "250".equals(valid);
+                    assertEquals(valid, weight.getString("value"));
+                    if ("65".equals(valid)) {
+                        assertTrue(row(activity, "kidney_disease").isShown());
+                    }
+                    boolean passes = List.of("35", "35.0", "35.1", "65", "300").contains(valid);
                     assertEquals(valid, passes ? "yes" : "no", field(activity, "should_initiate").getString("value"));
                     assertEquals(valid, passes, row(activity, "acute_hiv").isShown());
                     assertEquals(valid, passes, row(activity, "prompt_for_prep_eligibility").isShown());
                     assertEquals(valid, !passes, row(activity, "prompt_for_prep_ineligibility").isShown());
                 }
 
-                for (String invalid : List.of("19.99", "250.01", "")) {
+                for (String invalid : List.of("", "9", "301", "6500")) {
                     enter(activity, "client_weight", "60");
                     settle(activity);
                     assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
@@ -347,6 +446,7 @@ public class PrEPScreeningPresentationTest {
                     assertFalse(invalid, row(activity, "prompt_for_prep_ineligibility").isShown());
                     String decision = field(activity, "should_initiate").optString("value");
                     assertFalse("yes".equals(decision) || "no".equals(decision));
+                    assertRejected(activity, "client_weight", invalid.isEmpty() ? required : outOfRange);
                 }
             }
         }
@@ -416,10 +516,10 @@ public class PrEPScreeningPresentationTest {
                 settle(activity);
                 assertInfoNotice(activity, guidance);
 
-                enter(activity, "client_weight", "35.0");
+                enter(activity, "client_weight", "34.9");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
-                enter(activity, "client_weight", "35.01");
+                enter(activity, "client_weight", "35.0");
                 select(activity, "acute_hiv", "no");
                 select(activity, "prep_hiv_result", "positive");
                 settle(activity);
@@ -456,13 +556,17 @@ public class PrEPScreeningPresentationTest {
                 settle(activity);
                 assertInfoNotice(activity, guidance);
 
-                enter(activity, "client_weight", "35");
+                enter(activity, "client_weight", "34.9");
                 select(activity, "acute_hiv", "yes");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
-                        ? "Hastahili: uzito wa kg 35 au chini; dalili za maambukizi mapya ya VVU"
-                        : "Not eligible: weight 35 kg or less; symptoms of acute HIV infection");
-                enter(activity, "client_weight", "60");
+                        ? "Hastahili: uzito chini ya kilo 35; dalili za maambukizi mapya ya VVU"
+                        : "Not eligible: weight below 35 kg; symptoms of acute HIV infection");
+                enter(activity, "client_weight", "35");
+                settle(activity);
+                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
+                        ? "Hastahili: dalili za maambukizi mapya ya VVU"
+                        : "Not eligible: symptoms of acute HIV infection");
                 select(activity, "acute_hiv", "no");
                 settle(activity);
                 assertInfoNotice(activity, guidance);
@@ -663,6 +767,23 @@ public class PrEPScreeningPresentationTest {
             }
         }
         return matches;
+    }
+
+    private static void assertGlucoseReferralBelowInput(KvpJsonWizardFormActivity activity, String inputKey,
+                                                         View referral) {
+        ViewGroup page = activity.findViewById(R.id.container);
+        page.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, page.getMeasuredWidth(), page.getMeasuredHeight());
+
+        View input = widget(activity, EditText.class, inputKey, null);
+        int[] inputPosition = new int[2];
+        int[] referralPosition = new int[2];
+        input.getLocationInWindow(inputPosition);
+        referral.getLocationInWindow(referralPosition);
+        assertTrue(referral.getHeight() > 0);
+        assertTrue("The high glucose referral should be below the reading",
+                referralPosition[1] >= inputPosition[1] + input.getHeight());
     }
 
     private static View row(KvpJsonWizardFormActivity activity, String key) {

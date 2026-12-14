@@ -37,6 +37,7 @@ public class KvpBehavioralServiceInteractor extends BaseKvpVisitInteractor {
 
     @Override
     protected void getDetailsOnEdit(BaseKvpVisitContract.View view, MemberObject member) {
+        memberObject = member;
         openedVisit = view.getEditMode() ? visitRepository().getLatestVisit(member.getBaseEntityId(), getEncounterType()) : null;
         if (historyVisitId != null && (openedVisit == null || !historyVisitId.equals(openedVisit.getVisitId()))) {
             openedVisit = null;
@@ -61,7 +62,8 @@ public class KvpBehavioralServiceInteractor extends BaseKvpVisitInteractor {
 
     private void evaluateHealthEducation(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
 
-        KvpHealthEducationHelper actionHelper = new KvpHealthEducationHelper();
+        KvpHealthEducationHelper actionHelper = historyVisitId != null ? new KvpHealthEducationHelper()
+                : new KvpHealthEducationHelper(MarpServiceEligibilityReadback.read(visitRepository(), memberObject));
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.kvp_health_education))
                 .withOptional(false)
                 .withDetails(details)

@@ -3,10 +3,16 @@ package org.smartregister.chw.hf.fragment;
 import static org.smartregister.chw.cdp.util.DBConstants.KEY.FORM_SUBMISSION_ID;
 import static org.smartregister.chw.kvp.util.TimeUtils.getElapsedDays;
 
+import android.content.Context;
 import android.database.Cursor;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -74,9 +80,15 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
     @Override
     public void setupViews(View view) {
         super.setupViews(view);
+        Context localized = resultLabelContext(view.getContext());
+        TextView toolbarTitle = requireActivity().findViewById(org.smartregister.chw.kvp.R.id.textview_title);
+        if (toolbarTitle != null) {
+            toolbarTitle.setText(localized.getString(R.string.prep_test_results));
+        }
         TextView title = view.findViewById(org.smartregister.chw.kvp.R.id.txt_title_label);
         if (title != null) {
-            title.setText(PrepTestResultsViewActivity.title(baseEntityId, includeMarp));
+            int titleId = PrepTestResultsViewActivity.title(baseEntityId, includeMarp);
+            title.setText(localized.getString(titleId));
         }
     }
 
@@ -93,6 +105,11 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
     public void initializeAdapter(Set<org.smartregister.configurableviews.model.View> visibleColumns) {
         TestResultsViewProvider provider = new TestResultsViewProvider(
                 getActivity(), paginationViewHandler, registerActionHandler, visibleColumns) {
+            @Override
+            public RegisterViewHolder createViewHolder(ViewGroup parent) {
+                return new RegisterViewHolder(inflater().inflate(R.layout.prep_test_result_row, parent, false));
+            }
+
             @Override
             public void getView(Cursor cursor, SmartRegisterClient client, RegisterViewHolder holder) {
                 bindResult((CommonPersonObjectClient) client, holder);
@@ -117,47 +134,14 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             }
         }
 
-        if (StringUtils.contains(type, PrepTestResults.HBV)) {
-            holder.testType.setText(org.smartregister.chw.kvp.R.string.test_type_hepb);
-        } else if (StringUtils.contains(type, PrepTestResults.HCV)) {
-            holder.testType.setText(org.smartregister.chw.kvp.R.string.test_type_hepc);
-        } else {
-            holder.testType.setText(type);
-        }
-        boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
+        boolean creatinine = PrepTestResults.CRCL.equals(type);
         boolean prepResult = "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT));
-        LocalDate collectionDay;
-        if (!hepatitis) {
-            collectionDay = testDate == null ? null : testDate.toLocalDate();
-        } else if (includeMarp) {
-            collectionDay = HepatitisCollectionDate.documentedDay(baseEntityId, row);
-        } else {
-            collectionDay = HepatitisCollectionDate.verifiedDay(baseEntityId, row, prepResult);
-        }
-        boolean unverifiedHepatitis = hepatitis && collectionDay == null;
-        boolean hideDate = includeMarp && unverifiedHepatitis;
-        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
-                .setVisibility(hideDate ? View.GONE : View.VISIBLE);
-        boolean showUnverifiedLabel = unverifiedHepatitis && !hideDate;
-        if (showUnverifiedLabel) {
-            holder.testDate.setText(resultLabelContext(holder).getString(R.string.hepatitis_collection_date_unverified));
-        } else {
-            holder.testDate.setText(collectionDay == null ? "" : collectionDay.toString("dd-MM-yyyy"));
-        }
-        if ("negative".equalsIgnoreCase(result)) {
-            holder.testResult.setText(R.string.prep_hepatitis_negative);
-        } else if ("positive".equalsIgnoreCase(result)) {
-            holder.testResult.setText(R.string.prep_hepatitis_positive);
-        } else {
-            holder.testResult.setText(result);
-        }
         boolean waiting = StringUtils.isBlank(result);
+        boolean showPendingHepatitis = waiting && !includeMarp && HepatitisCollectionDate.isHepatitis(type);
         boolean editable = testDate != null && getElapsedDays(testDate.toDate()) < 30
-                && (!PrepTestResults.CRCL.equals(type) || PrepTestResults.isCreatinineCategory(result));
-        boolean showSpecimen = false;
+                && (!creatinine || PrepTestResults.isCreatinineCategory(result));
         PrepCreatinineResults.Selection exact = null;
-        if (PrepTestResults.CRCL.equals(type)
-                && "1".equals(row.get(KvpHepatitisTestResultsFragmentModel.IS_PREP_RESULT))) {
+        if (creatinine && prepResult) {
             try {
                 exact = PrepCreatinineResults.readSelected(PrepCreatinineResults.store(requireContext()),
                         PrepTestResults.renderedCreatinine(row.get(DBConstants.KEY.BASE_ENTITY_ID),
@@ -165,44 +149,103 @@ public class PrepHepatitisTestResultsFragment extends KvpHepatitisTestResultsFra
             } catch (IllegalArgumentException | IllegalStateException e) {
                 Timber.w("Could not verify the displayed creatinine row");
             }
-            if (exact != null || waiting) {
-                showSpecimen = true;
-                String unknownDate = getString(R.string.prep_creatinine_collection_unknown);
-                String unknownId = getString(R.string.prep_creatinine_identifier_unavailable);
-                holder.testDate.setText(getString(R.string.prep_creatinine_specimen_label,
-                        exact == null ? unknownDate : exact.collectionLabel(unknownDate),
-                        exact == null ? unknownId : exact.identifierLabel(unknownId)));
-                if (exact != null) {
-                    waiting = exact.status == PrepCreatinineResults.SpecimenStatus.PENDING;
-                    editable = !waiting && exact.canEdit();
-                    if (exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
-                        holder.testResult.setText(R.string.prep_creatinine_lab_confirmed_lost);
-                    } else if (exact.result != null) {
-                        String value = getString(R.string.prep_creatinine_clearance_label,
-                                exact.result.displayedClearance());
-                        String dateLabel = exact.resultDateLabel();
-                        if (dateLabel != null) {
-                            value += "\n" + getString(R.string.prep_creatinine_result_date, dateLabel);
-                        }
-                        holder.testResult.setText(value);
-                    }
-                }
+            if (exact != null) {
+                waiting = exact.status == PrepCreatinineResults.SpecimenStatus.PENDING;
+                editable = !waiting && exact.canEdit();
             }
         }
-        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.test_date_title)
-                .setVisibility(showSpecimen ? View.GONE : View.VISIBLE);
-        boolean wrapDate = showSpecimen || showUnverifiedLabel;
-        holder.testDate.setSingleLine(!wrapDate);
-        holder.testDate.setMaxLines(wrapDate ? Integer.MAX_VALUE : 1);
-        holder.testResult.setSingleLine(!showSpecimen);
-        holder.testResult.setMaxLines(showSpecimen ? Integer.MAX_VALUE : 1);
-        holder.testResultsWrapper.setVisibility(waiting ? View.GONE : View.VISIBLE);
-        holder.dueWrapper.setVisibility((waiting || editable) && (!showSpecimen || exact != null)
-                ? View.VISIBLE : View.GONE);
-        holder.recordTestResults.setText(waiting ? R.string.prep_record_test_results : org.smartregister.chw.kvp.R.string.edit);
+        Context localized = resultLabelContext(holder.itemView.getContext());
+        if (creatinine) {
+            bindCreatinineCard(holder, localized, exact, result, waiting);
+        } else {
+            bindOtherResult(holder, localized, row, type, result, testDate, showPendingHepatitis);
+        }
+        holder.testResultsWrapper.setVisibility(!waiting || creatinine || showPendingHepatitis ? View.VISIBLE : View.GONE);
+        boolean showAction = waiting ? !creatinine || !prepResult || exact != null : editable;
+        holder.dueWrapper.setVisibility(showAction ? View.VISIBLE : View.GONE);
+        int action = waiting ? R.string.prep_record_test_results : R.string.prep_edit_test_results;
+        holder.recordTestResults.setText(localized.getString(action));
         holder.recordTestResults.setTag(exact == null ? client : new RenderedSpecimen(client, exact));
         holder.recordTestResults.setTag(org.smartregister.chw.kvp.R.id.VIEW_ID, CLICK_VIEW_NORMAL);
         holder.recordTestResults.setOnClickListener(registerActionHandler);
+    }
+
+    private void bindOtherResult(TestResultsViewProvider.RegisterViewHolder holder, Context localized,
+                                 Map<String, String> row, String type, String result, DateTime testDate,
+                                 boolean showPendingHepatitis) {
+        if (StringUtils.contains(type, PrepTestResults.HBV)) {
+            holder.testType.setText(localized.getString(R.string.marp_hepatitis_result_type_b));
+        } else if (StringUtils.contains(type, PrepTestResults.HCV)) {
+            holder.testType.setText(localized.getString(R.string.marp_hepatitis_result_type_c));
+        } else {
+            holder.testType.setText(type);
+        }
+        boolean hepatitis = HepatitisCollectionDate.isHepatitis(type);
+        LocalDate collectionDay = hepatitis ? HepatitisCollectionDate.documentedDay(baseEntityId, row)
+                : (testDate == null ? null : testDate.toLocalDate());
+        String dateLabel = null;
+        if (collectionDay != null) {
+            dateLabel = localized.getString(R.string.prep_specimen_collection_date, collectionDay.toString("dd-MM-yyyy"));
+        } else if (hepatitis && !includeMarp) {
+            dateLabel = localized.getString(R.string.prep_hepatitis_date_not_recorded);
+        }
+        bindDate(holder, dateLabel);
+        if (showPendingHepatitis) {
+            holder.testResult.setText(localized.getString(R.string.prep_hepatitis_waiting_for_result));
+        } else if ("negative".equalsIgnoreCase(result)) {
+            holder.testResult.setText(localized.getString(R.string.prep_hepatitis_negative));
+        } else if ("positive".equalsIgnoreCase(result)) {
+            holder.testResult.setText(localized.getString(R.string.prep_hepatitis_positive));
+        } else {
+            holder.testResult.setText(result);
+        }
+    }
+
+    private static void bindDate(TestResultsViewProvider.RegisterViewHolder holder, String label) {
+        holder.testDate.setText(label);
+        holder.itemView.findViewById(org.smartregister.chw.kvp.R.id.rlTestDateWrapper)
+                .setVisibility(StringUtils.isBlank(label) ? View.GONE : View.VISIBLE);
+    }
+
+    private void bindCreatinineCard(TestResultsViewProvider.RegisterViewHolder holder, Context localized,
+                                   PrepCreatinineResults.Selection exact, String projectedResult, boolean waiting) {
+        holder.testType.setText(localized.getString(R.string.prep_creatinine_test_type));
+
+        String day = exact == null ? null : exact.collectionLabel(null);
+        String identifier = exact == null ? null : exact.identifierLabel(null);
+        String details = day == null ? "" : localized.getString(R.string.prep_specimen_collection_date, day);
+        if (identifier != null) {
+            details += (details.isEmpty() ? "" : "\n")
+                    + localized.getString(R.string.prep_creatinine_specimen_identifier, identifier);
+        }
+        bindDate(holder, details);
+
+        CharSequence display = projectedResult;
+        // Legacy result forms stored a category key. Their threshold captions are the same in both languages.
+        if ("less_than_60".equals(projectedResult)) {
+            display = "< 60 ml/min";
+        } else if ("greater_than_60".equals(projectedResult)) {
+            display = "> 60 ml/min";
+        }
+        if (waiting) {
+            display = localized.getString(R.string.prep_creatinine_waiting_for_result);
+        } else if (exact != null && exact.status == PrepCreatinineResults.SpecimenStatus.LOST) {
+            display = localized.getString(R.string.prep_creatinine_lab_confirmed_lost);
+        } else if (exact != null && exact.result != null) {
+            SpannableStringBuilder reading = new SpannableStringBuilder(
+                    localized.getString(R.string.prep_creatinine_card_clearance, exact.result.displayedClearance()));
+            reading.setSpan(new StyleSpan(Typeface.BOLD), 0, reading.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            String serumReading = exact.result.serumReading();
+            if (serumReading != null) {
+                reading.append('\n').append(localized.getString(R.string.prep_serum_creatinine_result, serumReading));
+            }
+            String resultDay = exact.resultDateLabel();
+            if (resultDay != null) {
+                reading.append('\n').append(localized.getString(R.string.prep_creatinine_result_date, resultDay));
+            }
+            display = reading;
+        }
+        holder.testResult.setText(display);
     }
 
     @Override

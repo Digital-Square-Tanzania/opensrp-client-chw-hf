@@ -13,6 +13,8 @@ import org.smartregister.chw.kvp.model.BaseKvpVisitAction;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
 
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +33,7 @@ public class KvpOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisit
 
     private final boolean female;
     private final boolean male;
+    private final Set<String> excludedReferrals;
     private boolean hasLegacyReferral;
     private String legacyServiceText;
     private String legacyReferralText;
@@ -39,8 +42,17 @@ public class KvpOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisit
     private boolean complete;
 
     public KvpOtherServicesActionHelper(String registrationSex) {
+        this(registrationSex, Collections.emptySet());
+    }
+
+    public KvpOtherServicesActionHelper(String registrationSex, MarpServiceEligibility eligibility) {
+        this(registrationSex, eligibility.excludedReferrals());
+    }
+
+    private KvpOtherServicesActionHelper(String registrationSex, Set<String> excludedReferrals) {
         female = Constants.FEMALE.equalsIgnoreCase(StringUtils.trimToEmpty(registrationSex));
         male = Constants.MALE.equalsIgnoreCase(StringUtils.trimToEmpty(registrationSex));
+        this.excludedReferrals = excludedReferrals;
     }
 
     @Override
@@ -141,16 +153,22 @@ public class KvpOtherServicesActionHelper implements BaseKvpVisitAction.KvpVisit
     }
 
     private JSONArray filterOptions(JSONObject checklist) throws JSONException {
-        JSONArray options = checklist.getJSONArray("options");
-        for (int i = options.length() - 1; i >= 0; i--) {
-            String key = options.getJSONObject(i).getString("key");
-            if ((!female && ("rch".equals(key) || "cecap".equals(key)))
-                    || (!male && "vmmc".equals(key))
-                    || (!hasLegacyReferral && LEGACY_REFERRAL.equals(key))) {
-                options.remove(i);
-            }
+        Set<String> excluded = new HashSet<>();
+        if (REFERRALS.equals(checklist.getString("key"))) {
+            excluded.addAll(excludedReferrals);
         }
-        return options;
+        if (!female) {
+            excluded.add("rch");
+            excluded.add("cecap");
+        }
+        if (!male) {
+            excluded.add("vmmc");
+        }
+        if (!hasLegacyReferral) {
+            excluded.add(LEGACY_REFERRAL);
+        }
+        MarpServiceEligibility.removeOptions(checklist, excluded);
+        return checklist.getJSONArray("options");
     }
 
     private Set<String> normalizeChecklist(JSONObject checklist) throws JSONException {

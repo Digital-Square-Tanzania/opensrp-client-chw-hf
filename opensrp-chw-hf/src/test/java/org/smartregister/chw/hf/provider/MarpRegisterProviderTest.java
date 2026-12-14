@@ -78,7 +78,8 @@ public class MarpRegisterProviderTest {
         String base = new CoreKvpRegisterFragmentModel().mainSelect(table, condition);
         String marp = new MarpRegisterFragmentModel().mainSelect(table, condition);
         String sort = " ORDER BY " + table + ".last_interacted_with DESC";
-        assertEquals(base, marp.replace(" , " + table + ".client_group", ""));
+        assertEquals(base, marp.replace(" , " + table + ".client_group", "")
+                .replace(" , COUNT(*) OVER () AS " + MarpRegisterFragmentModel.PAGE_TOTAL_COLUMN, ""));
 
         try (SQLiteDatabase db = SQLiteDatabase.create(null)) {
             db.execSQL("CREATE TABLE ec_kvp_register (id TEXT PRIMARY KEY, base_entity_id TEXT, "
@@ -104,9 +105,14 @@ public class MarpRegisterProviderTest {
                 assertEquals(ids(db, base + suffix), ids(db, marp + suffix));
             }
             assertEquals(Collections.singletonList("client-1"), ids(db, marp + sort + " LIMIT 20 OFFSET 20"));
+            try (Cursor cursor = db.rawQuery(marp + sort + " LIMIT 20 OFFSET 20", null)) {
+                assertTrue(cursor.moveToFirst());
+                assertEquals(21, cursor.getInt(cursor.getColumnIndexOrThrow(MarpRegisterFragmentModel.PAGE_TOTAL_COLUMN)));
+            }
             try (Cursor cursor = db.rawQuery(marp + " AND ec_family_member.unique_id = 'uid-2'", null)) {
                 assertTrue(cursor.moveToFirst());
                 assertEquals("prisoner", cursor.getString(cursor.getColumnIndexOrThrow("client_group")));
+                assertEquals(1, cursor.getInt(cursor.getColumnIndexOrThrow(MarpRegisterFragmentModel.PAGE_TOTAL_COLUMN)));
             }
             try (Cursor cursor = db.rawQuery(marp + " AND ec_family_member.unique_id = 'uid-1'", null)) {
                 assertTrue(cursor.moveToFirst());

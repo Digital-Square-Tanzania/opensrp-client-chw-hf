@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.actionhelper.prep.utils;
 
+import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE;
 import static org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
 
 import com.google.gson.Gson;
@@ -36,6 +37,7 @@ public final class PrEPScreeningInjectableRestriction {
     private static final String RESULT = PrEPScreeningHivHistory.RESULT;
 
     public enum Reason {
+        LOW_CLEARANCE(null),
         KIDNEY_DISEASE(null),
         DIABETES_WITHOUT_QUALIFYING_CLEARANCE(null),
         DIABETES_TREATMENT("diabetes_treatment", "discontinued", "referred"),
@@ -102,8 +104,10 @@ public final class PrEPScreeningInjectableRestriction {
         } catch (RuntimeException invalidSnapshot) {
             return reasons;
         }
+        boolean serumScreening = PrEPCreatinineRestrictionEvidence.isSerumKidneyAnswer(
+                verifiedCurrentAnswer(draft, details, event, screeningDay, KNOWN_KIDNEY_DISEASE));
         for (Reason reason : Reason.values()) {
-            if (reason.field == null) {
+            if (reason.field == null || (reason == Reason.NEPHROTOXIC_MEDICINE && serumScreening)) {
                 continue;
             }
             String answer = singleCodedAnswer(event, reason.field);
@@ -118,7 +122,8 @@ public final class PrEPScreeningInjectableRestriction {
                     PrEPCreatinineRestrictionEvidence.evaluate(
                             repository, draft, event, details, renalServiceDay, screeningDay, clinicDay);
             if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
-                reasons.add(Reason.KIDNEY_DISEASE);
+                reasons.add(serumScreening && renal.numericKidneyEvidence != null
+                        ? Reason.LOW_CLEARANCE : Reason.KIDNEY_DISEASE);
             }
             if (renal.diabetesWithoutQualifyingClearance == Finding.PRESENT) {
                 reasons.add(Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
@@ -237,7 +242,7 @@ public final class PrEPScreeningInjectableRestriction {
         }
     }
 
-    /** Binds an explicit stop to the saved Returning type and the actual Positive Screening. */
+    /** Binds an HIV stop to the saved Returning type and the actual Positive Screening. */
     static String positiveReturningScreening(Visit visit, Map<String, List<VisitDetail>> details,
                                              LocalDate latestDay, boolean staged) {
         if (visit == null || visit.getDate() == null || StringUtils.isNotBlank(visit.getParentVisitID())) {
@@ -376,15 +381,22 @@ public final class PrEPScreeningInjectableRestriction {
 
     /** Detects the two prohibited Initiation choices without matching the allergy checklist. */
     public static boolean hasOralInitiationChoice(Event event) {
-        if (event == null || event.getObs() == null) {
-            return false;
-        }
-        for (Obs obs : event.getObs()) {
-            if (hasChoice(obs, "prep_preferred_type", "oral_prep") || hasChoice(obs, PrEPDispensing.DRUG, "tdf_ftc")) {
-                return true;
-            }
-        }
-        return false;
+        return hasInitiationChoice(event, "prep_preferred_type", "oral_prep") || hasOralDispensingChoice(event);
+    }
+
+    public static boolean hasOralDispensingChoice(Event event) {
+        return hasInitiationChoice(event, PrEPDispensing.DRUG, "tdf_ftc");
+    }
+
+    public static boolean hasInvalidLowClearanceRoute(Event event) {
+        return hasInitiationChoice(event, "prep_preferred_type", "oral_prep")
+                || PrEPDispensing.isDispensing(event)
+                    && !"len_injection".equals(singleCodedAnswer(event, "prep_preferred_type"));
+    }
+
+    private static boolean hasInitiationChoice(Event event, String field, String code) {
+        return event != null && event.getObs() != null
+                && event.getObs().stream().anyMatch(obs -> hasChoice(obs, field, code));
     }
 
     private static boolean hasChoice(Obs obs, String field, String code) {

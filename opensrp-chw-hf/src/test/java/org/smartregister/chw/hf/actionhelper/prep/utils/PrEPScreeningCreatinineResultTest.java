@@ -43,7 +43,7 @@ public class PrEPScreeningCreatinineResultTest {
             assertEquals("", serumOutcome("60", "umol_l", invalid, "1"));
             assertEquals("", labOutcome(invalid));
         }
-        for (String weight : new String[]{"", "0", "19.999", "250.001", "invalid"}) {
+        for (String weight : new String[]{"", "0", "9.999", "300.001", "invalid"}) {
             assertEquals("", serumOutcome(weight, "mg_dl", "", "1"));
         }
         assertEquals("", serumOutcome("60", "", "80", "1"));

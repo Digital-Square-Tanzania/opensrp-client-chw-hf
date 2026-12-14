@@ -444,7 +444,7 @@
     <string name="marp_mhr_option">Mwanaume aliye katika hatari zaidi (MHR)</string>
     <string name="marp_whr_option">Mwanamke aliye katika hatari zaidi (WHR)</string>
     <string name="marp_mhr_enrollment_option">Mwanaume aliye katika hatari zaidi (MHR)</string>
-    <string name="marp_whr_enrollment_option">Mwanamke aliye katika hatari zaidi (WHR)</string>
+    <string name="marp_whr_enrollment_option">Wanawake walio katika hatari zaidi(WHR)</string>
     <string name="marp_agyw_option">Msichana rika balehe na mwanamke kijana</string>
     <string name="marp_discordant_partner_option">Mwenza mwenye majibu kinzani</string>
     <string name="marp_pwid_enrollment_option">Wajidunga dawa za kulevya</string>
@@ -454,12 +454,13 @@
     <string name="covid_vaccination">Chanjo ya UVIKO</string>
     <string name="vaccine_type">Chanjo ya awali</string>
     <string name="prep_initiation_launch_error">Imeshindwa kuitunza hii visit</string>
-    <string name="prep_direct_hiv_stop">Ameacha PrEP — Ameambukizwa VVU</string>
+    <string name="prep_direct_hiv_stop">Ameacha PrEP – ana VVU</string>
     <string name="prep_direct_hiv_stop_confirmation">Uhifadhi VVU kama sababu pekee ya kuacha PrEP? Rejesta ya PrEP itafungwa baada ya kuchakata hudhurio hili.</string>
     <string name="prep_direct_hiv_stop_save">Hifadhi</string>
     <string name="prep_visit_type">Aina ya Hudhurio</string>
     <string name="prep_initiation">Kuanzisha dawa kinga (PrEP)</string>
     <string name="prep_initiation_wizard_title">Kuanzishwa dawa Kinga</string>
+    <string name="prep_save_screening_before_submit">Hifadhi uchunguzi wa PrEP kabla ya kuwasilisha ziara hii.</string>
     <string name="prep_save_initiation_before_submit">Hifadhi taarifa za kuanzisha dawa kinga (PrEP) kabla ya kuwasilisha ziara hii.</string>
     <string name="prep_save_other_services_before_submit">Hifadhi taarifa za Afua zinginezo kabla ya kuwasilisha ziara hii.</string>
     <string name="prep_save_initiation_and_other_services_before_submit">Hifadhi taarifa za kuanzisha dawa kinga (PrEP) na Afua zinginezo kabla ya kuwasilisha ziara hii.</string>
@@ -1019,4 +1020,5 @@
     <string name="prep_original_appointment_window">Muda wa awali wa hudhurio</string>
     <string name="prep_original_appointment_window_dates">%1$s hadi %2$s</string>
     <string name="hivst_result_non_reactive">Hana viashiria</string>
+    <string name="prep_serum_creatinine_result">Majibu ya Serum creatinine %1$s</string>
 </resources>

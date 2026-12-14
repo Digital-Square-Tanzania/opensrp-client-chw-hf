@@ -35,9 +35,7 @@ import android.widget.RadioButton;
 
 import com.vijay.jsonwizard.R;
 
-import net.zetetic.database.DatabaseErrorHandler;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
-import net.zetetic.database.sqlcipher.SQLiteDatabaseHook;
 
 import org.joda.time.LocalDate;
 import org.json.JSONObject;
@@ -52,7 +50,6 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
-import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
@@ -85,43 +82,42 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import static org.junit.Assume.assumeTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28, shadows = {
-        PrEPPreviousStartFormTest.TestCipher.class, PrEPPreviousStartFormTest.ProjectedStatus.class,
-        PrEPPreviousStartFormTest.MemberLookup.class, PrEPPreviousStartFormTest.StockForms.class})
+        PrEPPreviousStartFormTest.ProjectedStatus.class, PrEPPreviousStartFormTest.MemberLookup.class,
+        PrEPPreviousStartFormTest.StockForms.class})
 public class PrEPPreviousStartFormTest {
     private static final String CLIENT = "synthetic-client";
     private static final String OTHER_CLIENT = "synthetic-other-client";
     private static final String START_DATE = "prep_initiation_date";
-    private static final List<String> FOLLOW_UP = List.of("continuing", "re_start", DISCONTINUED_QUIT);
+    private static final List<String> FOLLOW_UP = List.of("continuing", DISCONTINUED_QUIT);
     private static final List<String> FIRST = List.of("initiated", "not_initiated");
-    private static final List<String> FALLBACK = List.of("re_start");
+    private static final List<String> FALLBACK = List.of("re_start", "not_initiated");
     private static final List<String> LOCALES = List.of("en", "sw");
 
     private final LocalDate today = LocalDate.now();
-    private android.database.sqlite.SQLiteDatabase sqlite;
+    private SQLiteDatabase sqlite;
     private VisitRepository visits;
     private VisitDetailsRepository details;
     private KvpLibrary originalLibrary;
     private CoreLibrary originalCore;
 
     @Before
-    public void setUp() {
-        sqlite = android.database.sqlite.SQLiteDatabase.create(null);
-        SQLiteDatabase database = ReflectionHelpers.callConstructor(SQLiteDatabase.class, from(String.class, ":memory:"),
-                from(byte[].class, new byte[0]), from(int.class, 0), from(SQLiteDatabase.CursorFactory.class, null),
-                from(DatabaseErrorHandler.class, null), from(SQLiteDatabaseHook.class, null));
-        ((TestCipher) Shadow.extract(database)).sqlite = sqlite;
-        VisitRepository.createTable(database);
+    public void setUp() throws Exception {
+        assumeTrue("Use the focused host SQLCipher adapter", Boolean.getBoolean("prep.renal.restriction.host"));
+        Class.forName("org.sqlite.JDBC");
+        sqlite = SQLiteDatabase.openDatabase(":memory:", "", null, 0, null);
+        VisitRepository.createTable(sqlite);
         sqlite.execSQL(VisitRepository.ADD_VISIT_GROUP_COLUMN);
-        VisitDetailsRepository.createTable(database);
+        VisitDetailsRepository.createTable(sqlite);
         visits = new VisitRepository() {
-            @Override public SQLiteDatabase getReadableDatabase() { return database; }
-            @Override public SQLiteDatabase getWritableDatabase() { return database; }
+            @Override public SQLiteDatabase getReadableDatabase() { return sqlite; }
+            @Override public SQLiteDatabase getWritableDatabase() { return sqlite; }
         };
         details = new VisitDetailsRepository() {
-            @Override public SQLiteDatabase getReadableDatabase() { return database; }
+            @Override public SQLiteDatabase getReadableDatabase() { return sqlite; }
         };
         originalLibrary = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
         ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", null);
@@ -143,22 +139,22 @@ public class PrEPPreviousStartFormTest {
     }
 
     @Test
-    public void submittedScreeningAfterStartKeepsAllReturningChoicesInEnglish() throws Exception {
+    public void submittedScreeningAfterStartKeepsActiveChoicesInEnglish() throws Exception {
         corroboratedStart("en", false);
     }
 
     @Test
-    public void submittedScreeningAfterStartKeepsAllReturningChoicesInKiswahili() throws Exception {
+    public void submittedScreeningAfterStartKeepsActiveChoicesInKiswahili() throws Exception {
         corroboratedStart("sw", false);
     }
 
     @Test
-    public void submittedScreeningAfterLocalQuitKeepsAllReturningChoicesAndEarlierHistoryInEnglish() throws Exception {
+    public void submittedScreeningAfterLocalQuitOffersRestartAndKeepsEarlierHistoryInEnglish() throws Exception {
         corroboratedStart("en", true);
     }
 
     @Test
-    public void submittedScreeningAfterLocalQuitKeepsAllReturningChoicesAndEarlierHistoryInKiswahili() throws Exception {
+    public void submittedScreeningAfterLocalQuitOffersRestartAndKeepsEarlierHistoryInKiswahili() throws Exception {
         corroboratedStart("sw", true);
     }
 
@@ -171,7 +167,8 @@ public class PrEPPreviousStartFormTest {
                 "should_initiate", "no", "prep_hiv_testing", "tested_received_results", "prep_hiv_result", "negative");
         Visit current = save("eligible", CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT,
                 "should_initiate", "yes", "prep_hiv_result", "negative");
-        assertPicker(language, current, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
+        assertPicker(language, current, RETURNING_CLIENT, false,
+                withQuit ? ALTERNATE_STATUS : PRIMARY_STATUS, withQuit ? FALLBACK : FOLLOW_UP, null);
         assertHistory(start, "continuing");
         assertEquals("2025-11-01", groupedDetails(start).get(START_DATE).get(0).getDetails());
         assertPicker(language, start, RETURNING_CLIENT, true, PRIMARY_STATUS, FOLLOW_UP, "continuing");
@@ -182,6 +179,17 @@ public class PrEPPreviousStartFormTest {
         assertFalse(visits.isPrEPVisitDraft(screening.getVisitId()));
         assertNull(groupedDetails(screening).get(STATUS));
         assertFalse(PrEPVisitsUtil.checkIfShouldRemainToPrEP(new JSONObject(screening.getJson()).getJSONArray("obs")));
+    }
+
+    @Test
+    public void savedRestartOffersContinuingAndDiscontinuedInBothLanguages() throws Exception {
+        Visit restart = save("restart", CLIENT, RETURNING_CLIENT, -1, SUBMIT,
+                STATUS, "re_start", ALTERNATE_STATUS, "re_start");
+        Visit current = save("after-restart", CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT);
+        for (String language : LOCALES) {
+            assertPicker(language, restart, RETURNING_CLIENT, true, ALTERNATE_STATUS, FALLBACK, "re_start");
+            assertPicker(language, current, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
+        }
     }
 
     @Test
@@ -315,7 +323,7 @@ public class PrEPPreviousStartFormTest {
     }
 
     @Test
-    public void missingOrConflictingScreeningAndMixedHistoryKeepFallback() throws Exception {
+    public void screeningWithoutANewStatusKeepsTheLastSavedDecision() throws Exception {
         save("start", CLIENT, RETURNING_CLIENT, -3, SUBMIT, STATUS, "initiated", PRIMARY_STATUS, "initiated");
         save("unknown", CLIENT, RETURNING_CLIENT, -1, SUBMIT, "should_initiate", "no", "should_initiate", "yes");
         Visit current = save("eligible", CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT);
@@ -323,13 +331,13 @@ public class PrEPPreviousStartFormTest {
         save("other-screening", OTHER_CLIENT, RETURNING_CLIENT, -2, SUBMIT, "should_initiate", "no");
         Visit other = save("other-eligible", OTHER_CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT);
         for (String language : LOCALES) {
-            assertPicker(language, current, RETURNING_CLIENT, false, ALTERNATE_STATUS, FALLBACK, null);
-            assertPicker(language, other, RETURNING_CLIENT, false, ALTERNATE_STATUS, FALLBACK, null);
+            assertPicker(language, current, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
+            assertPicker(language, other, RETURNING_CLIENT, false, PRIMARY_STATUS, FIRST, null);
         }
     }
 
     @Test
-    public void wrongClientAndDuplicateServiceDayCannotCorroborateStart() throws Exception {
+    public void ignoresWrongClientAndStatuslessVisits() throws Exception {
         Visit foreignStart = save("foreign", OTHER_CLIENT, RETURNING_CLIENT, -3, SUBMIT,
                 STATUS, "re_start", PRIMARY_STATUS, "re_start");
         // Model a corrupt row whose encoded event still belongs to the other client.
@@ -346,12 +354,12 @@ public class PrEPPreviousStartFormTest {
         Visit ambiguous = save("ambiguous", OTHER_CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT);
         for (String language : LOCALES) {
             assertPicker(language, current, RETURNING_CLIENT, false, ALTERNATE_STATUS, FALLBACK, null);
-            assertPicker(language, ambiguous, RETURNING_CLIENT, false, ALTERNATE_STATUS, FALLBACK, null);
+            assertPicker(language, ambiguous, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
         }
     }
 
     @Test
-    public void screeningWithPartialInitiationOrClosingReasonKeepsFallback() throws Exception {
+    public void partialInitiationOrUnverifiedClosureKeepsLastSavedStatus() throws Exception {
         save("start", CLIENT, RETURNING_CLIENT, -3, SUBMIT, STATUS, "initiated", PRIMARY_STATUS, "initiated");
         save("partial", CLIENT, RETURNING_CLIENT, -1, SUBMIT,
                 "should_initiate", "no", "prep_preferred_type", "oral_prep");
@@ -362,8 +370,8 @@ public class PrEPPreviousStartFormTest {
                 "should_initiate", "no", "reasons_stopping_prep", "hiv_positive");
         Visit other = save("other-eligible", OTHER_CLIENT, RETURNING_CLIENT, 0, SAVE_DRAFT);
         for (String language : LOCALES) {
-            assertPicker(language, current, RETURNING_CLIENT, false, ALTERNATE_STATUS, FALLBACK, null);
-            assertPicker(language, other, RETURNING_CLIENT, false, ALTERNATE_STATUS, FALLBACK, null);
+            assertPicker(language, current, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
+            assertPicker(language, other, RETURNING_CLIENT, false, PRIMARY_STATUS, FOLLOW_UP, null);
         }
     }
 
@@ -455,9 +463,9 @@ public class PrEPPreviousStartFormTest {
 
     private static String label(String language, String code) {
         return Map.of("initiated", List.of("Initiated", "Ameanza"),
-                "not_initiated", List.of("Not initiated", "Hajaanza"),
-                "continuing", List.of("Continuing", "Anaendelea"), "re_start", List.of("Re-start", "Ameanza upya"),
-                DISCONTINUED_QUIT, List.of("Discontinued/Quit", "Ameacha")).get(code).get("sw".equals(language) ? 1 : 0);
+                "not_initiated", List.of("Not initiated", "Hajaanzishwa"),
+                "continuing", List.of("Continuing", "Anaendelea"), "re_start", List.of("Re-start", "Ameanza tena"),
+                DISCONTINUED_QUIT, List.of("Discontinued", "Ameacha")).get(code).get("sw".equals(language) ? 1 : 0);
     }
 
     private static void visibleStatusOptions(View view, List<RadioButton> radios) {

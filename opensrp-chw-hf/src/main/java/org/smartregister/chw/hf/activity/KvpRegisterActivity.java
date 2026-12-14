@@ -49,7 +49,15 @@ public class KvpRegisterActivity extends CoreKvpRegisterActivity {
     @Override
     protected void initializePresenter() {
         if ("nacp".equals(BuildConfig.FLAVOR)) {
-            presenter = new BaseKvpRegisterPresenter(this, new BaseKvpRegisterModel(), new MarpEnrollmentInteractor());
+            presenter = new BaseKvpRegisterPresenter(this, new BaseKvpRegisterModel(), new MarpEnrollmentInteractor()) {
+                @Override
+                public void onRegistrationSaved() {
+                    super.onRegistrationSaved();
+                    if (mBaseFragment instanceof KvpRegisterFragment) {
+                        ((KvpRegisterFragment) mBaseFragment).refreshAfterEnrollment();
+                    }
+                }
+            };
         } else {
             super.initializePresenter();
         }

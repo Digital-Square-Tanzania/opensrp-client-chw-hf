@@ -5,6 +5,7 @@
     <string name="prep_eligibility_reason_age_below_minimum">age below 15 years</string>
     <string name="prep_eligibility_reason_required_hiv_test_no_result">HIV test is required at this visit and there is no result</string>
     <string name="prep_eligibility_reason_hiv_result_not_negative">HIV test result is not Negative</string>
-    <string name="prep_eligibility_reason_weight_below_minimum">weight 35 kg or less</string>
+    <string name="prep_eligibility_reason_weight_below_minimum">weight below 35 kg</string>
     <string name="prep_eligibility_reason_acute_hiv_symptoms">symptoms of acute HIV infection</string>
+    <string name="prep_hiv_actual_test_date_future">The HIV test date cannot be in the future</string>
 </resources>

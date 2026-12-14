@@ -45,6 +45,20 @@ public final class PrEPAppointmentWindow {
         return new PrEPAppointmentWindow(suggestedDate, earliestDate, suggestedDate.plusDays(DAYS_EITHER_SIDE));
     }
 
+    public static PrEPAppointmentWindow fromOralSupply(LocalDate actualDay, LocalDate clinicDay,
+                                                       String daysSupplied, int pillsLeft) {
+        if (actualDay == null || clinicDay == null || actualDay.isAfter(clinicDay) || pillsLeft < 0
+                || daysSupplied == null || !SUPPLIED_DAYS.matcher(daysSupplied).matches()) {
+            return null;
+        }
+        int days = Integer.parseInt(daysSupplied);
+        if (days > PrEPOralDispensing.MAXIMUM_DAYS || pillsLeft > Integer.MAX_VALUE - days) {
+            return null;
+        }
+        LocalDate end = actualDay.plusDays(pillsLeft + days - 1);
+        return new PrEPAppointmentWindow(end, end.minusDays(DAYS_EITHER_SIDE), end);
+    }
+
     public LocalDate getSuggestedDate() {
         return suggestedDate;
     }

@@ -50,15 +50,14 @@ public class PrEPSuppliedAppointmentTest {
             assertFalse(appointment.allows("02-01-2027"));
             assertFalse(appointment.allows("26-12-26"));
             assertFalse(appointment.hasSavedDate());
-            JSONObject form = otherServices("Next {date}, {days} days, {min} to {max}.", "Within range");
+            JSONObject form = otherServices("Within range");
             appointment.prepareOtherServices(form);
             assertEquals("29-12-2026", date(form).getString("value"));
             assertEquals("26-12-2026", date(form).getString("min_date"));
             assertEquals("01-01-2027", date(form).getString("max_date"));
             JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
             assertEquals("next_visit_date", fields.getJSONObject(0).getString("key"));
-            assertEquals("Next 29-12-2026, 30 days, 26-12-2026 to 01-01-2027.",
-                    fields.getJSONObject(1).getString("text"));
+            assertEquals(1, fields.length());
             assertEquals("Within range", date(form).getJSONArray("constraints").getJSONObject(1).getString("err"));
             assertEquals(drug, fixture.details.get("prep_drug_offered").get(0).getDetails());
         }
@@ -88,7 +87,7 @@ public class PrEPSuppliedAppointmentTest {
     @Test
     public void revalidatesTheSelectedDateAfterADurationReplacement() throws Exception {
         Fixture original = new Fixture("len", "29-11-2026", "30", "27-12-2026");
-        JSONObject form = otherServices("Hudhurio {date} ({days}) {min}–{max}", "Chagua tarehe ndani ya muda");
+        JSONObject form = otherServices("Chagua tarehe ndani ya muda");
         original.appointment().prepareOtherServices(form);
         assertEquals("27-12-2026", date(form).getString("value"));
         assertTrue(original.appointment().hasSavedDate());
@@ -332,9 +331,8 @@ public class PrEPSuppliedAppointmentTest {
                 injectableOnly, stockOut, noSupply, "sti", null);
     }
 
-    private static JSONObject otherServices(String guidance, String error) throws Exception {
-        return new JSONObject().put("global", new JSONObject().put("prep_supplied_appointment_guidance", guidance)
-                .put("prep_supplied_appointment_range_error", error))
+    private static JSONObject otherServices(String error) throws Exception {
+        return new JSONObject().put("global", new JSONObject().put("prep_supplied_appointment_range_error", error))
                 .put("step1", new JSONObject().put("fields", new JSONArray()
                         .put(new JSONObject().put("key", "prep_appointment_guidance"))
                         .put(new JSONObject().put("key", "next_visit_date"))));

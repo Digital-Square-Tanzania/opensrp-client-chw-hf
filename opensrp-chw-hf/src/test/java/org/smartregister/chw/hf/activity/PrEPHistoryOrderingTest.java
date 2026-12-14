@@ -29,6 +29,7 @@ import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.repository.VisitDetailsRepository;
 import org.smartregister.chw.anc.repository.VisitRepository;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.activity.PrEPPreferenceHistoryTest.HistoryActivity;
 import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.kvp.KvpLibrary;
@@ -36,12 +37,10 @@ import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
-import java.text.DateFormat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
@@ -102,6 +101,7 @@ public class PrEPHistoryOrderingTest {
     @Test
     public void rendersLatestFirstWithExactEditAndKeepsOlderSummariesReadOnly() throws Exception {
         Visit november = visit("november", Instant.parse("2026-11-30T08:00:00Z").toEpochMilli(), "01-12-2026");
+        november.setFormSubmissionId(null);
         Visit december8 = visit("december-8", DECEMBER - 2 * 86_400_000L, "07-01-2027");
         Visit december9 = visit("december-9", DECEMBER - 86_400_000L, "13-12-2026");
         Visit december10 = visit("december-10", DECEMBER, "20-12-2026");
@@ -165,8 +165,8 @@ public class PrEPHistoryOrderingTest {
 
     private static void assertRow(View row, Visit visit, String appointment, int editVisibility) {
         TextView title = row.findViewById(R.id.title);
-        DateFormat englishDate = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, Locale.ENGLISH);
-        assertEquals("PrEP Follow-up Visit " + englishDate.format(visit.getDate()), title.getText().toString());
+        String day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()).toString("dd-MM-yyyy");
+        assertTrue(title.getText().toString().startsWith("PrEP Follow-up Visit " + day + " "));
         assertEquals(editVisibility, row.findViewById(R.id.textview_edit).getVisibility());
         LinearLayout fields = row.findViewById(R.id.visit_details_layout);
         List<String> visible = new ArrayList<>();
@@ -176,7 +176,7 @@ public class PrEPHistoryOrderingTest {
                 visible.add(field.getText().toString());
             }
         }
-        assertEquals(List.of("Next Appointment Date:\n" + appointment + "\n"), visible);
+        assertEquals(List.of("PrEP Other Services", "Next Appointment Date:\n" + appointment + "\n"), visible);
     }
 
     private static Object swapLibrary(Class<?> type, Object value) throws Exception {

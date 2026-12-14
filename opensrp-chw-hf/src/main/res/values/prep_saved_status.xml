@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_saved_initiated">Initiated</string>
+    <string name="prep_saved_continuing">Continuing</string>
+    <string name="prep_saved_restarted">Re-started</string>
+    <string name="prep_saved_discontinued">Discontinued</string>
+    <string name="prep_saved_not_initiated">Not initiated</string>
+    <string name="prep_hiv_required_not_needed">Not needed – HIV test required</string>
+</resources>

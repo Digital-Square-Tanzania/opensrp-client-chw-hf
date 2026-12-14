@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.activity;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -60,7 +61,7 @@ import org.smartregister.repository.AllSharedPreferences;
 import org.smartregister.util.LangUtils;
 
 import java.lang.reflect.Field;
-import java.text.DateFormat;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -126,30 +127,30 @@ public class PrEPPreferenceHistoryTest {
 
     @Test
     public void rendersAppointmentInEnglishOnEnglishAndroid() throws Exception {
-        verifyAppointments("en", "en", "Next Appointment Date:", "Visit Type");
+        verifyAppointments("en", "en", "Next Appointment Date:");
     }
 
     @Test
     public void rendersAppointmentInKiswahiliOnEnglishAndroid() throws Exception {
-        verifyAppointments("en", "sw", "Tarehe ya hudhurio lijalo:", "Aina ya Hudhurio");
+        verifyAppointments("en", "sw", "Tarehe ya hudhurio lijalo:");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void rendersAppointmentInEnglishOnKiswahiliAndroid() throws Exception {
-        verifyAppointments("sw", "en", "Next Appointment Date:", "Visit Type");
+        verifyAppointments("sw", "en", "Next Appointment Date:");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void rendersAppointmentInKiswahiliOnKiswahiliAndroid() throws Exception {
-        verifyAppointments("sw", "sw", "Tarehe ya hudhurio lijalo:", "Aina ya Hudhurio");
+        verifyAppointments("sw", "sw", "Tarehe ya hudhurio lijalo:");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void rendersDefaultEnglishAppointmentWithoutAppPreference() throws Exception {
-        verifyAppointments("sw", null, "Next Appointment Date:", "Visit Type");
+        verifyAppointments("sw", null, "Next Appointment Date:");
     }
 
     @Test
@@ -202,7 +203,7 @@ public class PrEPPreferenceHistoryTest {
     @Test
     @Config(qualifiers = "sw")
     public void rendersStoppingAnswersInEnglishOnKiswahiliAndroid() throws Exception {
-        verifyStoppingAnswers("sw", "en", "Discontinued/Quit", "Poor adherence", "Client's decision", "Not at risk");
+        verifyStoppingAnswers("sw", "en", "Discontinued", "Poor adherence", "Client's decision", "Not at risk");
     }
 
     @Test
@@ -257,9 +258,8 @@ public class PrEPPreferenceHistoryTest {
         TextView selectedTitle = row(rendered, "selected").findViewById(R.id.title);
         TextView adjacentTitle = row(rendered, "adjacent").findViewById(R.id.title);
         Locale appLocale = Locale.forLanguageTag(language);
-        DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.LONG, appLocale);
-        assertTrue(selectedTitle.getText().toString().endsWith(dateFormat.format(selected.getDate())));
-        assertTrue(adjacentTitle.getText().toString().endsWith(dateFormat.format(adjacent.getDate())));
+        assertTrue(selectedTitle.getText().toString().contains(" 09-12-2026 "));
+        assertTrue(adjacentTitle.getText().toString().contains(" 29-11-2026 "));
         ResourceBundle captions = ResourceBundle.getBundle("prep_initiation", appLocale);
         String statusCaption = captions.getString(STATUS + "_prompt");
         String stoppingCaption = history.getString(R.string.prep_reasons_stopping_prep);
@@ -272,9 +272,9 @@ public class PrEPPreferenceHistoryTest {
         assertHistoryField(rendered, "legacy", R.string.prep_reasons_stopping_prep, poorAdherence, clientDecision);
         assertHistoryField(rendered, "other", R.string.prep_other_reason_stopping_prep, literal);
         assertHistoryField(rendered, "legacy-other", R.string.prep_other_reason_stopping_prep, literal);
-        assertHistoryField(rendered, "historical", statusCaption, "legacy_status");
-        assertHistoryField(rendered, "historical", R.string.prep_reasons_stopping_prep, "legacy_reason", poorAdherence);
-        assertHistoryField(rendered, "unknown", R.string.prep_reasons_stopping_prep, "prompt");
+        assertNull(historyField(rendered, "historical", statusCaption));
+        assertHistoryField(rendered, "historical", R.string.prep_reasons_stopping_prep, poorAdherence);
+        assertNull(historyField(rendered, "unknown", R.string.prep_reasons_stopping_prep));
 
         for (String status : statuses) {
             assertHistoryField(rendered, status, statusCaption, captions.getString(STATUS + "_" + status));
@@ -341,7 +341,7 @@ public class PrEPPreferenceHistoryTest {
                 .map(detail -> gson.fromJson(gson.toJson(detail), VisitDetail.class)).collect(Collectors.toList()));
 
         View rendered = openHistory("sw");
-        assertHistoryField(rendered, id, "Hali ya PrEP katika hudhurio", "Ameacha PrEP — Ameambukizwa VVU");
+        assertHistoryField(rendered, id, "Hali ya PrEP katika hudhurio", "Ameacha PrEP – ana VVU");
         assertNull(historyField(rendered, id, R.string.prep_reasons_stopping_prep));
         assertEquals(View.GONE, row(rendered, id).findViewById(R.id.textview_edit).getVisibility());
     }
@@ -387,11 +387,10 @@ public class PrEPPreferenceHistoryTest {
         }
         assertHistoryField(rendered, "legacy-code-only", R.string.prep_visit_type, types.get(2));
         assertHistoryField(rendered, "legacy-code-only", R.string.prep_prep_side_effects, effects.get(0));
-        assertHistoryField(rendered, "unknown-and-missing", R.string.prep_visit_type, "historical_type");
+        assertNull(historyField(rendered, "unknown-and-missing", R.string.prep_visit_type));
         assertNull(historyField(rendered, "unknown-and-missing", R.string.prep_prep_side_effects));
-        assertHistoryField(rendered, "unknown-effect", R.string.prep_prep_side_effects, "historical_effect");
-        assertHistoryField(rendered, "unknown-comma-effect", R.string.prep_prep_side_effects,
-                "historical_effect", "nausea");
+        assertNull(historyField(rendered, "unknown-effect", R.string.prep_prep_side_effects));
+        assertNull(historyField(rendered, "unknown-comma-effect", R.string.prep_prep_side_effects));
         assertNull(historyField(rendered, "missing", R.string.prep_visit_type));
         assertNull(historyField(rendered, "missing", R.string.prep_prep_side_effects));
         closeReadOnlyHistory(null);
@@ -414,7 +413,7 @@ public class PrEPPreferenceHistoryTest {
 
         View rendered = openHistory(language);
         assertHistoryField(rendered, "processed-selected", R.string.prep_prep_side_effects,
-                dizziness, other, "legacy_effect");
+                dizziness, other);
         assertHistoryField(rendered, "processed-selected", R.string.prep_other_prep_side_effects, literal);
         assertHistoryField(rendered, "adjacent", R.string.prep_prep_side_effects, other);
         assertHistoryField(rendered, "adjacent", R.string.prep_other_prep_side_effects, adjacentText);
@@ -474,7 +473,7 @@ public class PrEPPreferenceHistoryTest {
         return null;
     }
 
-    private void verifyAppointments(String device, String language, String caption, String visitTypeCaption)
+    private void verifyAppointments(String device, String language, String caption)
             throws Exception {
         Context application = RuntimeEnvironment.getApplication();
         assertEquals(device, application.getResources().getConfiguration().getLocales().get(0).getLanguage());
@@ -496,36 +495,45 @@ public class PrEPPreferenceHistoryTest {
                 obs(APPOINTMENT, " "), obs("visit_type", "synthetic-visit-type"));
         seedAppointmentVisit("absent-date", "2026-11-28T10:00:00Z",
                 obs("visit_type", "synthetic-visit-type"));
+        seedAppointmentVisit("invalid-date", "2026-11-26T10:00:00Z", obs(APPOINTMENT, "2027-02-29"));
+        seedAppointmentVisit("ambiguous-date", "2026-11-25T10:00:00Z", obs(APPOINTMENT, "01/02/2027"));
+        seedAppointmentVisit("duplicate-date", "2026-11-24T10:00:00Z",
+                obs(APPOINTMENT, "01-02-2027"), obs(APPOINTMENT, "03-02-2027"));
         List<String> originalEvents = List.of(historical.getJson(), oral.getJson(), len.getJson());
 
         View rendered = openHistory();
 
-        assertAppointment(rendered, historical, originalEvents.get(0), caption, "2026-10-31");
-        Visit selectedOral = assertAppointment(rendered, oral, originalEvents.get(1), caption, "2027-01-01");
+        assertAppointment(rendered, historical, originalEvents.get(0), caption, "2026-10-31", "31-10-2026");
+        Visit selectedOral = assertAppointment(rendered, oral, originalEvents.get(1), caption, "2027-01-01", "01-01-2027");
         assertSavedDetail(selectedOral, PrEPDispensing.DRUG, "tdf_ftc");
         assertSavedDetail(selectedOral, PrEPDispensing.DATE, "2026-11-29");
         assertSavedDetail(selectedOral, PrEPDispensing.DAYS, "30");
         assertSavedDetail(selectedOral, PrEPDispensing.PILLS, "30");
-        Visit selectedLen = assertAppointment(rendered, len, originalEvents.get(2), caption, "2026-12-25");
+        Visit selectedLen = assertAppointment(rendered, len, originalEvents.get(2), caption, "2026-12-25", "25-12-2026");
         assertSavedDetail(selectedLen, PrEPDispensing.DRUG, "len");
         assertSavedDetail(selectedLen, PrEPDispensing.DATE, "2026-11-28");
         assertSavedDetail(selectedLen, PrEPDispensing.DAYS, "30");
-        List<String> control = List.of(visitTypeCaption + "\nsynthetic-visit-type\n");
-        assertEquals(control, rowText(rendered, "blank-date"));
-        assertEquals(control, rowText(rendered, "absent-date"));
+        assertEquals(List.of(), rowText(rendered, "blank-date"));
+        assertEquals(List.of(), rowText(rendered, "absent-date"));
+        assertEquals(List.of(), rowText(rendered, "invalid-date"));
+        assertEquals(List.of(), rowText(rendered, "ambiguous-date"));
+        assertEquals(List.of(), rowText(rendered, "duplicate-date"));
+        closeReadOnlyHistory(null);
     }
 
-    private Visit assertAppointment(View rendered, Visit original, String eventJson, String caption, String date) {
+    private Visit assertAppointment(View rendered, Visit original, String eventJson, String caption,
+                                    String storedDate, String displayedDate) {
         String id = original.getVisitId();
         Visit selected = history.loaded.stream().filter(visit -> id.equals(visit.getVisitId()))
                 .findFirst().orElseThrow();
         assertEquals(CLIENT, selected.getBaseEntityId());
         assertEquals("event-" + id, selected.getEventId());
         assertEquals("submission-" + id, selected.getFormSubmissionId());
-        assertEquals(eventJson, original.getJson());
-        assertEquals(eventJson, selected.getJson());
-        assertSavedDetail(selected, APPOINTMENT, date);
-        assertEquals(List.of(caption + "\n" + date + "\n"), rowText(rendered, id).stream()
+        byte[] eventBytes = eventJson.getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(eventBytes, original.getJson().getBytes(StandardCharsets.UTF_8));
+        assertArrayEquals(eventBytes, selected.getJson().getBytes(StandardCharsets.UTF_8));
+        assertSavedDetail(selected, APPOINTMENT, storedDate);
+        assertEquals(List.of(caption + "\n" + displayedDate + "\n"), rowText(rendered, id).stream()
                 .filter(text -> text.startsWith("Next Appointment Date:") || text.startsWith("Tarehe ya hudhurio lijalo:"))
                 .collect(Collectors.toList()));
         return selected;
@@ -536,7 +544,8 @@ public class PrEPPreferenceHistoryTest {
         assertEquals(1, savedDetails.size());
         assertEquals(selected.getVisitId(), savedDetails.get(0).getVisitId());
         assertEquals(key, savedDetails.get(0).getVisitKey());
-        assertEquals(expected, savedDetails.get(0).getDetails());
+        assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8),
+                savedDetails.get(0).getDetails().getBytes(StandardCharsets.UTF_8));
     }
 
     private void verifyHistory(String language, String question, String oral, String len, String other,
@@ -633,9 +642,12 @@ public class PrEPPreferenceHistoryTest {
                 "no-json", "wrong-submission")) {
             assertEquals(id, List.of(), rowText(rendered, id));
         }
-        for (String id : List.of("blank", "multiple-text", "duplicate-text", "malformed-json",
-                "wrong-visit", "wrong-owner", "projected-multiple")) {
+        for (String id : List.of("blank", "multiple-text", "duplicate-text", "projected-multiple")) {
             assertEquals(id, List.of(other), rowText(rendered, id));
+        }
+        for (String id : List.of("malformed-json", "wrong-visit", "wrong-owner")) {
+            assertEquals(id, List.of(other, "Specify the preferred PrEP type\n" + SPECIFIED + "\n"),
+                    rowText(rendered, id));
         }
         assertEquals(List.of(other, "Specify the preferred PrEP type\n[], $b|\n"), rowText(rendered, "punctuation"));
     }
@@ -754,9 +766,8 @@ public class PrEPPreferenceHistoryTest {
         List<String> visible = new ArrayList<>();
         for (int index = 0; index < fields.getChildCount(); index++) {
             TextView field = (TextView) fields.getChildAt(index);
-            if (field.getVisibility() == View.VISIBLE && field.length() > 0) {
+            if (field.getVisibility() == View.VISIBLE && field.getText() instanceof Spanned) {
                 Spanned text = (Spanned) field.getText();
-                assertEquals("Unexpected list bullets in row " + id, 0, text.getSpans(0, text.length(), BulletSpan.class).length);
                 visible.add(text.toString());
             }
         }

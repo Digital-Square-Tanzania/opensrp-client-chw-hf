@@ -68,8 +68,8 @@ public class KvpScreeningEnrollmentFilteringTest {
     private static final Locale KISWAHILI = new Locale("sw");
     private static final String MHR_EN = "Men at High Risk (MHR)";
     private static final String MHR_SW = "Mwanaume aliye katika hatari zaidi (MHR)";
-    private static final String WHR_EN = "Most-at-risk women (WHR)";
-    private static final String WHR_SW = "Mwanamke aliye katika hatari zaidi (WHR)";
+    private static final String WHR_EN = "Women at High Risk (WHR)";
+    private static final String WHR_SW = "Wanawake walio katika hatari zaidi(WHR)";
 
     private static final String PWID_EN = "People who inject drugs";
     private static final String PWID_SW = "Wajidunga dawa za kulevya";
@@ -977,6 +977,13 @@ public class KvpScreeningEnrollmentFilteringTest {
         assertEnrollmentOptions(form, "step9", locale, title, "fsw",
                 KISWAHILI.equals(locale) ? WHR_SW : WHR_EN, "fsw");
         assertPositivePrompt(form.getJSONObject("step9"), locale, KISWAHILI.equals(locale) ? WHR_SW : WHR_EN);
+
+        KvpJsonWizardFormActivity activity = formActivity(form);
+        writeAnswer(activity, "step9", "birth_region", "Tanga");
+        JSONObject saved = saveEnrollment(activity, "step9");
+        assertEnrollmentEvent(saved, "fsw");
+        assertEnrollmentOptions(saved, "step9", locale, title, "fsw",
+                KISWAHILI.equals(locale) ? WHR_SW : WHR_EN, "fsw");
     }
 
     private static void assertPositivePrompt(JSONObject step, Locale locale, String groups) throws Exception {
@@ -1037,6 +1044,7 @@ public class KvpScreeningEnrollmentFilteringTest {
         JsonApi jsonApi = mock(JsonApi.class);
         AppExecutors executors = new AppExecutors(Runnable::run, Runnable::run, Runnable::run);
         when(jsonApi.getAppExecutors()).thenReturn(executors);
+        when(jsonApi.getmJSONObject()).thenReturn(form);
         return renderEnrollment(form, stepName, locale, jsonApi);
     }
 

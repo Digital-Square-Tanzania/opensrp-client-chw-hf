@@ -15,6 +15,9 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.smartregister.chw.anc.domain.Visit;
 import org.smartregister.chw.anc.domain.VisitDetail;
+import org.smartregister.chw.anc.util.NCUtils;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.util.JsonFormUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,6 +40,40 @@ public class MarpVisitHistoryTest {
         assertEquals(List.of("Hapana"), swahili.get("Je, mteja ameandikishwa katika huduma za CTC?"));
         assertEquals(List.of("Yes"), english.get("Received HIV Self-Testing (HIVST) Kit"));
         assertEquals(List.of("Ndiyo"), swahili.get("Amepewa kitepe cha JIPIME"));
+    }
+
+    @Test
+    public void localizesBothWaitingAnswersFromAnEarlierCodedVisit() throws Exception {
+        JSONArray fields = form("kvp_hepatitis").getJSONObject("step1").getJSONArray("fields");
+        Event earlier = new Event();
+        for (String key : List.of("hep_b_result_given", "hep_c_result_given")) {
+            JSONObject question = JsonFormUtils.getFieldJSONObject(fields, key);
+            question.getJSONArray("options").getJSONObject(1).put("text", "No,waiting result");
+            JsonFormUtils.addObservation(earlier, question.put("value", "no"));
+        }
+        Map<String, List<VisitDetail>> visit = NCUtils.eventsObsToDetails(
+                earlier.getObs(), "synthetic-earlier-visit", "synthetic-client");
+        VisitDetail hbv = visit.get("hep_b_result_given").get(0);
+        VisitDetail hcv = visit.get("hep_c_result_given").get(0);
+        String originalHbv = hbv.getJsonDetails();
+        String originalHcv = hcv.getJsonDetails();
+        assertEquals("no", new JSONObject(originalHbv).getJSONArray("values").getString(0));
+        assertEquals("no", new JSONObject(originalHcv).getJSONArray("values").getString(0));
+
+        assertEquals(Map.of("HBV result returned?", List.of("No, waiting result"),
+                "HCV result returned?", List.of("No, waiting result")), rows(visit, Locale.ENGLISH));
+        assertEquals(Map.of("Majibu ya HBV yamerudi?", List.of("Hapana, anasubiri majibu"),
+                "Majibu ya HCV yamerudi?", List.of("Hapana, anasubiri majibu")), rows(visit, new Locale("sw")));
+        assertEquals(originalHbv, hbv.getJsonDetails());
+        assertEquals(originalHcv, hcv.getJsonDetails());
+    }
+
+    @Test
+    public void onlyAddsHistoryRowsForRecordedWaitingAnswers() throws Exception {
+        assertEquals(Map.of("HBV result returned?", List.of("No, waiting result")),
+                rows(Map.of("hep_b_result_given", flattened("no"), "hep_c_result_given", recorded("yes")),
+                        Locale.ENGLISH));
+        assertEquals(Map.of(), rows(Map.of("hep_b_testing", recorded("no")), Locale.ENGLISH));
     }
 
     @Test
@@ -83,6 +120,34 @@ public class MarpVisitHistoryTest {
         assertEquals(List.of("Kondomu za kiume", "Kondomu za kike"), swahili.get("Chagua aina ya kondomu zilizotolewa"));
         assertEquals(List.of("0"), swahili.get("Idadi ya kondomu za kiume zilizotolewa:"));
         assertEquals(List.of("12"), swahili.get("Idadi ya kondomu za kike zilizotolewa:"));
+    }
+
+    @Test
+    public void localizesSavedCervicalScreeningWithoutChangingTheVmmcAnswerOrSavedBytes() throws Exception {
+        JSONObject field = form("kvp_cervical_cancer_screening").getJSONObject("step1")
+                .getJSONArray("fields").getJSONObject(0);
+        Event event = new Event();
+        JsonFormUtils.addObservation(event, field.put("value", "not_screened"));
+        Map<String, List<VisitDetail>> visit = new LinkedHashMap<>(NCUtils.eventsObsToDetails(
+                event.getObs(), "synthetic-cervical-screening", "synthetic-client"));
+        visit.put("vmcc_provided", recorded("not_provided"));
+        visit.put("client_status", recorded("new_visit"));
+        VisitDetail cervical = visit.get("cervical_cancer_screening").get(0);
+        String original = cervical.getJsonDetails();
+        String eventBytes = new com.google.gson.Gson().toJson(event);
+        assertEquals("not_provided", new JSONObject(original).getJSONArray("values").getString(0));
+        for (String device : List.of("en", "sw")) {
+            RuntimeEnvironment.setQualifiers(device);
+            Map<String, List<String>> english = rows(visit, Locale.ROOT);
+            Map<String, List<String>> swahili = rows(visit, new Locale("sw"));
+            assertEquals(List.of("Not provided"), english.get("Cervical cancer screening"));
+            assertEquals(List.of("Haijatolewa"), swahili.get("Uchunguzi wa Saratani ya shingo ya kizazi"));
+            assertEquals(List.of("Hajapewa"), swahili.get("Huduma ya tohara"));
+            assertEquals(List.of("New"), english.get("Visit Type"));
+            assertEquals(List.of("Mpya"), swahili.get("Aina ya hudhurio"));
+        }
+        assertEquals(original, cervical.getJsonDetails());
+        assertEquals(eventBytes, new com.google.gson.Gson().toJson(event));
     }
 
     @Test

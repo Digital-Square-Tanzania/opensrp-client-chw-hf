@@ -38,6 +38,7 @@ public final class MarpVisitHistory {
             "kvp_gbv_analysis", "kvp_other_services_and_referrals");
 
     private final Map<String, Field> fields = new HashMap<>();
+    private final ResourceBundle hepatitisCaptions;
 
     public MarpVisitHistory(Context context, Locale locale, Function<String, JSONObject> loadForm) {
         Locale swahiliLocale = new Locale("sw");
@@ -45,6 +46,7 @@ public final class MarpVisitHistory {
         ResourceBundle swahiliHistory = ResourceBundle.getBundle(HISTORY_BUNDLE, swahiliLocale);
         boolean swahili = "sw".equals(locale.getLanguage());
         ResourceBundle history = swahili ? swahiliHistory : englishHistory;
+        hepatitisCaptions = ResourceBundle.getBundle("marp_biomedical", swahili ? swahiliLocale : Locale.ROOT);
         Context englishResources = localizedResources(context, Locale.ENGLISH);
         Context swahiliResources = localizedResources(context, swahiliLocale);
         Context resources = swahili ? swahiliResources : englishResources;
@@ -118,18 +120,36 @@ public final class MarpVisitHistory {
             return;
         }
         for (String key : FIELDS) {
-            Field field = fields.get(key);
-            List<String> answers = new ArrayList<>();
-            for (String value : recordedAnswers(saved.get(key), field.multiple)) {
-                String code = code(value);
-                if (field.multiple && ("false".equals(code) || "true".equals(code))) {
-                    continue;
-                }
-                answers.add(field.options.getOrDefault(code, value));
+            renderField(key, checklist -> recordedAnswers(saved.get(key), checklist), consumer);
+        }
+        renderWaitingHepatitisResult(saved.get("hep_b_result_given"), "hbv_result_returned_label", consumer);
+        renderWaitingHepatitisResult(saved.get("hep_c_result_given"), "hcv_result_returned_label", consumer);
+    }
+
+    public void renderField(String key, Function<Boolean, List<String>> readAnswers,
+                            BiConsumer<String, List<String>> consumer) {
+        Field field = fields.get(key);
+        if (field == null || StringUtils.isBlank(field.label)) {
+            return;
+        }
+        LinkedHashSet<String> answers = new LinkedHashSet<>();
+        for (String value : readAnswers.apply(field.multiple)) {
+            String code = code(value);
+            if (field.multiple && ("false".equals(code) || "true".equals(code))) {
+                continue;
             }
-            if (StringUtils.isNotBlank(field.label) && !answers.isEmpty()) {
-                consumer.accept(field.label, new ArrayList<>(new LinkedHashSet<>(answers)));
-            }
+            answers.add(field.options.getOrDefault(code, value));
+        }
+        if (!answers.isEmpty()) {
+            consumer.accept(field.label, new ArrayList<>(answers));
+        }
+    }
+
+    private void renderWaitingHepatitisResult(List<VisitDetail> details, String questionKey,
+                                             BiConsumer<String, List<String>> consumer) {
+        if (recordedAnswers(details, false).stream().anyMatch(answer -> "no".equalsIgnoreCase(answer.trim()))) {
+            consumer.accept(hepatitisCaptions.getString(questionKey),
+                    List.of(hepatitisCaptions.getString("hepatitis_waiting")));
         }
     }
 

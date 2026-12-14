@@ -27,6 +27,7 @@ import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.util.PrEPDiabetesScreening;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -44,6 +45,8 @@ public final class PrEPScreeningDiabetes {
     public static final String RECORDED_SCREENED_GLUCOSE = "prep_recorded_screened_glucose";
 
     private static final int MAX_ENTRY_LENGTH = 5;
+    private static final BigDecimal MIN_SCREENED_GLUCOSE = new BigDecimal("0.6");
+    private static final BigDecimal MAX_SCREENED_GLUCOSE = new BigDecimal("35");
     private static final String LEGACY_HIGH = "prep_verified_legacy_hidden_high";
     private static final String RECORDED_PREFIX = "saved:";
     private static final String LEGACY = "diabetes";
@@ -322,14 +325,31 @@ public final class PrEPScreeningDiabetes {
      * changes blank facts to zero, and a calculation would round the saved reading.
      */
     public static String screenedResult(Object reading) {
-        return screenedResult(reading, "");
+        return glucoseResult(reading, "", false);
     }
 
     public static String screenedResult(Object reading, Object recordedGlucose) {
+        return glucoseResult(reading, recordedGlucose, true);
+    }
+
+    private static String glucoseResult(Object reading, Object recordedGlucose, boolean screened) {
         String glucose = reading == null ? "" : reading.toString();
-        Boolean positive = glucose.length() <= MAX_ENTRY_LENGTH || (RECORDED_PREFIX + glucose).equals(recordedGlucose)
-                ? PrEPDiabetesScreening.screenedContext(glucose) : null;
-        return positive == null ? "" : positive ? "positive" : "absent";
+        boolean retained = (RECORDED_PREFIX + glucose).equals(recordedGlucose);
+        if (glucose.length() > MAX_ENTRY_LENGTH && !retained) {
+            return "";
+        }
+        Boolean positive = PrEPDiabetesScreening.screenedContext(glucose);
+        if (positive == null) {
+            return "";
+        }
+        if (screened && !retained) {
+            // Native Form publishes the widget text to rules during Save even if validation rejects it.
+            BigDecimal value = new BigDecimal(glucose);
+            if (value.compareTo(MIN_SCREENED_GLUCOSE) < 0 || value.compareTo(MAX_SCREENED_GLUCOSE) > 0) {
+                return "";
+            }
+        }
+        return positive ? "positive" : "absent";
     }
 
     /** True is positive, false is confirmed absent, null is unknown. */

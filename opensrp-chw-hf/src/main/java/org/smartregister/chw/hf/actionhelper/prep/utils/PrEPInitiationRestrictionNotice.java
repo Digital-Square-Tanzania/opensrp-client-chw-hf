@@ -11,6 +11,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableR
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -28,10 +29,16 @@ public final class PrEPInitiationRestrictionNotice {
             return;
         }
 
-        JSONObject notice = notice("prep_injectable_only_notice", "info",
-                message(reasons, context, "initiation", "<br>"));
-
+        boolean lowClearance = reasons.contains(Reason.LOW_CLEARANCE);
+        form.getJSONObject("global").put("prep_crcl_initiation_low_clearance", lowClearance);
         PrEPInitiationOralOptions.apply(form, true);
+        Set<Reason> otherReasons = withoutLowClearance(reasons);
+        if (otherReasons.isEmpty()) {
+            return;
+        }
+        JSONObject notice = notice("prep_injectable_only_notice", "info",
+                message(otherReasons, context, "initiation", "<br>"));
+
         JSONObject step = form.getJSONObject("step1");
         JSONArray fields = step.getJSONArray("fields");
         JSONArray withNotice = new JSONArray().put(notice);
@@ -44,10 +51,11 @@ public final class PrEPInitiationRestrictionNotice {
     /** Adds the accepted outcome to the end of the ordinary Screening form. */
     public static void appendAcceptedScreening(JSONObject form, Set<Reason> reasons, Context context)
             throws JSONException {
-        if (!reasons.isEmpty()) {
+        Set<Reason> otherReasons = withoutLowClearance(reasons);
+        if (!otherReasons.isEmpty()) {
             JSONArray fields = form.getJSONObject("step" + form.getInt("count")).getJSONArray("fields");
             fields.put(notice(SCREENING_NOTICE, "info",
-                    message(reasons, context, "screening", "<br>")));
+                    message(otherReasons, context, "screening", "<br>")));
         }
     }
 
@@ -84,6 +92,28 @@ public final class PrEPInitiationRestrictionNotice {
 
     public static String acceptedScreeningMessage(Set<Reason> reasons, Context context) {
         return message(reasons, context, "screening", "\n");
+    }
+
+    public static String rejectionMessage(Set<Reason> reasons, Context context) {
+        Set<Reason> otherReasons = withoutLowClearance(reasons);
+        if (!reasons.contains(Reason.LOW_CLEARANCE)) {
+            return acceptedScreeningMessage(otherReasons, context);
+        }
+        Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(context));
+        String lowClearance = ResourceBundle.getBundle("prep_initiation",
+                "sw".equals(locale.getLanguage()) ? locale : Locale.ROOT)
+                .getString("prep_crcl_initiation_low_clearance");
+        return otherReasons.isEmpty() ? lowClearance
+                : lowClearance + "\n" + acceptedScreeningMessage(otherReasons, context);
+    }
+
+    private static Set<Reason> withoutLowClearance(Set<Reason> reasons) {
+        if (!reasons.contains(Reason.LOW_CLEARANCE)) {
+            return reasons;
+        }
+        Set<Reason> others = EnumSet.copyOf(reasons);
+        others.remove(Reason.LOW_CLEARANCE);
+        return others;
     }
 
     private static JSONObject notice(String key, String toasterType, String message) throws JSONException {

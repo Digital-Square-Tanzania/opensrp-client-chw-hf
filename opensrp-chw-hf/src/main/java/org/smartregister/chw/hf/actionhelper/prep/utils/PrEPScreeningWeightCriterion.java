@@ -17,8 +17,8 @@ public final class PrEPScreeningWeightCriterion {
     }
 
     private static final Pattern DECIMAL = Pattern.compile("[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+");
-    private static final BigDecimal ENTRY_MINIMUM_KG = new BigDecimal("20");
-    private static final BigDecimal ENTRY_MAXIMUM_KG = new BigDecimal("250");
+    private static final BigDecimal ENTRY_MINIMUM_KG = new BigDecimal("10");
+    private static final BigDecimal ENTRY_MAXIMUM_KG = new BigDecimal("300");
     private static final BigDecimal ELIGIBILITY_BOUNDARY_KG = new BigDecimal("35.0");
 
     public enum Result {
@@ -39,6 +39,11 @@ public final class PrEPScreeningWeightCriterion {
         if (kilograms.compareTo(ENTRY_MINIMUM_KG) < 0 || kilograms.compareTo(ENTRY_MAXIMUM_KG) > 0) {
             return Result.UNAVAILABLE_OR_INVALID;
         }
-        return kilograms.compareTo(ELIGIBILITY_BOUNDARY_KG) > 0 ? Result.PASSES_WEIGHT : Result.FAILS_WEIGHT;
+        return kilograms.compareTo(ELIGIBILITY_BOUNDARY_KG) >= 0 ? Result.PASSES_WEIGHT : Result.FAILS_WEIGHT;
+    }
+
+    static boolean isAtEligibilityMinimum(String measuredWeight) {
+        return measuredWeight != null && DECIMAL.matcher(measuredWeight).matches()
+                && new BigDecimal(measuredWeight).compareTo(ELIGIBILITY_BOUNDARY_KG) == 0;
     }
 }

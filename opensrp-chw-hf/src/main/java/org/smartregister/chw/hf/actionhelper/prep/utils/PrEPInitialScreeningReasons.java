@@ -12,6 +12,7 @@ import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.vijay.jsonwizard.utils.Utils;
 
 import org.apache.commons.lang3.StringUtils;
@@ -57,6 +58,7 @@ public final class PrEPInitialScreeningReasons {
     private static final String SELECTED_SUBMISSION = "prep_part17_submission_id";
     private static final String DISPOSITION = "prep_initial_screening_disposition";
     private static final String WEIGHT = PrEPScreeningWeightCriterion.FIELD;
+    private static final String DECISION = "should_initiate";
     private static final String TESTING = PrEPScreeningHivHistory.TESTING;
     private static final String RESULT = PrEPScreeningHivHistory.RESULT;
     private static final String INITIATION_STATUS = "prep_status";
@@ -320,7 +322,11 @@ public final class PrEPInitialScreeningReasons {
                 throw new IllegalStateException("Could not verify age on the original PrEP visit date");
             }
             boolean under15 = Years.yearsBetween(birthDate, serviceDay).getYears() < 15;
-            if (original == null || completedDisposition(under15, original) != Disposition.INELIGIBLE) {
+            Disposition originalDisposition = original == null ? null : completedDisposition(under15, original);
+            // The verified predecessor may have been saved when exactly 35 kg failed Screening.
+            boolean historicalWeightFailure = originalDisposition == Disposition.ELIGIBLE
+                    && PrEPScreeningWeightCriterion.isAtEligibilityMinimum(original.get(WEIGHT));
+            if (originalDisposition != Disposition.INELIGIBLE && !historicalWeightFailure) {
                 throw new IllegalStateException("The original PrEP Screening outcome is inconsistent");
             }
             disposition = completedDisposition(under15, answers);
@@ -338,6 +344,27 @@ public final class PrEPInitialScreeningReasons {
 
     public static boolean draftHasEligibleScreening(Visit draft, Map<String, List<VisitDetail>> details) {
         return savedDisposition(draft, details, Evidence.DRAFT) == Disposition.ELIGIBLE;
+    }
+
+    /** Checks that the draft has persisted Screening answers, irrespective of PrEP eligibility. */
+    public static boolean hasSavedDraftScreening(Visit draft, Map<String, List<VisitDetail>> details) {
+        try {
+            Map<String, String> answers = codedAnswers(selectedEvent(draft), true, WEIGHT, DECISION);
+            if (answers == null) {
+                return false;
+            }
+            String weight = answers.get(WEIGHT);
+            String decision = answers.get(DECISION);
+            String clientId = draft.getBaseEntityId();
+            String visitId = draft.getVisitId();
+            return PrEPScreeningWeightCriterion.evaluate(weight) != PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID
+                    && ("yes".equals(decision) || "no".equals(decision))
+                    && hasLinkedAnswer(exactDetail(details, WEIGHT, clientId, visitId), WEIGHT, weight, true)
+                    && hasLinkedAnswer(exactDetail(details, DECISION, clientId, visitId), DECISION, decision, true)
+                    && matchesStagedEvent(draft);
+        } catch (JsonParseException invalidPayload) {
+            return false;
+        }
     }
 
     /** Checks saved evidence for the already selected local draft before provider Submit. */

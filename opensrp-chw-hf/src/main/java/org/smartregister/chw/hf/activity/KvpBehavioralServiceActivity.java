@@ -58,7 +58,9 @@ public class KvpBehavioralServiceActivity extends BaseKvpVisitActivity {
         form.setActionBarBackground(org.smartregister.chw.core.R.color.family_actionbar);
         form.setWizard(false);
 
-        Intent intent = new Intent(this, Utils.metadata().familyMemberFormActivity);
+        Class<?> formActivity = MarpHealthEducationFormActivity.supports(jsonForm)
+                ? MarpHealthEducationFormActivity.class : Utils.metadata().familyMemberFormActivity;
+        Intent intent = new Intent(this, formActivity);
         intent.putExtra(org.smartregister.family.util.Constants.JSON_FORM_EXTRA.JSON, jsonForm.toString());
         intent.putExtra(org.smartregister.family.util.Constants.WizardFormActivity.EnableOnCloseDialog, false);
         intent.putExtra(JsonFormConstants.JSON_FORM_KEY.FORM, form);

@@ -36,7 +36,9 @@ public final class PrEPCreatinineInitiation {
 
     public static void prepare(JSONObject form, VisitRepository visits, Visit draft, Event exactDraft, long cutoff)
             throws JSONException {
-        if (!hasVerifiedAbsence(visits, draft)) {
+        PrEPCreatinineReuse.validateReuse(visits, draft, exactDraft, cutoff);
+        if (PrEPCreatinineReuse.managesSavedScreening(visits, draft, exactDraft, cutoff)
+                || !hasVerifiedAbsence(visits, draft)) {
             return;
         }
         SQLiteDatabase db = visits.getReadableDatabase();
@@ -106,6 +108,7 @@ public final class PrEPCreatinineInitiation {
     }
 
     public static void validateSubmit(Event event, VisitRepository visits, Visit exactDraft, long cutoff) {
+        PrEPCreatinineReuse.validateReuse(visits, exactDraft, event, cutoff);
         String revision = PrEPCreatinineCapture.answer(event, LINK);
         if (revision != null && (!"initiated".equals(PrEPCreatinineCapture.answer(event, "prep_status"))
                 || !hasVerifiedAbsence(visits, exactDraft)

@@ -3,7 +3,8 @@ package org.smartregister.chw.hf.presenter;
 import android.content.Context;
 
 import org.apache.commons.lang3.StringUtils;
-import org.smartregister.chw.hf.R;
+import org.joda.time.LocalDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.kvp.contract.KvpRegisterFragmentContract;
 import org.smartregister.chw.kvp.presenter.BaseKvpRegisterFragmentPresenter;
 import org.smartregister.chw.kvp.util.Constants;
@@ -23,13 +24,13 @@ public class PrEPRegisterFragmentPresenter extends BaseKvpRegisterFragmentPresen
     public String getDueFilterCondition(String nextAppointmentStartDate, String nextAppointmentEndDate, boolean isReferred, String prepClientStatus, Context context) {
         StringBuilder customFilter = new StringBuilder();
 
-        // Append appointment date filter
-        if (nextAppointmentStartDate != null && !nextAppointmentStartDate.equalsIgnoreCase(context.getString(R.string.none))) {
-            customFilter.append(" AND date(substr(next_visit_date, 7, 4) || '-' || substr(next_visit_date, 4, 2) || '-' || substr(next_visit_date, 1, 2)) >= date(substr('" + nextAppointmentStartDate + "', 7, 4) || '-' || substr('" + nextAppointmentStartDate + "', 4, 2) || '-' || substr('"+nextAppointmentStartDate+"', 1, 2))");
+        LocalDate start = PrEPScreeningHivHistory.parseFormDate(nextAppointmentStartDate);
+        LocalDate end = PrEPScreeningHivHistory.parseFormDate(nextAppointmentEndDate);
+        if (start != null) {
+            customFilter.append(" AND saved_follow_up.appointment_day >= '").append(start).append("'");
         }
-        // Append appointment date filter
-        if (nextAppointmentEndDate != null && !nextAppointmentEndDate.equalsIgnoreCase(context.getString(R.string.none))) {
-            customFilter.append(" AND date(substr(next_visit_date, 7, 4) || '-' || substr(next_visit_date, 4, 2) || '-' || substr(next_visit_date, 1, 2)) <= date(substr('" + nextAppointmentEndDate + "', 7, 4) || '-' || substr('" + nextAppointmentEndDate + "', 4, 2) || '-' || substr('"+nextAppointmentEndDate+"', 1, 2))");
+        if (end != null) {
+            customFilter.append(" AND saved_follow_up.appointment_day <= '").append(end).append("'");
         }
 
         // Append referral filter if necessary
@@ -60,7 +61,7 @@ public class PrEPRegisterFragmentPresenter extends BaseKvpRegisterFragmentPresen
                     prepStatus = null;  // fallback to the original value if none matches
             }
             if (StringUtils.isNotBlank(prepStatus))
-                customFilter.append(MessageFormat.format(" and {0} = ''{1}'' ", "prep_status", prepStatus));
+                customFilter.append(MessageFormat.format(" and {0} = ''{1}'' ", "saved_follow_up.status", prepStatus));
         }
 
         return customFilter.toString();

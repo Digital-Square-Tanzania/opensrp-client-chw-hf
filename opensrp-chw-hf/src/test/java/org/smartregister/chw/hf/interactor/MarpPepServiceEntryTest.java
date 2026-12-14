@@ -11,7 +11,12 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.LinearLayout;
 import android.widget.RadioButton;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
+
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.gson.Gson;
 import com.vijay.jsonwizard.fragments.JsonFormFragment;
@@ -40,9 +45,13 @@ import org.smartregister.chw.anc.AncLibrary;
 import org.smartregister.chw.core.sync.CoreClientProcessor;
 import org.smartregister.chw.hf.HealthFacilityApplication;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.kvp.KvpHealthEducationHelper;
 import org.smartregister.chw.hf.activity.KvpBioMedicalServiceActivity;
+import org.smartregister.chw.hf.activity.KvpProfileActivity;
+import org.smartregister.chw.hf.activity.KvpServiceActivity;
 import org.smartregister.chw.hf.activity.KvpStructuralServiceActivity;
 import org.smartregister.chw.hf.activity.MarpHtsFormActivity;
+import org.smartregister.chw.hf.activity.PrEPRegisterActivity;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.listener.KvpServiceActionHandler;
 import org.smartregister.chw.hf.schedulers.HfScheduleTaskExecutor;
@@ -51,6 +60,7 @@ import org.smartregister.chw.hf.utils.MarpBiomedicalCompletion;
 import org.smartregister.chw.hf.utils.MarpEnrollmentDate;
 import org.smartregister.chw.hf.utils.MarpHts;
 import org.smartregister.chw.hf.utils.MarpPep;
+import org.smartregister.chw.hf.utils.MarpPrepRegistrationEntry;
 import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback;
 import org.smartregister.chw.hf.utils.MarpPregnancyScreening;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
@@ -58,6 +68,7 @@ import org.smartregister.chw.hf.utils.MarpVisitCategories;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.activity.BaseKvpVisitActivity;
+import org.smartregister.chw.kvp.adapter.BaseServiceCardAdapter;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.domain.ServiceCard;
@@ -130,6 +141,8 @@ public class MarpPepServiceEntryTest {
     private static final String STRUCTURAL = KVP_STRUCTURAL_SERVICE_VISIT;
     private static final String BIO_TABLE = "ec_kvp_bio_medical_services";
     private static final String STRUCTURAL_TABLE = "ec_kvp_structural_services";
+    private static final String BEHAVIORAL_TABLE = "ec_kvp_behavioral_services";
+    private static final String OTHER_TABLE = "ec_kvp_other_services";
     private static final String CTC_ID = "99-99-9999-999999";
     private static final String CTC_ENROLLED = "ctc_enrolled";
     private static final String CTC_WITH_ART = "enrolled_and_on_arv";
@@ -155,7 +168,7 @@ public class MarpPepServiceEntryTest {
         VisitDetailsRepository.createTable(db);
         db.execSQL(VisitRepository.ADD_VISIT_GROUP_COLUMN);
         db.execSQL("CREATE TABLE event (formSubmissionId TEXT PRIMARY KEY, baseEntityId TEXT, eventType TEXT, syncStatus TEXT, json TEXT)");
-        for (String table : List.of(BIO_TABLE, STRUCTURAL_TABLE)) {
+        for (String table : List.of(BIO_TABLE, STRUCTURAL_TABLE, BEHAVIORAL_TABLE, OTHER_TABLE)) {
             db.execSQL("CREATE TABLE " + table + " (base_entity_id TEXT PRIMARY KEY, entity_id TEXT)");
         }
         db.execSQL("CREATE TABLE ec_family_member (dob TEXT)");
@@ -223,9 +236,12 @@ public class MarpPepServiceEntryTest {
         doAnswer(call -> {
             org.smartregister.domain.Event event = call.getArgument(0);
             processor.completeProcessing(event); // client-core may acknowledge before classification
-            String table = BIO.equals(event.getEventType()) ? BIO_TABLE : STRUCTURAL_TABLE;
-            db.execSQL("INSERT OR REPLACE INTO " + table + " VALUES (?, ?)",
-                    new Object[]{event.getFormSubmissionId(), event.getBaseEntityId()});
+            if (PrEP_REGISTRATION.equals(event.getEventType())) {
+                db.execSQL("INSERT INTO ec_prep_register VALUES (?, ?)", new Object[]{event.getBaseEntityId(), "yes"});
+            } else {
+                db.execSQL("INSERT OR REPLACE INTO " + projectionTable(event.getEventType()) + " VALUES (?, ?)",
+                        new Object[]{event.getFormSubmissionId(), event.getBaseEntityId()});
+            }
             return true;
         }).when(processor).processEvent(any(), any(), any());
         KvpLibrary.getInstance().setClientProcessorForJava(processor);
@@ -239,6 +255,11 @@ public class MarpPepServiceEntryTest {
             insertAudit(JsonFormUtils.gson.fromJson(json.toString(), Event.class), JsonFormUtils.gson);
             return null;
         }).when(lookup).addEvent(anyString(), any(JSONObject.class));
+        doAnswer(call -> {
+            JSONObject json = call.getArgument(1);
+            insertAudit(JsonFormUtils.gson.fromJson(json.toString(), Event.class), JsonFormUtils.gson);
+            return null;
+        }).when(lookup).addEvent(anyString(), any(JSONObject.class), eq(BaseRepository.TYPE_Unprocessed));
         when(lookup.getEvents(any(Date.class), eq(BaseRepository.TYPE_Unprocessed))).thenAnswer(call -> {
             List<EventClient> pending = new ArrayList<>();
             try (Cursor rows = db.rawQuery("SELECT formSubmissionId FROM event WHERE syncStatus = ?",
@@ -608,7 +629,7 @@ public class MarpPepServiceEntryTest {
         return controller;
     }
 
-    private static void settleHts(MarpHtsFormActivity form) throws InterruptedException {
+    private static void settleHts(FamilyWizardFormActivity form) throws InterruptedException {
         for (int i = 0; i < 2; i++) {
             CountDownLatch queued = new CountDownLatch(1);
             form.getAppExecutors().diskIO().execute(queued::countDown);
@@ -704,6 +725,330 @@ public class MarpPepServiceEntryTest {
                 "family_planning_service", "cervical_cancer_screening")) {
             assertTrue(omitted, observations(saved, omitted).isEmpty());
         }
+    }
+
+    @Test public void freshWhrHistoryNeedsBothApplicableServicesBeforeRegistration() throws Exception {
+        freshWhrRegistration(false);
+    }
+
+    @Test public void completeWhrHistoryEditKeepsProcessAndUsesTheNewSubmission() throws Exception {
+        freshWhrRegistration(true);
+    }
+
+    private void freshWhrRegistration(boolean originalComplete) throws Exception {
+        selectLanguage("en");
+        configureBiomedical407();
+        MemberData.group = "whr";
+        set(KvpLibrary.class, KvpLibrary.getInstance(), "behavioralCompletion",
+                (KvpLibrary.BehavioralCompletion) KvpHealthEducationHelper::isSavedEducationComplete);
+        db.execSQL("ALTER TABLE event ADD COLUMN eventDate INTEGER");
+        db.execSQL("ALTER TABLE event ADD COLUMN dateCreated INTEGER");
+        db.execSQL("CREATE TABLE ec_prep_register (base_entity_id TEXT PRIMARY KEY, agreed_to_use_prep TEXT)");
+        Event screening = htsEvent(CLIENT, KVP_REGISTRATION, "screening", 0,
+                Map.of("hiv_status_on_screening", "positive"));
+        insertAudit(screening, JsonFormUtils.gson);
+        long registeredAt = screening.getEventDate().getTime();
+        db.execSQL("UPDATE event SET syncStatus = ?, eventDate = ?, dateCreated = ? WHERE formSubmissionId = ?",
+                new Object[]{BaseRepository.TYPE_Unsynced, registeredAt, registeredAt, screening.getFormSubmissionId()});
+        assertTrue(MarpPrepRegistrationReadback.hasPositiveEnrollmentScreening(repository, CLIENT));
+
+        try (Card card = ordinary(BIO, null)) {
+            JSONObject status = new JSONObject(card.action(R.string.kvp_client_status).getJsonPayload());
+            field(status, "client_status").put("value", "new_client");
+            MarpVisitCategories.setSelection(field(status, "other_kvp_category"), Set.of("none"));
+            card.result(R.string.kvp_client_status, Activity.RESULT_OK, new Intent().putExtra("json", status.toString()));
+            if (originalComplete) {
+                recordFamilyPlanning(card);
+                recordCervicalScreening(card);
+            }
+            card.submit(Activity.RESULT_OK);
+        }
+        Visit original = current(BIO);
+        List<Visit> others = List.of(
+                stageWhrService(KVP_BEHAVIORAL_SERVICE_VISIT, "health_education_provided", "none"),
+                stageWhrService(STRUCTURAL, "gbv_screening", "none"),
+                stageWhrService(KVP_OTHER_SERVICE_VISIT, "other_services_referrals_provided", "none"));
+        Calendar today = Calendar.getInstance();
+        assertTrue(MarpVisitStatus.read(repository, CLIENT, today).isCompleteToday());
+        for (Visit card : others) {
+            process(card, projectionTable(card.getVisitType()));
+        }
+        if (originalComplete) {
+            process(original, BIO_TABLE);
+        } else {
+            assertWhrUnprocessed(original, today);
+        }
+
+        try (Card card = history(original); var wizard = openHts(card)) {
+            MarpHtsFormActivity form = wizard.get();
+            radio(form, "tested_hiv", "yes").performClick();
+            settleHts(form);
+            radio(form, "previous_hiv_testing_method", "hiv_cv_test").performClick();
+            radio(form, "testing_site", "facility").performClick();
+            radio(form, "hiv_status", "negative").performClick();
+            settleHts(form);
+            radio(form, "kits_distributed", "no").performClick();
+            settleHts(form);
+            htsStep(form).save(false);
+            assertEquals(Activity.RESULT_OK, shadowOf(form).getResultCode());
+            card.result(R.string.kvp_hts, Activity.RESULT_OK, shadowOf(form).getResultIntent());
+            card.submit(Activity.RESULT_OK);
+        }
+        Visit edited = current(BIO);
+        assertEquals(MarpVisitProcessing.Outcome.STALE_OR_INVALID, MarpVisitProcessing.getLocalOutcome(original));
+        assertWhrNegativeRevision(original, edited);
+        try (Card card = history(edited); var wizard = openHts(card)) {
+            assertTrue(radio(wizard.get(), "hiv_status", "negative").isChecked());
+        }
+        assertEquals(MarpVisitProcessing.Outcome.NOT_ENQUEUED, MarpVisitProcessing.getLocalOutcome(edited));
+        assertEquals(MarpPrepRegistrationEntry.HIDDEN, MarpPrepRegistrationReadback.read(repository, CLIENT, 28, today));
+        Calendar nextDay = (Calendar) today.clone();
+        nextDay.add(Calendar.DATE, 1);
+        assertEquals(MarpPrepRegistrationEntry.HIDDEN, MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
+
+        if (!originalComplete) {
+            Event recorded = MarpPepVisitInteractor.readEvent(edited);
+            assertTrue(observations(recorded, "family_planning_service").isEmpty());
+            assertTrue(observations(recorded, "cervical_cancer_screening").isEmpty());
+            assertWhrUnprocessed(edited, today);
+            try (var profile = whrProfile()) {
+                profile.get().refresh();
+                assertEquals(View.GONE, profile.get().processButton().getVisibility());
+                assertEquals(View.GONE, profile.get().registrationButton().getVisibility());
+            }
+            try (Card card = history(edited)) {
+                recordFamilyPlanning(card);
+                card.submit(Activity.RESULT_OK);
+            }
+            Visit familyPlanningOnly = current(BIO);
+            assertWhrNegativeRevision(edited, familyPlanningOnly);
+            Event planning = MarpPepVisitInteractor.readEvent(familyPlanningOnly);
+            assertEquals(List.of("none"), observations(planning, "family_planning_service"));
+            assertTrue(observations(planning, "cervical_cancer_screening").isEmpty());
+            assertWhrUnprocessed(familyPlanningOnly, today);
+            try (Card card = history(familyPlanningOnly)) {
+                recordCervicalScreening(card);
+                card.submit(Activity.RESULT_OK);
+            }
+            edited = current(BIO);
+            assertWhrNegativeRevision(familyPlanningOnly, edited);
+        }
+
+        Event complete = MarpPepVisitInteractor.readEvent(edited);
+        assertEquals(List.of("none"), observations(complete, "family_planning_service"));
+        assertEquals(List.of("not_provided"), observations(complete, "cervical_cancer_screening"));
+        assertTrue(KvpVisitsUtil.isBiomedicalComplete(edited));
+        assertEquals(edited.getFormSubmissionId(), MarpVisitStatus.findProcessableCard(
+                repository, CLIENT, BIO, today, true).getFormSubmissionId());
+        try (var profile = whrProfile()) {
+            profile.get().refresh();
+            assertEquals(View.GONE, profile.get().registrationButton().getVisibility());
+            assertEquals(View.VISIBLE, profile.get().processButton().getVisibility());
+            assertTrue(profile.get().processButton().performClick());
+            Intent intent = shadowOf(profile.get()).getNextStartedActivity();
+            assertEquals(KvpServiceActivity.class.getName(), intent.getComponent().getClassName());
+            try (var overview = Robolectric.buildActivity(KvpServiceActivity.class, intent)) {
+                overview.get().setTheme(R.style.HFTheme_NoActionBar);
+                overview.create();
+                RecyclerView list = overview.get().findViewById(org.smartregister.chw.kvp.R.id.recycler_view);
+                BaseServiceCardAdapter adapter = (BaseServiceCardAdapter) list.getAdapter();
+                BaseServiceCardAdapter.ViewHolder first = adapter.onCreateViewHolder(list, adapter.getItemViewType(0));
+                adapter.onBindViewHolder(first, 0);
+                assertEquals(View.VISIBLE, first.processVisitBtn.getVisibility());
+                assertTrue(first.processVisitBtn.performClick());
+                AlertDialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+                assertNotNull(dialog);
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                shadowOf(Looper.getMainLooper()).idle();
+            }
+            assertProcessed(edited, BIO_TABLE, "Edited Biomedical");
+            assertEquals(1, count("SELECT COUNT(*) FROM " + BIO_TABLE + " WHERE entity_id = ?", CLIENT));
+            if (originalComplete) {
+                assertEquals(1, count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ?",
+                        original.getFormSubmissionId()));
+                assertEquals(0, count("SELECT COUNT(*) FROM " + BIO_TABLE + " WHERE base_entity_id = ?",
+                        original.getFormSubmissionId()));
+            }
+            assertEquals(List.of("negative"), observations(MarpPepVisitInteractor.readEvent(current(BIO)), "hiv_status"));
+            for (Visit other : others) {
+                assertEquals(other.getFormSubmissionId(), current(other.getVisitType()).getFormSubmissionId());
+                assertProcessed(other, projectionTable(other.getVisitType()), "Original service");
+            }
+            profile.get().refresh();
+            assertEquals(View.GONE, profile.get().processButton().getVisibility());
+            assertEquals(View.VISIBLE, profile.get().registrationButton().getVisibility());
+        }
+
+        assertEquals(MarpPrepRegistrationEntry.PENDING,
+                MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
+        try (var relaunched = whrProfile()) {
+            relaunched.get().refresh();
+            assertEquals(View.VISIBLE, relaunched.get().registrationButton().getVisibility());
+            relaunched.get().clickRegistration();
+            Intent registration = nextRegistration(relaunched.get());
+            assertNotNull(registration);
+            assertEquals(CLIENT, registration.getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID));
+            saveWhrRegistration();
+            relaunched.get().refresh();
+            assertEquals(View.GONE, relaunched.get().registrationButton().getVisibility());
+            relaunched.get().clickRegistration();
+            assertNull(nextRegistration(relaunched.get()));
+            assertEquals(MarpPrepRegistrationEntry.REGISTERED,
+                    MarpPrepRegistrationReadback.read(repository, CLIENT, 28, nextDay));
+        }
+    }
+
+    private static Intent nextRegistration(Activity profile) {
+        Intent intent;
+        while ((intent = shadowOf(profile).getNextStartedActivity()) != null) {
+            if (intent.getComponent() != null
+                    && PrEPRegisterActivity.class.getName().equals(intent.getComponent().getClassName())) {
+                return intent;
+            }
+        }
+        return null;
+    }
+
+    private void assertWhrNegativeRevision(Visit previous, Visit edited) throws Exception {
+        assertEquals(previous.getVisitId(), edited.getVisitId());
+        assertEquals(previous.getDate(), edited.getDate());
+        assertNotEquals(previous.getFormSubmissionId(), edited.getFormSubmissionId());
+        for (String payload : List.of(edited.getJson(), edited.getPreProcessedJson())) {
+            JSONObject event = new JSONObject(payload);
+            assertEquals(edited.getFormSubmissionId(), event.getString("formSubmissionId"));
+            assertTrue(MarpBiomedicalCompletion.isComplete(edited, MemberData.gender, event.getJSONArray("obs")));
+            JSONArray answers = event.getJSONArray("obs");
+            List<String> hivResults = new ArrayList<>();
+            for (int i = 0; i < answers.length(); i++) {
+                JSONObject answer = answers.getJSONObject(i);
+                if ("hiv_status".equals(answer.optString("fieldCode"))) {
+                    hivResults.add(answer.getJSONArray("values").getString(0));
+                }
+            }
+            assertEquals(List.of("negative"), hivResults);
+        }
+    }
+
+    private void assertWhrUnprocessed(Visit biomedical, Calendar today) {
+        assertFalse(biomedical.getProcessed());
+        assertFalse(KvpVisitsUtil.isBiomedicalComplete(biomedical));
+        assertNull(MarpVisitStatus.findProcessableCard(repository, CLIENT, BIO, today, true));
+        assertEquals(MarpVisitProcessing.Outcome.NOT_ENQUEUED, MarpVisitProcessing.getLocalOutcome(biomedical));
+        assertEquals(0, count("SELECT COUNT(*) FROM event WHERE formSubmissionId = ?", biomedical.getFormSubmissionId()));
+        assertEquals(0, count("SELECT COUNT(*) FROM " + BIO_TABLE + " WHERE base_entity_id = ?", biomedical.getFormSubmissionId()));
+    }
+
+    private Visit stageWhrService(String type, String field, String value) throws Exception {
+        Event event = htsEvent(CLIENT, type, type.replace(' ', '-'), 0, Map.of(field, value));
+        Visit visit = NCUtil.eventToVisit(event, "visit-" + event.getFormSubmissionId());
+        visit.setPreProcessedJson(new Gson().toJson(event));
+        repository.addVisit(visit);
+        return visit;
+    }
+
+    private void recordFamilyPlanning(Card card) throws Exception {
+        recordWhrService(card, R.string.kvp_family_planning, "family_planning_service", "none");
+    }
+
+    private void recordCervicalScreening(Card card) throws Exception {
+        recordWhrService(card, R.string.kvp_cervical_screening, "cervical_cancer_screening", "not_screened");
+    }
+
+    private void recordWhrService(Card card, int label, String field, String answer) throws Exception {
+        card.activity.startForm(card.action(label));
+        Intent intent = shadowOf(card.activity).getNextStartedActivityForResult().intent;
+        try (var controller = Robolectric.buildActivity(FamilyWizardFormActivity.class, intent)) {
+            FamilyWizardFormActivity wizard = controller.get();
+            wizard.setTheme(R.style.HFTheme_NoActionBar);
+            controller.setup();
+            settleHts(wizard);
+            radio(wizard, field, answer).performClick();
+            settleHts(wizard);
+            if (label == R.string.kvp_family_planning && wizard.getFormDataView("step1:condom_provided") != null) {
+                RadioButton noCondom = radio(wizard, "condom_provided", "no");
+                if (noCondom.isShown()) {
+                    noCondom.performClick();
+                    settleHts(wizard);
+                }
+            }
+            JsonFormFragment fragment = (JsonFormFragment) wizard.getSupportFragmentManager()
+                    .findFragmentById(com.vijay.jsonwizard.R.id.container);
+            assertNotNull(fragment);
+            fragment.save(false);
+            assertEquals(fragment.getPresenter().getInvalidFields().keySet().toString(),
+                    Activity.RESULT_OK, shadowOf(wizard).getResultCode());
+            card.result(label, Activity.RESULT_OK, shadowOf(wizard).getResultIntent());
+        }
+    }
+
+    private void saveWhrRegistration() throws Exception {
+        JSONObject payload = new JSONObject(Files.readString(Path.of("src/main/assets/json.form/prep_registration.json")));
+        payload.put("entity_id", CLIENT);
+        field(payload, "agreed_to_use_prep").put("value", "yes");
+        PrEPRegistrationSave save = new PrEPRegistrationSave();
+        save.save(CLIENT, "synthetic-prep-enrollment", payload.toString());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(PrEPRegistrationSave.Outcome.ENROLLED, save.outcome().getValue());
+        save.save(CLIENT, "synthetic-prep-enrollment", payload.toString());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, count("SELECT COUNT(*) FROM event WHERE eventType = ?", PrEP_REGISTRATION));
+        assertEquals(1, count("SELECT COUNT(*) FROM ec_prep_register"));
+    }
+
+    private ActivityController<WhrProfile> whrProfile() {
+        var controller = Robolectric.buildActivity(WhrProfile.class);
+        controller.get().bind();
+        return controller;
+    }
+
+    private static String projectionTable(String type) {
+        if (BIO.equals(type)) {
+            return BIO_TABLE;
+        }
+        if (KVP_BEHAVIORAL_SERVICE_VISIT.equals(type)) {
+            return BEHAVIORAL_TABLE;
+        }
+        if (KVP_OTHER_SERVICE_VISIT.equals(type)) {
+            return OTHER_TABLE;
+        }
+        return STRUCTURAL_TABLE;
+    }
+
+    public static class WhrProfile extends KvpProfileActivity {
+        void bind() {
+            setTheme(R.style.HFTheme_NoActionBar);
+            profileType = Constants.PROFILE_TYPES.KVP_PROFILE;
+            memberObject = KvpDao.getKvpMember(CLIENT);
+            memberObject.setDob("1995-01-01");
+            textViewRecordKvp = new TextView(this);
+            visitInProgress = new RelativeLayout(this);
+            rlLastVisit = new RelativeLayout(this);
+            manualProcessVisit = new TextView(this);
+            textview_register = new TextView(this);
+            pendingPrEPRegistration = new RelativeLayout(this);
+            LinearLayout root = new LinearLayout(this);
+            root.setId(org.smartregister.chw.kvp.R.id.profile_name_layout);
+            for (int id : new int[]{R.id.view_notification_and_referral_row, R.id.vViewHistory, R.id.ivViewHistoryArrow,
+                    org.smartregister.chw.kvp.R.id.textview_pending_registration}) {
+                TextView view = new TextView(this);
+                view.setId(id);
+                if (id == org.smartregister.chw.kvp.R.id.textview_pending_registration) {
+                    pendingPrEPRegistration.addView(view);
+                } else {
+                    root.addView(view);
+                }
+            }
+            setContentView(root);
+        }
+
+        void refresh() {
+            setupKvpProfile();
+            refreshMedicalHistory(true);
+        }
+
+        TextView processButton() { return manualProcessVisit; }
+        TextView registrationButton() { return textview_register; }
+        void clickRegistration() { startPrEPRegistration(); }
     }
 
     @Test public void biomedical407EachOmissionAndAllOmissionsAreEligible() throws Exception {
@@ -1395,6 +1740,8 @@ public class MarpPepServiceEntryTest {
             MemberObject member = new MemberObject();
             member.setBaseEntityId(id);
             member.setGender(gender);
+            member.setFirstName("Synthetic");
+            member.setLastName("MARP");
             return member;
         }
 

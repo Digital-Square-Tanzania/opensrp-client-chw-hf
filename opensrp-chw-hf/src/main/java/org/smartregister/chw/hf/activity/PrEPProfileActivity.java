@@ -29,6 +29,9 @@ import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
 import org.smartregister.chw.hf.utils.PrEPProfileVisitState.Action;
 import org.smartregister.chw.hivst.dao.HivstDao;
 import org.smartregister.chw.kvp.KvpLibrary;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
+import org.smartregister.chw.hf.utils.PrEPStatusLabel;
 import org.smartregister.chw.kvp.dao.KvpDao;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.listener.OnClickFloatingMenu;
@@ -102,9 +105,21 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
                 !KvpDao.isClientClosed(clientId, profileType));
     }
 
+    private PrEPSavedFollowUp.Snapshot readSavedFollowUp(String clientId) {
+        return PrEPSavedFollowUp.read(KvpLibrary.getInstance().visitRepository().getReadableDatabase(),
+                clientId, PrEPScreeningHivHistory.clinicDay());
+    }
+
+    @Override
+    protected void showInitiatedStatusForPrep(String profileType, String baseEntityId) {
+        String status = readSavedFollowUp(baseEntityId).status;
+        PrEPStatusLabel.bind(prep_status, status);
+    }
+
     private void renderPrEPVisitActions(PrEPProfileVisitState state) {
         renderedVisitState = state;
-        boolean canStart = state.action == Action.PROVIDE;
+        boolean canStart = state.action == Action.PROVIDE
+                && !readSavedFollowUp(memberObject.getBaseEntityId()).hivPositive;
         boolean canProcess = state.action == Action.OPEN_SUBMIT || state.action == Action.PROCESS;
         textViewRecordKvp.setText(R.string.prep_visit_provide_services);
         textViewRecordKvp.setEnabled(canStart);
@@ -136,6 +151,9 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
         String clientId = memberObject.getBaseEntityId();
         Action requested = shown.action;
         if (requested == Action.PROVIDE) {
+            if (readSavedFollowUp(clientId).hivPositive) {
+                return;
+            }
             launchingVisit = true;
             PrEPVisitActivity.startPrEPVisitActivity(this, clientId, false);
         } else if (requested == Action.CONTINUE || requested == Action.OPEN_SUBMIT) {

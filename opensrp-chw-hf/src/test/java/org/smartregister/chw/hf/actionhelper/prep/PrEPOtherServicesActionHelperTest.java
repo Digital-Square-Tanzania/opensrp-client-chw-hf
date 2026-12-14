@@ -261,13 +261,108 @@ public class PrEPOtherServicesActionHelperTest {
     @Test
     public void freshControlsUseRegistrationSexAndKeepNoneAvailable() throws Exception {
         for (String sex : List.of("Male", "", " Female ")) {
-            JSONObject launch = PrEPOtherServicesActionHelper.withMaternalOptions(
-                    otherServicesForm(), sex, List.of(), Map.of(), false);
+            JSONObject launch = PrEPOtherServicesActionHelper.withCurrentServiceOptions(
+                    otherServicesForm(), sex, List.of(), Map.of());
             assertEquals("Female".equals(sex.trim()), hasMaternalOption(launch, "services"));
             assertEquals("Female".equals(sex.trim()), hasMaternalOption(launch, REFERRALS));
             assertTrue(org.smartregister.util.JsonFormUtils.getFieldJSONObject(
                     field(launch, REFERRALS).getJSONArray("options"), "none") != null);
         }
+    }
+
+    @Test
+    public void currentVisitClearsRecordedIneligibleChoicesAndRetainsOtherCodesAndText() throws Exception {
+        JSONObject prepared = otherServicesForm();
+        field(prepared, REFERRAL_OTHER).put("value", "Synthetic specialist referral");
+        List<Obs> previous = List.of(observation("services", "rch", "mental_health"),
+                observation(REFERRALS, "rch", "prep", "sti", "other"),
+                observation(REFERRAL_OTHER, "Synthetic specialist referral"));
+
+        JSONObject current = PrEPOtherServicesActionHelper.withCurrentServiceOptions(prepared, "Male", previous, Map.of());
+        current = PrEPOtherServicesActionHelper.withSavedReferral(current, previous, Set.of());
+        assertFalse(hasMaternalOption(current, "services"));
+        assertFalse(hasMaternalOption(current, REFERRALS));
+        assertFalse(hasReferralOption(current, "prep"));
+        assertEquals("[\"mental_health\"]", field(current, "services").getJSONArray("value").toString());
+        assertEquals("[\"sti\",\"other\"]", field(current, REFERRALS).getJSONArray("value").toString());
+        assertEquals("Synthetic specialist referral", field(current, REFERRAL_OTHER).getString("value"));
+        List<Obs> returned = List.of(observation(REFERRALS, "sti", "other"),
+                observation(REFERRAL_OTHER, "Synthetic specialist referral"));
+        assertFalse(PrEPOtherServicesActionHelper.hiddenReferralAnswers(current, previous, returned).contains(REFERRALS));
+
+        JSONObject historical = PrEPOtherServicesActionHelper.withMaternalOptions(prepared, "Male", previous, Map.of(), false);
+        assertTrue(hasMaternalOption(historical, "services"));
+        assertTrue(hasMaternalOption(historical, REFERRALS));
+        assertTrue(hasReferralOption(historical, "prep"));
+    }
+
+    @Test
+    public void currentVisitDoesNotRetainAnOldReferralWhenAllItsCodesAreFiltered() throws Exception {
+        List<Obs> obsolete = List.of(observation(REFERRALS, "prep", "rch"));
+        JSONObject live = PrEPOtherServicesActionHelper.withCurrentServiceOptions(
+                otherServicesForm(), "Male", obsolete, Map.of());
+        assertEquals("[]", field(live, REFERRALS).getJSONArray("value").toString());
+        assertFalse(PrEPOtherServicesActionHelper.hiddenReferralAnswers(live, obsolete, List.of()).contains(REFERRALS));
+
+        JSONObject female = PrEPOtherServicesActionHelper.withCurrentServiceOptions(
+                otherServicesForm(), "Female", obsolete, Map.of());
+        assertEquals("[\"rch\"]", field(female, REFERRALS).getJSONArray("value").toString());
+        assertFalse(PrEPOtherServicesActionHelper.hiddenReferralAnswers(
+                female, obsolete, List.of(observation(REFERRALS, "rch"))).contains(REFERRALS));
+    }
+
+    @Test
+    public void explicitNoneSurvivesWhenItIsTheOnlyEligibleSavedReferral() throws Exception {
+        List<Obs> previous = List.of(observation(REFERRALS, "prep", "none"));
+        JSONObject launch = PrEPOtherServicesActionHelper.withCurrentServiceOptions(
+                otherServicesForm(), "Female", previous, Map.of());
+        assertEquals("[\"none\"]", field(launch, REFERRALS).getJSONArray("value").toString());
+        assertFalse(PrEPOtherServicesActionHelper.hiddenReferralAnswers(
+                launch, previous, List.of(observation(REFERRALS, "none"))).contains(REFERRALS));
+    }
+
+    @Test
+    public void historicalPepIsRetainedWhenNativeFormSavesTheVisibleCodesSeparately() throws Exception {
+        List<Obs> previous = List.of(observation(REFERRALS, "pep", "prep", "sti"));
+        JSONObject historical = PrEPOtherServicesActionHelper.withMaternalOptions(
+                otherServicesForm(), "Female", previous, Map.of(), false);
+        historical = PrEPOtherServicesActionHelper.withSavedReferral(historical, previous, Set.of());
+        List<Obs> submitted = List.of(observation(REFERRALS, "prep"), observation(REFERRALS, "sti"));
+
+        assertEquals(Set.of(REFERRALS),
+                PrEPOtherServicesActionHelper.hiddenReferralAnswers(historical, previous, submitted));
+        assertTrue(PrEPOtherServicesActionHelper.hiddenReferralAnswers(
+                historical, previous, List.of(observation(REFERRALS, "prep"))).isEmpty());
+    }
+
+    @Test
+    public void prepReferralOnlyReopensForVisitsWithThatSavedCode() throws Exception {
+        JSONObject prepared = otherServicesForm();
+        JSONObject referrals = field(prepared, REFERRALS);
+        org.smartregister.util.JsonFormUtils.getFieldJSONObject(referrals.getJSONArray("options"), "prep")
+                .put("value", true);
+        referrals.put("value", new JSONArray(List.of("prep", "sti")));
+
+        JSONObject fresh = PrEPOtherServicesActionHelper.withMaternalOptions(
+                prepared, "Female", List.of(), Map.of(), false);
+        assertFalse(hasReferralOption(fresh, "prep"));
+        assertEquals("[\"sti\"]", field(fresh, REFERRALS).getJSONArray("value").toString());
+        assertTrue(hasReferralOption(prepared, "prep"));
+
+        List<Obs> saved = List.of(observation(REFERRALS, "prep"), observation(REFERRALS, "sti"));
+        JSONObject reopened = PrEPOtherServicesActionHelper.withMaternalOptions(
+                otherServicesForm(), "Female", saved, Map.of(), false);
+        assertTrue(hasReferralOption(reopened, "prep"));
+        assertEquals("[\"prep\",\"sti\"]", field(reopened, REFERRALS).getJSONArray("value").toString());
+
+        JSONObject staged = PrEPOtherServicesActionHelper.withMaternalOptions(
+                otherServicesForm(), "Female", saved, Map.of(), true);
+        assertFalse(hasReferralOption(staged, "prep"));
+    }
+
+    private static boolean hasReferralOption(JSONObject form, String code) throws Exception {
+        JSONArray options = field(form, REFERRALS).getJSONArray("options");
+        return org.smartregister.util.JsonFormUtils.getFieldJSONObject(options, code) != null;
     }
 
     @Test
@@ -303,8 +398,8 @@ public class PrEPOtherServicesActionHelperTest {
                 field(form, key).getJSONArray("options"), "rch") != null;
     }
 
-    private static Obs observation(String key, String value) {
-        return new Obs("concept", "text", key, null, List.of(value), List.of(), null, key);
+    private static Obs observation(String key, String... values) {
+        return new Obs("concept", "text", key, null, List.of(values), List.of(), null, key);
     }
 
     private static JSONObject otherServicesForm() throws Exception {

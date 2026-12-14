@@ -55,3 +55,10 @@ priority: 1
 condition: "global_editing_saved_hts.equals('yes') || global_hiv_status.equalsIgnoreCase('') || global_hiv_status.equalsIgnoreCase('negative') || global_hiv_status.equalsIgnoreCase('inconclusive') || global_hiv_status.equalsIgnoreCase('refused_results')"
 actions:
   - "isRelevant = true"
+---
+name: step1_hiv_test_date
+description: document the actual test date when a test result was received
+priority: 1
+condition: "step1_tested_hiv == 'yes' && org.smartregister.chw.hf.utils.MarpHts.isReceivedTestResult(step1_hiv_status)"
+actions:
+  - "isRelevant = true"

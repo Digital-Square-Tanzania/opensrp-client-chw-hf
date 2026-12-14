@@ -165,9 +165,7 @@ public class PrEPSuppliedAppointmentFormTest {
             assertEquals("10-12-2026", appointment.getString("value"));
             assertEquals("07-12-2026", appointment.getString("min_date"));
             assertEquals("13-12-2026", appointment.getString("max_date"));
-            String guidance = otherField(prepared, GUIDANCE_FIELD).getString("text");
-            assertTrue(guidance, guidance.startsWith(language.equals("sw") ? "Hudhurio lijalo" : "Suggested next visit"));
-            assertTrue(guidance, guidance.contains("10-11-2026"));
+            assertNull(otherField(prepared, GUIDANCE_FIELD));
             String range = language.equals("sw") ? "Chagua tarehe ndani ya muda unaoruhusiwa."
                     : "Choose a date within the allowed range.";
             String required = appointment.getJSONObject("v_required").getString("err");
