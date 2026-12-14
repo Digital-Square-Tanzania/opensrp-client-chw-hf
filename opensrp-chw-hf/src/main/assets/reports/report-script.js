@@ -1,4 +1,4 @@
-function loadData(reportKey, reportType) {
+function loadData(reportKey, reportType, replaceRows = false) {
   const data = JSON.parse(Android.getData(reportKey));
   const tableBody = document.getElementById("table-body");
   const keys = Object.keys(data.nameValuePairs);
@@ -17,6 +17,7 @@ function loadData(reportKey, reportType) {
   });
     if(typeof data!== undefined && data !== ""){
       const reportData = data.nameValuePairs.reportData.values;
+      const target = replaceRows ? document.createDocumentFragment() : tableBody;
 
       reportData.forEach((dataPoint) => {
           //append to the table body a row with data
@@ -28,8 +29,12 @@ function loadData(reportKey, reportType) {
               row.appendChild(cell);
           }
           );
-          tableBody.appendChild(row);
+          target.appendChild(row);
       });
+      if (replaceRows) {
+        tableBody.textContent = "";
+        tableBody.appendChild(target);
+      }
     }
   reportPeriod.innerHTML = Android.getDataPeriod(reportKey);
   reportingFacility.innerHTML = Android.getReportingFacility();

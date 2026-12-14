@@ -43,6 +43,8 @@ public class HfWebAppInterface {
 
     String reportType;
 
+    private final String missedAppointmentsPeriod;
+
     // Optional override to feed precomputed JSON back to the WebView
     // Map of reportKey -> JSON string (serialized using Gson style where applicable)
     private static volatile String overrideReportType = null;
@@ -61,8 +63,13 @@ public class HfWebAppInterface {
 
 
     public HfWebAppInterface(Context c, String reportType) {
+        this(c, reportType, null);
+    }
+
+    HfWebAppInterface(Context c, String reportType, String missedAppointmentsPeriod) {
         mContext = c;
         this.reportType = reportType;
+        this.missedAppointmentsPeriod = missedAppointmentsPeriod;
     }
 
     @JavascriptInterface
@@ -136,8 +143,9 @@ public class HfWebAppInterface {
                     ReportUtils.setPrintJobName("kvp_report_ya_mwezi-" + ReportUtils.getReportPeriod() + ".pdf");
                     return ReportUtils.KvpMonthlyReport.computeReport(ReportUtils.getReportDate());
                 case KVP_MISSEDAP_REPORT:
-                    ReportUtils.setPrintJobName("kvp_monthly_missed_appointments_report-" + ReportUtils.getReportPeriod() + ".pdf");
-                    return ReportUtils.KvpMissedApReport.computeReport(ReportUtils.getReportDate(), mContext);
+                    String period = missedAppointmentsPeriod == null ? ReportUtils.getReportPeriod() : missedAppointmentsPeriod;
+                    ReportUtils.setPrintJobName("kvp_monthly_missed_appointments_report-" + period + ".pdf");
+                    return ReportUtils.KvpMissedApReport.computeReport(ReportUtils.getReportDate(period), mContext);
                 default:
                     return "";
 
@@ -309,6 +317,9 @@ public class HfWebAppInterface {
 
     @JavascriptInterface
     public String getDataPeriod(String reportKey) {
+        if (missedAppointmentsPeriod != null && KVP_MISSEDAP_REPORT.equals(reportKey)) {
+            return missedAppointmentsPeriod;
+        }
         if (reportType.equalsIgnoreCase(Constants.ReportConstants.ReportTypes.PMTCT_REPORT)) {
             return ReportUtils.getReportPeriodForCohortReport(reportKey);
         }
