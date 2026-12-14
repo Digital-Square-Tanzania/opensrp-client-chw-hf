@@ -495,6 +495,8 @@
     <string name="kvp_reports">Ripoti za MARP</string>
     <string name="kvp_reports_subtitle">Tazama Ripoti za MARP</string>
     <string name="kvp_missed_appointments_report">Ripoti ya Wateja Waliokosa Miadi</string>
+    <string name="kvp_missed_appointments_toolbar_title">Miadi Iliyokosekana</string>
+    <string name="kvp_missed_appointments_refresh">Onyesha ripoti upya</string>
     <string name="kvp_prep_missap_reports_subtitle">View Missed Appointments Clients List</string>
     <string name="global_search_description"><![CDATA[Jaza jina la mteja kisha Tafuta kwenye kanzi data ya kitaifa ya UCS]]></string>
     <string name="select_issued_condoms">Chagua taarifa ya kondomu zilizotolewa</string>

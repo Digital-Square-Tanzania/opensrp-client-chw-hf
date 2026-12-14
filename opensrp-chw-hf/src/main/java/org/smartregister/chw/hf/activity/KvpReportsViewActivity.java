@@ -7,6 +7,8 @@ import android.content.res.Configuration;
 import android.view.Menu;
 import android.view.MenuItem;
 
+import androidx.core.view.MenuItemCompat;
+
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.utils.Constants;
 import org.smartregister.util.LangUtils;
@@ -22,7 +24,7 @@ public class KvpReportsViewActivity extends HfReportsViewActivity {
         intent.putExtra(ARG_REPORT_PATH, reportPath);
         intent.putExtra(ARG_REPORT_DATE, reportDate);
         intent.putExtra(ARG_REPORT_TITLE, KVP_MISSEDAP_REPORT_PATH.equals(reportPath)
-                ? R.string.kvp_missed_appointments_report : R.string.kvp_reports);
+                ? R.string.kvp_missed_appointments_toolbar_title : R.string.kvp_reports);
         intent.putExtra(ARG_REPORT_TYPE, Constants.ReportConstants.ReportTypes.KVP_REPORT);
         activity.startActivity(intent);
     }
@@ -30,7 +32,12 @@ public class KvpReportsViewActivity extends HfReportsViewActivity {
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         if (KVP_MISSEDAP_REPORT_PATH.equals(reportPath)) {
-            menu.findItem(R.id.action_print).setTitle(reportLanguageContext().getString(R.string.print_report));
+            Context localizedContext = reportLanguageContext();
+            MenuItem refresh = menu.findItem(R.id.action_refresh);
+            String refreshLabel = localizedContext.getString(R.string.kvp_missed_appointments_refresh);
+            refresh.setTitle(refreshLabel);
+            MenuItemCompat.setContentDescription(refresh, refreshLabel);
+            menu.findItem(R.id.action_print).setTitle(localizedContext.getString(R.string.print_report));
         }
         return super.onPrepareOptionsMenu(menu);
     }

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.preference.PreferenceManager;
 import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.webkit.WebView;
@@ -12,6 +13,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.appcompat.widget.PopupMenu;
+import androidx.core.view.MenuItemCompat;
 
 import org.junit.After;
 import org.junit.Before;
@@ -26,7 +28,6 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
-import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.R;
@@ -82,29 +83,39 @@ public class MarpMonthlyReportLocaleTest {
         selectLanguages("en", "sw");
         KvpReportsActivity list = openReportsList();
         list.onResumption();
-        String kiswahiliTitle = "Ripoti ya Wateja Waliokosa Miadi";
+        String kiswahiliListTitle = "Ripoti ya Wateja Waliokosa Miadi";
+        String kiswahiliToolbarTitle = "Miadi Iliyokosekana";
         String englishTitle = "Missed Appointments Report";
         TextView listEntry = list.findViewById(R.id.missedap_report_title);
-        assertEquals(kiswahiliTitle, listEntry.getText().toString());
+        assertEquals(kiswahiliListTitle, listEntry.getText().toString());
         assertTrue(list.findViewById(R.id.kvp_missedap_report).performClick());
         Intent viewer = shadowOf(list).getNextStartedActivity();
         assertReportIntent(viewer, Constants.ReportConstants.ReportPaths.KVP_MISSEDAP_REPORT_PATH,
-                R.string.kvp_missed_appointments_report);
+                R.string.kvp_missed_appointments_toolbar_title);
         try (ActivityController<KvpReportsViewActivity> controller = openViewer(viewer)) {
             KvpReportsViewActivity activity = controller.get();
-            assertEquals(kiswahiliTitle, activity.toolBarTextView.getText().toString());
+            assertEquals(kiswahiliToolbarTitle, activity.toolBarTextView.getText().toString());
             Menu menu = new PopupMenu(activity, activity.toolBarTextView).getMenu();
             activity.onCreateOptionsMenu(menu);
             activity.onPrepareOptionsMenu(menu);
             assertEquals("Chapa", menu.findItem(R.id.action_print).getTitle());
+            assertRefreshLabel(menu, "Onyesha ripoti upya");
 
-            selectLanguages("en", "en");
-            assertTrue(activity.onOptionsItemSelected(new RoboMenuItem(R.id.action_refresh)));
+            selectLanguages("sw", "en");
+            assertTrue(activity.onOptionsItemSelected(menu.findItem(R.id.action_refresh)));
             assertEquals(englishTitle, activity.toolBarTextView.getText().toString());
             assertEquals("renderMissedAppointments()", shadowOf(activity.webView).getLastEvaluatedJavascript());
             activity.onPrepareOptionsMenu(menu);
             assertEquals("Print", menu.findItem(R.id.action_print).getTitle());
+            assertRefreshLabel(menu, "Refresh report");
+
+            selectLanguages("en", "sw");
+            assertTrue(activity.onOptionsItemSelected(menu.findItem(R.id.action_refresh)));
+            assertEquals(kiswahiliToolbarTitle, activity.toolBarTextView.getText().toString());
+            activity.onPrepareOptionsMenu(menu);
+            assertRefreshLabel(menu, "Onyesha ripoti upya");
         }
+        selectLanguages("sw", "en");
         list.onResumption();
         assertEquals(englishTitle, listEntry.getText().toString());
         try (ActivityController<KvpReportsViewActivity> reopened = openViewer(viewer)) {
@@ -143,7 +154,22 @@ public class MarpMonthlyReportLocaleTest {
             KvpReportsViewActivity activity = controller.get();
             assertEquals(deviceTitle, activity.getString(R.string.kvp_reports));
             captions.checkThat("Actual monthly viewer title", activity.toolBarTextView.getText().toString(), is(listTitle));
+
+            Menu menu = new PopupMenu(activity, activity.toolBarTextView).getMenu();
+            activity.onCreateOptionsMenu(menu);
+            MenuItem refresh = menu.findItem(R.id.action_refresh);
+            CharSequence title = refresh.getTitle();
+            CharSequence description = MenuItemCompat.getContentDescription(refresh);
+            activity.onPrepareOptionsMenu(menu);
+            assertEquals(title, refresh.getTitle());
+            assertEquals(description, MenuItemCompat.getContentDescription(refresh));
         }
+    }
+
+    private static void assertRefreshLabel(Menu menu, String label) {
+        MenuItem refresh = menu.findItem(R.id.action_refresh);
+        assertEquals(label, refresh.getTitle());
+        assertEquals(label, MenuItemCompat.getContentDescription(refresh));
     }
 
     private static void selectLanguages(String device, String app) {
