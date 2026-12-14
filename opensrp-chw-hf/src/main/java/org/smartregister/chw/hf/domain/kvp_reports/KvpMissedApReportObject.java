@@ -18,6 +18,11 @@ import java.util.ResourceBundle;
 
 public class KvpMissedApReportObject extends ReportObject {
 
+    private static final String[] LABEL_KEYS = {
+            "report_title", "reporting_month", "facility_name", "serial_number", "client_name",
+            "uic", "sex", "age", "last_visit_date", "most_recent_appointment", "days_dispensed"
+    };
+
     private final Context context;
 
     public KvpMissedApReportObject(Date reportDate, Context context) {
@@ -31,7 +36,8 @@ public class KvpMissedApReportObject extends ReportObject {
     }
 
     static JSONObject displayData(List<Map<String, String>> clients, Context context) throws JSONException {
-        Locale locale = "sw".equals(LangUtils.getLanguage(context)) ? new Locale("sw") : Locale.ROOT;
+        String language = "sw".equals(LangUtils.getLanguage(context.getApplicationContext())) ? "sw" : "en";
+        Locale locale = "sw".equals(language) ? Locale.forLanguageTag(language) : Locale.ROOT;
         ResourceBundle captions = ResourceBundle.getBundle("kvp_missed_appointments", locale);
         JSONArray dataArray = new JSONArray();
         int number = 0;
@@ -52,6 +58,10 @@ public class KvpMissedApReportObject extends ReportObject {
 
         JSONObject resultJsonObject = new JSONObject();
         resultJsonObject.put("reportData", dataArray);
+        resultJsonObject.put("report_language", language);
+        for (String key : LABEL_KEYS) {
+            resultJsonObject.put(key, captions.getString(key));
+        }
 
         return resultJsonObject;
     }

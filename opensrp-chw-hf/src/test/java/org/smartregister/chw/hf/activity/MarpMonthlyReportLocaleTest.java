@@ -4,11 +4,14 @@ import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.preference.PreferenceManager;
+import android.view.Menu;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.webkit.WebView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+
+import androidx.appcompat.widget.PopupMenu;
 
 import org.junit.After;
 import org.junit.Before;
@@ -23,6 +26,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.hf.R;
@@ -74,18 +78,37 @@ public class MarpMonthlyReportLocaleTest {
     }
 
     @Test
-    public void missedAppointmentsKeepsItsOwnRouteAndTitle() {
+    public void missedAppointmentsUsesTheAppLanguageOnEntryAndRefresh() {
         selectLanguages("en", "sw");
         KvpReportsActivity list = openReportsList();
+        list.onResumption();
+        String kiswahiliTitle = "Ripoti ya Wateja Waliokosa Miadi";
+        String englishTitle = "Missed Appointments Report";
+        TextView listEntry = list.findViewById(R.id.missedap_report_title);
+        assertEquals(kiswahiliTitle, listEntry.getText().toString());
         assertTrue(list.findViewById(R.id.kvp_missedap_report).performClick());
         Intent viewer = shadowOf(list).getNextStartedActivity();
         assertReportIntent(viewer, Constants.ReportConstants.ReportPaths.KVP_MISSEDAP_REPORT_PATH,
-                R.string.kvp_prep_missap_reports_subtitle);
-        RuntimeEnvironment.setQualifiers("en");
+                R.string.kvp_missed_appointments_report);
         try (ActivityController<KvpReportsViewActivity> controller = openViewer(viewer)) {
             KvpReportsViewActivity activity = controller.get();
-            assertEquals(activity.getString(R.string.kvp_prep_missap_reports_subtitle),
-                    activity.toolBarTextView.getText().toString());
+            assertEquals(kiswahiliTitle, activity.toolBarTextView.getText().toString());
+            Menu menu = new PopupMenu(activity, activity.toolBarTextView).getMenu();
+            activity.onCreateOptionsMenu(menu);
+            activity.onPrepareOptionsMenu(menu);
+            assertEquals("Chapa", menu.findItem(R.id.action_print).getTitle());
+
+            selectLanguages("en", "en");
+            assertTrue(activity.onOptionsItemSelected(new RoboMenuItem(R.id.action_refresh)));
+            assertEquals(englishTitle, activity.toolBarTextView.getText().toString());
+            assertEquals("renderMissedAppointments()", shadowOf(activity.webView).getLastEvaluatedJavascript());
+            activity.onPrepareOptionsMenu(menu);
+            assertEquals("Print", menu.findItem(R.id.action_print).getTitle());
+        }
+        list.onResumption();
+        assertEquals(englishTitle, listEntry.getText().toString());
+        try (ActivityController<KvpReportsViewActivity> reopened = openViewer(viewer)) {
+            assertEquals(englishTitle, reopened.get().toolBarTextView.getText().toString());
         }
     }
 

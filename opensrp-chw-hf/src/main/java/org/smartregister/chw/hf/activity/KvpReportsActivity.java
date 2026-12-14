@@ -2,6 +2,7 @@ package org.smartregister.chw.hf.activity;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.Menu;
@@ -19,6 +20,7 @@ import com.whiteelephant.monthpicker.MonthPickerDialog;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.utils.Constants;
 import org.smartregister.chw.hf.utils.ReportUtils;
+import org.smartregister.util.LangUtils;
 import org.smartregister.view.activity.SecuredActivity;
 
 import java.text.ParseException;
@@ -46,7 +48,10 @@ public class KvpReportsActivity extends SecuredActivity implements View.OnClickL
 
     @Override
     protected void onResumption() {
-        // implement later
+        Configuration configuration = new Configuration(getResources().getConfiguration());
+        configuration.setLocale(Locale.forLanguageTag(LangUtils.getLanguage(getApplicationContext())));
+        TextView title = findViewById(R.id.missedap_report_title);
+        title.setText(createConfigurationContext(configuration).getString(R.string.kvp_missed_appointments_report));
     }
 
     private void setupViews() {

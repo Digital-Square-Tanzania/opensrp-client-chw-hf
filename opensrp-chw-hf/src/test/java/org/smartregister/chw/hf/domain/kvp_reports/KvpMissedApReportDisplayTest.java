@@ -6,6 +6,7 @@ import android.app.Application;
 import android.content.Context;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -29,7 +30,12 @@ public class KvpMissedApReportDisplayTest {
             boolean swahili = "sw".equals(language);
             RuntimeEnvironment.setQualifiers(swahili ? "en" : "sw");
             LangUtils.saveLanguage(context, language);
-            JSONArray rows = KvpMissedApReportObject.displayData(saved, context).getJSONArray("reportData");
+            JSONObject report = KvpMissedApReportObject.displayData(saved, context);
+            assertEquals(language, report.getString("report_language"));
+            assertEquals(swahili ? "Ripoti ya Wateja Waliokosa Miadi" : "Missed Appointments Report",
+                    report.getString("report_title"));
+            assertEquals(swahili ? "Jinsia" : "Sex", report.getString("sex"));
+            JSONArray rows = report.getJSONArray("reportData");
             assertEquals(swahili ? "Me" : "Male", rows.getJSONObject(0).getString("gender"));
             assertEquals(swahili ? "Ke" : "Female", rows.getJSONObject(1).getString("gender"));
             assertEquals("-", rows.getJSONObject(2).getString("gender"));

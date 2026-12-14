@@ -141,7 +141,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:layout_marginStart="20dp"
-            android:text="Missed Appointments Report"
+            android:text="@string/kvp_missed_appointments_report"
             android:textAlignment="center"
             android:textAppearance="?attr/textAppearanceHeadline2"
             android:textSize="18sp"

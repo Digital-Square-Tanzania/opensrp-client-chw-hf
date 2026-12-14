@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MC Service Register</title>
+    <title>Missed Appointments Report</title>
     <style>
         *{
             box-sizing: border-box;
@@ -71,16 +71,19 @@
     <script>
         function renderMissedAppointments() {
             loadData('kvp_missedap_reports', null, true);
+            document.documentElement.lang = document.getElementById('report_language').textContent;
+            document.title = document.getElementById('report_title').textContent;
         }
     </script>
 
 </head>
 <body onload="renderMissedAppointments()">
+<span id="report_language" hidden></span>
 <div class="show-on-print" style="font-size:12px;">
-    <h1>Male Circumcision Service Register</h1>
+    <h1 id="report_title">Missed Appointments Report</h1>
     <div class="container">
-        <h2 class="h2">Reporting month: <span id="report_period"></span></h2>
-        <h2 class="h2">Facility name: <span id="reporting_facility"></span></h2>
+        <h2 class="h2"><span id="reporting_month"></span> <span id="report_period"></span></h2>
+        <h2 class="h2"><span id="facility_name"></span> <span id="reporting_facility"></span></h2>
     </div>
     <h2><span id="reporting_hfrcode"></span></h2>
 </div>
@@ -88,14 +91,14 @@
     <table class="t">
         <thead>
         <tr>
-            <th rowspan="2">S/N</th>
-            <th rowspan="2">CLIENT'S NAME First Middle Last</th>
-            <th rowspan="2" class="up">UIC</th>
-            <th rowspan="2" class="up">Sex</th>
-            <th rowspan="2">Age in Year</th>
-            <th rowspan="2">Last Visit Date (dd/mm/yyyy)</th>
-            <th rowspan="2">Most Recent Appointment (dd/mm/yyyy)</th>
-            <th rowspan="2" class="up">No. of days dispense at last visits</th>
+            <th rowspan="2" id="serial_number"></th>
+            <th rowspan="2" id="client_name"></th>
+            <th rowspan="2" class="up" id="uic"></th>
+            <th rowspan="2" class="up" id="sex"></th>
+            <th rowspan="2" id="age"></th>
+            <th rowspan="2" id="last_visit_date"></th>
+            <th rowspan="2" id="most_recent_appointment"></th>
+            <th rowspan="2" class="up" id="days_dispensed"></th>
         </tr>
         </thead>
         <tbody id="table-body">
