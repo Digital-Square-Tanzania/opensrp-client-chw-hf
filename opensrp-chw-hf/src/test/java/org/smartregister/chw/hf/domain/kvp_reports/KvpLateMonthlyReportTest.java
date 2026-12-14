@@ -106,8 +106,14 @@ public class KvpLateMonthlyReportTest {
         sqlite.execSQL("CREATE TABLE ec_kvp_bio_medical_services (base_entity_id TEXT PRIMARY KEY,"
                 + " entity_id TEXT, kvp_visit_date TEXT, client_status TEXT, sti_screening TEXT,"
                 + " hep_b_testing TEXT, hep_c_testing TEXT, family_planning_service TEXT, tb_screening TEXT,"
-                + " number_of_female_condoms_issued TEXT, number_of_male_condoms_issued TEXT)");
+                + " number_of_female_condoms_issued TEXT, number_of_male_condoms_issued TEXT, ctc_services TEXT)");
         sqlite.execSQL("CREATE TABLE ec_kvp_structural_services (entity_id TEXT, kvp_visit_date TEXT, gbv_screening TEXT)");
+        sqlite.execSQL("CREATE TABLE ec_kvp_behavioral_services (entity_id TEXT, iec_sbcc_materials TEXT)");
+        sqlite.execSQL("CREATE TABLE ec_kvp_other_services (entity_id TEXT, other_services_referrals_provided TEXT)");
+        sqlite.execSQL("CREATE TABLE visits (visit_id TEXT PRIMARY KEY, base_entity_id TEXT, form_submission_id TEXT,"
+                + " visit_type TEXT, visit_date INTEGER, processed INTEGER, pre_processed TEXT)");
+        sqlite.execSQL("CREATE TABLE visit_details (visit_id TEXT, visit_key TEXT,"
+                + " preprocessed_type TEXT, preprocessed_details TEXT)");
         sqlite.execSQL("CREATE TABLE event (id TEXT PRIMARY KEY, eventDate TEXT, updatedAt TEXT,"
                 + " baseEntityId TEXT, eventType TEXT, formSubmissionId TEXT, json TEXT)");
         sqlite.execSQL("CREATE TABLE visit (visit_id TEXT PRIMARY KEY, form_submission_id TEXT, visit_date TEXT)");
@@ -512,6 +518,169 @@ public class KvpLateMonthlyReportTest {
         assertEquals(1, december.getInt("hiv-positive|total"));
         assertFalse(december.has("ctc-enrollment|total"));
         assertFalse(december.has("art-initiation|total"));
+    }
+
+    @Test
+    public void approvedMinimumPackageRetainsClientLevelServiceJoinsAndNewBands() throws Exception {
+        bandClient("miner", "miners", "Female", "25");
+        bandClient("missing-companion", "fisherfolk", "Male", "25");
+        decemberBiomedical("miner-first", "miner", "01-12-2026");
+        decemberBiomedical("miner-second", "miner", "31-12-2026");
+        decemberBiomedical("without-other", "missing-companion", "31-12-2026");
+        sqlite.execSQL("INSERT INTO ec_kvp_structural_services VALUES"
+                + " ('miner','15-10-2026',NULL), ('missing-companion','15-11-2026',NULL)");
+        sqlite.execSQL("INSERT INTO ec_kvp_behavioral_services VALUES ('miner','4'),('missing-companion','4')");
+        sqlite.execSQL("INSERT INTO ec_kvp_other_services VALUES ('miner',NULL),('miner','0')");
+        JSONObject december = report(DECEMBER);
+        assertEquals(1, december.getInt("minimum-package|miners|KE|25-29"));
+        assertEquals(1, december.getInt("minimum-package|total"));
+        assertFalse(december.has("minimum-package|fisherfolk"));
+        assertFalse(report(DECEMBER.minusMonths(1)).has("minimum-package|total"));
+    }
+
+    @Test
+    public void approvedAssessmentRequiresAnExactCompletedInitialOutcomeAndKeepsInjectableEligibility() throws Exception {
+        screening("injectable", "late", 1, "ELIGIBLE", "negative", "new_client", "45");
+        screening("ineligible", "baseline", 1, "INELIGIBLE", "negative", "new_client", "90");
+        screening("draft", "january", 0, "ELIGIBLE", "negative", "new_client", "90");
+        screening("returning", "different-group", 1, "ELIGIBLE", "negative", "returning_client", "90");
+        client("markerless", "pwid");
+        screening("without-outcome", "markerless", 1, null, "negative", "new_client", "90");
+        client("hiv-positive-first", "pwid");
+        screening("positive-terminal", "hiv-positive-first", 1, null, "positive", "new_client", "90");
+        JSONObject december = report(DECEMBER);
+        assertEquals(3, december.getInt("prep-assessed|total"));
+        assertEquals(1, december.getInt("prep-eligible|total"));
+        assertFalse(report(DECEMBER.plusMonths(1)).has("prep-assessed|total"));
+    }
+
+    @Test
+    public void approvedReturnsRequireActualMethodSpecificPickupInTheCalendarWindow() throws Exception {
+        for (String id : List.of("oral", "injection", "no-return", "scheduled", "other-method")) client(id, "pwid");
+        pickup("oral-start", "oral", "31-01-2026", "31-01-2026", "initiated", "tdf_ftc", null);
+        pickup("oral-month-one", "oral", "02-03-2026", "28-02-2026", "continuing", "tdf_ftc", null);
+        pickup("oral-july-second", "oral", "25-07-2026", "25-07-2026", "continuing", "tdf_ftc", null);
+        pickup("oral-july-first", "oral", "05-07-2026", "05-07-2026", "continuing", "tdf_ftc", null);
+        pickup("len-start", "injection", "08-01-2026", "08-01-2026", "initiated", "injectable", null);
+        pickup("len-month-six", "injection", "08-07-2026", "08-07-2026", "continuing", "len", null);
+        pickup("no-return-start", "no-return", "08-01-2026", "08-01-2026", "initiated", "tdf_ftc", null);
+        pickup("scheduled-start", "scheduled", "08-01-2026", "08-01-2026", "initiated", "tdf_ftc", null);
+        pickup("scheduled-only", "scheduled", "09-07-2026", null, "continuing", "tdf_ftc", null);
+        pickup("other-start", "other-method", "08-01-2026", "08-01-2026", "initiated", "tdf_ftc", null);
+        pickup("other-return", "other-method", "08-07-2026", "08-07-2026", "continuing", "len", null);
+        assertEquals(1, report(new LocalDate(2026, 2, 1)).getInt("oral-return-one-month|total"));
+        assertFalse(report(new LocalDate(2026, 3, 1)).has("oral-return-one-month|total"));
+        JSONObject july = report(new LocalDate(2026, 7, 1));
+        assertEquals(1, july.getInt("oral-return-six-months|total"));
+        assertEquals(1, july.getInt("injectable-return-six-months|total"));
+    }
+
+    @Test
+    public void approvedRestartsCountAsContinuingAndResetTheReturnAcrossYears() throws Exception {
+        client("restarted", "pwid");
+        client("restart-without-supply", "pwid");
+        pickup("start", "restarted", "30-06-2026", "30-06-2026", "initiated", "tdf_ftc", null);
+        projectQuit("quit", "restarted", "25-11-2026", "client_decision");
+        pickup("restart", "restarted", "29-12-2026", "29-12-2026", "re_start", "tdf_ftc", null);
+        pickup("no-medicine", "restart-without-supply", "29-12-2026", null, "re_start", "len", null);
+        pickup("january-pickup", "restarted", "31-01-2027", "31-01-2027", "continuing", "tdf_ftc", null);
+        JSONObject december = report(DECEMBER);
+        assertEquals(1, december.getInt("prep-continuing|total"));
+        assertEquals(1, december.getInt("oral-continuing|total"));
+        assertFalse(december.has("injectable-continuing|total"));
+        assertFalse(december.has("oral-return-six-months|total"));
+        assertEquals(1, report(DECEMBER.plusMonths(1)).getInt("oral-return-one-month|total"));
+    }
+
+    @Test
+    public void approvedSwitchesUseConfirmedConsecutivePickupsAndIgnoreCorrectionsAndRestarts() throws Exception {
+        for (String id : List.of("forward", "reverse", "corrected", "restart-only", "missing-pickup")) client(id, "pwid");
+        pickup("f1", "forward", "11-11-2026", "11-11-2026", "initiated", "tdf_ftc", null);
+        pickup("f2", "forward", "11-12-2026", "11-12-2026", "continuing", "len", null);
+        pickup("r1", "reverse", "11-11-2026", "11-11-2026", "initiated", "injectable", null);
+        pickup("r2", "reverse", "11-12-2026", "11-12-2026", "continuing", "tdf_ftc", null);
+        pickup("c1", "corrected", "12-11-2026", "12-11-2026", "initiated", "tdf_ftc", null);
+        pickup("c2", "corrected", "12-12-2026", "12-12-2026", "continuing", "len", null);
+        pickup("c2-revised", "corrected", "12-12-2026", "12-12-2026", "continuing", "tdf_ftc", "c2");
+        pickup("q1", "restart-only", "13-11-2026", "13-11-2026", "initiated", "tdf_ftc", null);
+        projectQuit("q2", "restart-only", "14-11-2026", "client_decision");
+        pickup("q3", "restart-only", "13-12-2026", "13-12-2026", "re_start", "len", null);
+        pickup("m1", "missing-pickup", "13-11-2026", "13-11-2026", "initiated", "tdf_ftc", null);
+        pickup("m2", "missing-pickup", "14-12-2026", null, "continuing", "len", null);
+        JSONObject december = report(DECEMBER);
+        assertEquals(1, december.getInt("oral-to-injectable|total"));
+        assertEquals(1, december.getInt("injectable-to-oral|total"));
+    }
+
+    @Test
+    public void approvedConfirmationsUseIndependentFirstDatesAndExcludeBareIds() throws Exception {
+        decemberBiomedical("first-ctc", "baseline", "30-11-2026");
+        decemberBiomedical("first-art", "baseline", "31-12-2026");
+        decemberBiomedical("again", "baseline", "02-01-2027");
+        sqlite.execSQL("UPDATE ec_kvp_bio_medical_services SET ctc_services = 'enrolled_but_not_on_arv'"
+                + " WHERE base_entity_id = 'first-ctc'");
+        sqlite.execSQL("UPDATE ec_kvp_bio_medical_services SET ctc_services = 'enrolled_and_on_arv'"
+                + " WHERE base_entity_id IN ('first-art','again')");
+        decemberBiomedical("bare-id", "late", "15-12-2026");
+        event("bare-id", "late", "ctc_number", "synthetic");
+        prepProjection("prep-ctc", "different-group", "15-12-2026", "not_initiated", "new_client", null);
+        codedEvent("prep-ctc", "different-group", "PrEP Follow-up Visit", null,
+                "visit_type", "new_client", "prep_ctc_enrolled", "yes");
+        assertEquals(1, report(DECEMBER.minusMonths(1)).getInt("ctc-enrollment|total"));
+        JSONObject december = report(DECEMBER);
+        assertEquals(1, december.getInt("ctc-enrollment|pwud"));
+        assertEquals(1, december.getInt("ctc-enrollment|total"));
+        assertEquals(1, december.getInt("art-initiation|pwid"));
+        assertFalse(report(DECEMBER.plusMonths(1)).has("art-initiation|total"));
+    }
+
+    private void screening(String submission, String client, int processed, String disposition, String hiv,
+                           String type, String clearance) throws Exception {
+        prepProjection(submission, client, "12-12-2026", "not_initiated", type, null);
+        codedEvent(submission, client, "PrEP Follow-up Visit", null, "visit_type", type,
+                "prep_hiv_testing", "tested_received_results", "prep_hiv_result", hiv, "crcl", clearance);
+        sqlite.execSQL("INSERT INTO visits VALUES (?, ?, ?, 'PrEP Follow-up Visit', ?, ?, '')",
+                new Object[]{submission, client, submission, DECEMBER.withDayOfMonth(12).toDate().getTime(), processed});
+        if (disposition != null) {
+            sqlite.execSQL("INSERT INTO visit_details VALUES (?, 'client_weight', 'prep_initial_screening_disposition', ?)",
+                    new Object[]{submission, new JSONObject().put("outcome", disposition).toString()});
+        }
+    }
+
+    private void pickup(String submission, String client, String visitDay, String actualPickup, String status,
+                        String medicine, String replaces) throws Exception {
+        String type = "initiated".equals(status) ? "new_client" : "returning_client";
+        prepProjection(submission, client, visitDay, status, type, medicine);
+        if (actualPickup == null) {
+            codedEvent(submission, client, "PrEP Follow-up Visit", replaces, "visit_type", type, "prep_status", status,
+                    "prep_drug_offered", medicine, "next_visit_date", visitDay);
+        } else {
+            codedEvent(submission, client, "PrEP Follow-up Visit", replaces, "visit_type", type, "prep_status", status,
+                    "prep_drug_offered", medicine, "prep_dispensing_date", actualPickup, "prep_days_supplied", "30");
+        }
+    }
+
+    private void prepProjection(String submission, String client, String day, String status, String type, String drug) {
+        sqlite.execSQL("INSERT INTO ec_prep_followup VALUES (?, ?, ?, ?, NULL, ?, ?)",
+                new Object[]{submission, client, day, status, type, drug});
+    }
+
+    private void codedEvent(String submission, String client, String type, String replaces, String... pairs)
+            throws Exception {
+        JSONArray observations = new JSONArray();
+        for (int index = 0; index < pairs.length; index += 2) {
+            String field = pairs[index];
+            observations.put(new JSONObject().put("formSubmissionField", field).put("fieldCode", field)
+                    .put("fieldType", "concept").put("values", new JSONArray().put(pairs[index + 1])));
+        }
+        JSONObject json = new JSONObject().put("eventType", type).put("baseEntityId", client)
+                .put("formSubmissionId", submission).put("obs", observations);
+        if (replaces != null) {
+            json.put("details", new JSONObject().put("kituoniPrepSupersededSubmissions",
+                    new JSONArray().put(replaces).toString()));
+        }
+        sqlite.execSQL("INSERT INTO event VALUES (?, '2027-01-03T09:00:00Z', NULL, ?, ?, ?, ?)",
+                new Object[]{submission, client, type, submission, json.toString()});
     }
 
     private void bandClient(String client, String group, String sex, String age) {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- Apply the approved prevention, PrEP dispensing and first HIV care confirmation counts to the MARPs monthly report (UCSW-540).
+
 - Update the MARPs monthly report to the October indicator layout, with bilingual labels, separate population bands and explicit unavailable indicators (UCSW-540).
 
 - Keep a first Facility PrEP visit in draft until Screening has been saved (UCSW-539).

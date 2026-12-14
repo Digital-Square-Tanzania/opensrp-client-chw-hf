@@ -32,15 +32,17 @@ structural AS (
     FROM ec_kvp_structural_services s
     WHERE s.kvp_visit_date GLOB '??-??-????'
 ),
-prep AS (
+prep_history AS (
     SELECT f.base_entity_id, f.entity_id, f.prep_status, f.visit_type, f.prep_drug_offered,
            ',' || replace(replace(trim(trim(coalesce(f.reasons_stopping_prep, '')), '[]'), ' ', ''), '"', '') || ',' AS reasons,
            substr(f.kvp_visit_date, 7, 4) || '-' || substr(f.kvp_visit_date, 4, 2)
              || '-' || substr(f.kvp_visit_date, 1, 2) AS service_day
-    FROM ec_prep_followup f CROSS JOIN period p
-    WHERE f.kvp_visit_date GLOB '??-??-????'
-      AND service_day >= p.first_day AND service_day < p.next_month
-      AND date(service_day, '+0 days') = service_day
+    FROM ec_prep_followup f
+    WHERE f.kvp_visit_date GLOB '??-??-????' AND date(service_day, '+0 days') = service_day
+),
+prep AS (
+    SELECT h.* FROM prep_history h CROSS JOIN period p
+    WHERE h.service_day >= p.first_day AND h.service_day < p.next_month
 ),
 start AS (
     SELECT * FROM prep WHERE prep_status = 'initiated' AND visit_type = 'new_client'
@@ -57,6 +59,191 @@ stop_reasons(indicator, reason) AS (
     VALUES ('stop-hiv','hiv_positive'), ('stop-side-effects','side_effect_or_allergy'),
            ('stop-adherence','poor_adherence'), ('stop-client-decision','client_decision'),
            ('stop-other','others'), ('stop-no-risk','not_at_risk')
+),
+-- Use the current processed projection and its exact event. Audit copies of superseded
+-- submissions may remain in the event store and must never become additional pickups.
+prep_event_copies AS MATERIALIZED (
+    SELECT DISTINCT h.base_entity_id AS submission, h.entity_id AS client,
+           CASE WHEN json_valid(e.json) THEN e.json END AS payload,
+           julianday(e.eventDate) AS encounter_time
+    FROM prep_history h JOIN event e ON e.baseEntityId = h.entity_id
+        AND e.formSubmissionId = h.base_entity_id AND e.eventType = 'PrEP Follow-up Visit'
+    WHERE nullif(h.base_entity_id, '') IS NOT NULL
+),
+prep_events AS MATERIALIZED (
+    SELECT a.* FROM prep_event_copies a
+    WHERE json_extract(a.payload, '$.baseEntityId') = a.client
+      AND json_extract(a.payload, '$.formSubmissionId') = a.submission
+      AND json_extract(a.payload, '$.eventType') = 'PrEP Follow-up Visit'
+      AND coalesce(json_extract(a.payload, '$.voided'), 0) = 0
+      AND (SELECT count(*) FROM prep_event_copies c
+           WHERE c.client = a.client AND c.submission = a.submission) = 1
+),
+current_prep_history AS MATERIALIZED (
+    SELECT h.*, e.payload, e.encounter_time
+    FROM prep_history h LEFT JOIN prep_events e ON e.client = h.entity_id AND e.submission = h.base_entity_id
+    WHERE NOT EXISTS (
+        SELECT 1 FROM prep_events replacement, json_each(
+            CASE WHEN json_valid(json_extract(replacement.payload, '$.details.kituoniPrepSupersededSubmissions'))
+                 THEN json_extract(replacement.payload, '$.details.kituoniPrepSupersededSubmissions') END
+        ) ancestor
+        WHERE replacement.client = h.entity_id AND ancestor.value = h.base_entity_id
+    )
+),
+prep_observations AS (
+    SELECT h.entity_id, h.base_entity_id, o.value AS observation,
+           json_extract(o.value, '$.formSubmissionField') AS field,
+           json_extract(o.value, '$.values[0]') AS answer
+    FROM current_prep_history h, json_each(h.payload, '$.obs') o
+    WHERE o.type = 'object'
+),
+prep_answers AS (
+    SELECT entity_id, base_entity_id, field,
+           CASE WHEN count(*) = 1 THEN max(CASE WHEN json_extract(observation, '$.fieldCode') = field
+               AND json_extract(observation, '$.fieldType') = 'concept'
+               AND json_array_length(observation, '$.values') = 1
+               AND json_type(observation, '$.values[0]') = 'text' THEN answer END) END AS answer
+    FROM prep_observations
+    WHERE field IN ('visit_type','prep_status','prep_drug_offered','other_prep_drug_offered',
+                    'prep_dispensing_date','prep_days_supplied','prep_initiation_date','prep_pills_number',
+                    'prep_len_no_medicine_supplied','prep_hiv_testing','prep_hiv_result','prep_ctc_enrolled')
+    GROUP BY entity_id, base_entity_id, field
+),
+prep_decisions AS (
+    SELECT entity_id, base_entity_id,
+           max(CASE WHEN field = 'visit_type' THEN answer END) AS visit_type,
+           max(CASE WHEN field = 'prep_status' THEN answer END) AS status,
+           max(CASE WHEN field = 'prep_drug_offered' THEN answer END) AS drug,
+           max(CASE WHEN field = 'other_prep_drug_offered' THEN answer END) AS other_drug,
+           max(CASE WHEN field = 'prep_days_supplied' THEN answer END) AS duration,
+           max(CASE WHEN field = 'prep_pills_number' THEN answer END) AS pills,
+           max(CASE WHEN field = 'prep_dispensing_date' THEN answer END) AS pickup_raw,
+           max(CASE WHEN field = 'prep_initiation_date' THEN answer END) AS initiation_raw,
+           max(CASE WHEN field = 'prep_len_no_medicine_supplied' THEN answer END) AS no_supply,
+           max(CASE WHEN field = 'prep_hiv_testing' THEN answer END) AS hiv_testing,
+           max(CASE WHEN field = 'prep_hiv_result' THEN answer END) AS hiv_result,
+           max(CASE WHEN field = 'prep_ctc_enrolled' THEN answer END) AS ctc_enrolled
+    FROM prep_answers GROUP BY entity_id, base_entity_id
+),
+initial_screening AS (
+    -- The locally retained first-screening outcome is written on the weight detail.
+    -- A positive that ended the initial Screening is independently proved by its saved event.
+    SELECT h.entity_id, h.service_day,
+           CASE WHEN a.hiv_testing = 'tested_received_results' AND a.hiv_result = 'positive' THEN 'INELIGIBLE'
+                WHEN count(d.rowid) = 1 THEN
+                   CASE json_extract(CASE WHEN json_valid(d.preprocessed_details) THEN d.preprocessed_details END, '$.outcome')
+                   WHEN 'INELIGIBLE' THEN 'INELIGIBLE'
+                   WHEN 'ELIGIBLE' THEN CASE WHEN a.hiv_testing = 'tested_received_results'
+                                             AND a.hiv_result = 'negative' THEN 'ELIGIBLE' END END
+           END AS outcome
+    FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
+    LEFT JOIN visits v ON v.form_submission_id = h.base_entity_id AND v.base_entity_id = h.entity_id
+        AND v.visit_type = 'PrEP Follow-up Visit' AND v.processed = 1 AND v.pre_processed = ''
+        AND date(v.visit_date / 1000, 'unixepoch', '+3 hours') = h.service_day
+    LEFT JOIN visit_details d ON d.visit_id = v.visit_id AND d.visit_key = 'client_weight'
+        AND d.preprocessed_type = 'prep_initial_screening_disposition'
+    WHERE h.visit_type = 'new_client' AND a.visit_type = h.visit_type
+    GROUP BY h.entity_id, h.service_day, h.base_entity_id
+),
+course_visits AS (
+    SELECT h.*, sum(CASE WHEN prep_status IN ('initiated','re_start','discontinued_quit')
+                         THEN 1 ELSE 0 END) OVER (PARTITION BY entity_id
+        ORDER BY service_day, encounter_time, base_entity_id ROWS UNBOUNDED PRECEDING) AS course
+    FROM current_prep_history h
+    WHERE prep_status IN ('initiated','re_start','continuing','discontinued_quit','not_initiated')
+),
+documented_pickups AS MATERIALIZED (
+    SELECT h.*, CASE WHEN a.drug = 'tdf_ftc' THEN 'oral'
+                     WHEN a.drug IN ('len','injectable') THEN 'injectable' ELSE 'other' END AS product,
+           substr(a.pickup_raw, 7, 4) || '-' || substr(a.pickup_raw, 4, 2)
+             || '-' || substr(a.pickup_raw, 1, 2) AS pickup_day,
+           substr(a.initiation_raw, 7, 4) || '-' || substr(a.initiation_raw, 4, 2)
+             || '-' || substr(a.initiation_raw, 1, 2) AS initiation_day
+    FROM course_visits h JOIN prep_decisions a USING (entity_id, base_entity_id)
+    WHERE a.status = h.prep_status AND a.status IN ('initiated','continuing','re_start')
+      AND a.visit_type = h.visit_type AND a.drug = h.prep_drug_offered
+      AND ((a.drug IN ('tdf_ftc','len','injectable') AND nullif(trim(a.other_drug), '') IS NULL)
+        OR (a.drug = 'other_drugs' AND nullif(trim(a.other_drug), '') IS NOT NULL))
+      AND a.no_supply IS NOT 'yes'
+      AND a.duration GLOB '[0-9]*' AND a.duration NOT GLOB '*[^0-9]*'
+      AND CAST(a.duration AS INTEGER) BETWEEN 1 AND 365
+      AND a.pickup_raw GLOB '??-??-????' AND date(pickup_day, '+0 days') = pickup_day
+      AND pickup_day <= h.service_day
+),
+restart_supplies AS (
+    SELECT entity_id, pickup_day AS count_day, product FROM documented_pickups WHERE prep_status = 're_start'
+    UNION ALL
+    -- Older oral visits documented pills issued without an actual pickup-day field.
+    -- They support the monthly continuing count by service day, but never time a return or switch.
+    SELECT h.entity_id, h.service_day, 'oral'
+    FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
+    WHERE a.status = 're_start' AND a.status = h.prep_status AND a.visit_type = h.visit_type
+      AND a.drug = 'tdf_ftc' AND a.drug = h.prep_drug_offered AND a.no_supply IS NOT 'yes'
+      AND a.pills GLOB '[0-9]*' AND a.pills NOT GLOB '*[^0-9]*' AND CAST(a.pills AS INTEGER) > 0
+      AND NOT EXISTS (SELECT 1 FROM prep_answers r WHERE r.entity_id = h.entity_id
+            AND r.base_entity_id = h.base_entity_id AND r.field IN ('prep_dispensing_date','prep_days_supplied'))
+),
+reporting_restarts AS (
+    SELECT d.* FROM restart_supplies d
+    WHERE NOT EXISTS (SELECT 1 FROM start n WHERE n.entity_id = d.entity_id)
+),
+pickup_history AS (
+    SELECT d.*,
+           max(CASE WHEN prep_status = 'initiated' AND visit_type = 'new_client'
+                        THEN CASE WHEN date(initiation_day, '+0 days') = initiation_day
+                                      AND initiation_day <= service_day
+                                      AND strftime('%d-%m-%Y', initiation_day)
+                                          = json_extract(payload, '$.details.kituoniPrepInitiatedClinicDay')
+                                  THEN initiation_day ELSE pickup_day END
+                    WHEN prep_status = 're_start' THEN pickup_day END) OVER course_window AS anchor_day,
+           max(CASE WHEN (prep_status = 'initiated' AND visit_type = 'new_client') OR prep_status = 're_start'
+                    THEN product END) OVER course_window AS anchor_product,
+           lag(product) OVER pickup_order AS previous_product,
+           lag(pickup_day) OVER pickup_order AS previous_pickup_day,
+           count(*) OVER (PARTITION BY entity_id, pickup_day) AS pickups_that_day
+    FROM documented_pickups d
+    WINDOW course_window AS (PARTITION BY entity_id, course),
+           pickup_order AS (PARTITION BY entity_id, course ORDER BY pickup_day, service_day, encounter_time, base_entity_id)
+),
+biomedical_ctc_confirmation AS (
+    SELECT b.entity_id, b.service_day
+    FROM biomedical b JOIN event e ON e.baseEntityId = b.entity_id
+        AND e.eventType = 'KVP Bio Medical Service Visit' AND e.formSubmissionId = b.base_entity_id
+    CROSS JOIN json_each(CASE WHEN json_valid(e.json) THEN e.json END, '$.obs') o
+    WHERE o.type = 'object'
+      AND json_extract(o.value, '$.formSubmissionField') = 'ctc_enrolled'
+      AND json_extract(o.value, '$.fieldCode') = 'ctc_enrolled'
+      AND json_extract(o.value, '$.fieldType') = 'concept'
+      AND json_array_length(o.value, '$.values') = 1
+      AND json_extract(o.value, '$.values[0]') IN ('yes','no')
+      AND json_extract(e.json, '$.baseEntityId') = b.entity_id
+      AND json_extract(e.json, '$.formSubmissionId') = b.base_entity_id
+      AND json_extract(e.json, '$.eventType') = 'KVP Bio Medical Service Visit'
+      AND coalesce(json_extract(e.json, '$.voided'), 0) = 0
+    GROUP BY b.entity_id, b.service_day, b.base_entity_id
+    HAVING count(*) = 1 AND max(json_extract(o.value, '$.values[0]')) = 'yes'
+),
+ctc_confirmations AS (
+    SELECT b.entity_id,
+           CASE WHEN date(b.service_day, '+0 days') = b.service_day THEN b.service_day END AS service_day,
+           b.ctc_services IN ('enrolled_but_not_on_arv','enrolled_and_on_arv') AS ctc,
+           b.ctc_services = 'enrolled_and_on_arv' AS art
+    FROM biomedical b WHERE b.ctc_services IN ('enrolled_but_not_on_arv','enrolled_and_on_arv')
+    UNION ALL
+    SELECT entity_id, CASE WHEN date(service_day, '+0 days') = service_day THEN service_day END, 1, 0
+    FROM biomedical_ctc_confirmation
+    UNION ALL
+    SELECT h.entity_id, h.service_day, 1, 0
+    FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
+    WHERE a.ctc_enrolled = 'yes'
+),
+first_confirmations AS (
+    SELECT entity_id,
+           CASE WHEN count(CASE WHEN ctc THEN 1 END) = count(CASE WHEN ctc THEN service_day END)
+                THEN min(CASE WHEN ctc THEN service_day END) END AS ctc_day,
+           CASE WHEN count(CASE WHEN art THEN 1 END) = count(CASE WHEN art THEN service_day END)
+                THEN min(CASE WHEN art THEN service_day END) END AS art_day
+    FROM ctc_confirmations GROUP BY entity_id
 ),
 -- Read documented HIV test dates and same-day pregnancy status from saved observations.
 -- Use neither a sync timestamp nor a later clinical visit as evidence for an earlier period.
@@ -140,6 +327,17 @@ pregnancy AS (
 ),
 facts(indicator, client, service_day, quantity) AS (
     SELECT 'enrollment', entity_id, service_day, NULL FROM registrations
+    UNION ALL SELECT 'minimum-package', b.entity_id, b.service_day, NULL FROM biomedical b
+        JOIN (SELECT entity_id, max(gbv_screening IS NOT NULL) AS has_answer
+              FROM ec_kvp_structural_services GROUP BY entity_id) s ON s.entity_id = b.entity_id
+        JOIN (SELECT entity_id, max(iec_sbcc_materials IS NOT NULL) AS has_materials
+              FROM ec_kvp_behavioral_services GROUP BY entity_id) e ON e.entity_id = b.entity_id
+        JOIN (SELECT entity_id, max(CASE WHEN other_services_referrals_provided THEN 1 ELSE 0 END) AS has_referrals
+              FROM ec_kvp_other_services GROUP BY entity_id) o ON o.entity_id = b.entity_id
+        WHERE b.client_status IS NOT NULL OR e.has_materials OR s.has_answer OR o.has_referrals
+    UNION ALL SELECT 'prep-assessed', entity_id, service_day, NULL FROM initial_screening
+        WHERE outcome IN ('ELIGIBLE','INELIGIBLE')
+    UNION ALL SELECT 'prep-eligible', entity_id, service_day, NULL FROM initial_screening WHERE outcome = 'ELIGIBLE'
     UNION ALL SELECT 'gbv', entity_id, service_day, NULL FROM structural
         WHERE gbv_screening IN ('case_reported','referred','received_post_gbv_care')
     UNION ALL SELECT 'sti', entity_id, service_day, NULL FROM biomedical WHERE sti_screening IN ('positive','negative')
@@ -153,6 +351,27 @@ facts(indicator, client, service_day, quantity) AS (
     UNION ALL SELECT 'prep-continuing', entity_id, service_day, NULL FROM continuing
     UNION ALL SELECT 'oral-continuing', entity_id, service_day, NULL FROM continuing WHERE prep_drug_offered = 'tdf_ftc'
     UNION ALL SELECT 'injectable-continuing', entity_id, service_day, NULL FROM continuing WHERE prep_drug_offered IN ('len','injectable')
+    UNION ALL SELECT 'prep-continuing', entity_id, count_day, NULL FROM reporting_restarts
+    UNION ALL SELECT CASE product WHEN 'oral' THEN 'oral-continuing' ELSE 'injectable-continuing' END,
+                     entity_id, count_day, NULL FROM reporting_restarts WHERE product IN ('oral','injectable')
+    UNION ALL SELECT 'oral-return-one-month', entity_id, pickup_day, NULL FROM pickup_history
+        WHERE prep_status = 'continuing' AND product = 'oral' AND product = anchor_product
+          AND date(pickup_day, 'start of month') = date(anchor_day, 'start of month', '+1 month')
+    UNION ALL SELECT CASE product WHEN 'oral' THEN 'oral-return-six-months' ELSE 'injectable-return-six-months' END,
+                     entity_id, pickup_day, NULL FROM pickup_history
+        WHERE prep_status = 'continuing' AND product IN ('oral','injectable') AND product = anchor_product
+          AND date(pickup_day, 'start of month') = date(anchor_day, 'start of month', '+6 months')
+    UNION ALL SELECT CASE product WHEN 'injectable' THEN 'oral-to-injectable' ELSE 'injectable-to-oral' END,
+                     entity_id, pickup_day, NULL FROM pickup_history h
+        WHERE prep_status = 'continuing' AND product IN ('oral','injectable') AND previous_product IN ('oral','injectable')
+          AND NOT EXISTS (SELECT 1 FROM course_visits boundary
+              WHERE boundary.entity_id = h.entity_id AND boundary.course = h.course
+                AND boundary.prep_status = 'discontinued_quit')
+          AND product <> previous_product AND pickup_day > previous_pickup_day AND pickups_that_day = 1
+          AND (SELECT count(*) FROM documented_pickups d
+               WHERE d.entity_id = h.entity_id AND d.pickup_day = h.previous_pickup_day) = 1
+    UNION ALL SELECT 'ctc-enrollment', entity_id, ctc_day, NULL FROM first_confirmations
+    UNION ALL SELECT 'art-initiation', entity_id, art_day, NULL FROM first_confirmations
     UNION ALL SELECT 'prep-stop', entity_id, service_day, NULL FROM stops
     UNION ALL SELECT r.indicator, s.entity_id, s.service_day, NULL FROM stops s JOIN stop_reasons r
         ON instr(s.reasons, ',' || r.reason || ',') > 0

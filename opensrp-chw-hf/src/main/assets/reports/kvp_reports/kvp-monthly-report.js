@@ -3,24 +3,24 @@ const rows = [
     [null, 'E1.', 'CLIENT REGISTRATION', 'USAJILI WA WATEJA'],
     ['enrollment', '1.', 'New clients registered during the reporting period', 'Idadi ya wateja wapya waliosajiliwa katika kipindi cha ripoti'],
     [null, 'E2.', 'PREVENTION', 'KINGA'],
-    ['minimum-package', '2.', 'Clients at higher risk of HIV reached with the minimum prevention package during the reporting period', 'Idadi ya wateja walio katika hatari zaidi ya maambukizi ya VVU waliofikiwa na huduma za kinga za msingi (minimum package) katika kipindi cha ripoti', false],
+    ['minimum-package', '2.', 'Clients at higher risk of HIV reached with the minimum prevention package during the reporting period', 'Idadi ya wateja walio katika hatari zaidi ya maambukizi ya VVU waliofikiwa na huduma za kinga za msingi (minimum package) katika kipindi cha ripoti'],
     ['gbv', '3.', 'Clients who received gender-based violence services during the reporting period', 'Idadi ya wateja waliopata huduma za ukatili wa kijinsia katika kipindi cha ripoti'],
     ['sti', '4.', 'Clients screened for sexually transmitted infections during the reporting period', 'Idadi ya wateja waliochunguzwa maambukizi ya magonjwa ya ngono katika kipindi cha ripoti'],
     ['hbv', '5.', 'Clients screened for hepatitis B during the reporting period', 'Idadi ya wateja waliochunguzwa maambukizi ya homa ya ini B (Hepatitis B) katika kipindi cha ripoti'],
     ['hcv', '6.', 'Clients screened for hepatitis C during the reporting period', 'Idadi ya wateja waliochunguzwa maambukizi ya homa ya ini C (Hepatitis C) katika kipindi cha ripoti'],
-    ['prep-assessed', '7.', 'Clients assessed for PrEP', 'Idadi ya wateja waliotathiminiwa kutumia huduma za dawa kinga', false],
-    ['prep-eligible', '8.', 'Clients eligible to start PrEP during the reporting period', 'Idadi ya wateja wanaostahili kuanza dawa kinga katika kipindi cha ripoti', false],
+    ['prep-assessed', '7.', 'Clients assessed for PrEP', 'Idadi ya wateja waliotathiminiwa kutumia huduma za dawa kinga'],
+    ['prep-eligible', '8.', 'Clients eligible to start PrEP during the reporting period', 'Idadi ya wateja wanaostahili kuanza dawa kinga katika kipindi cha ripoti'],
     ['prep-start', '9.', 'New clients who started PrEP during the reporting period', 'Idadi ya wateja wapya ambao wameanza kutumia dawa kinga katika kipindi cha ripoti'],
     ['oral-start', '9.1', 'Clients who started oral PrEP', 'Idadi ya wateja walioanza dawa kinga za vidonge (Oral PrEP)'],
     ['injectable-start', '9.2', 'Clients who started injectable PrEP', 'Idadi ya wateja walioanza dawa kinga za sindano (Injectable PrEP)'],
     ['prep-continuing', '11.', 'Clients continuing PrEP during the reporting period (excluding new clients)', 'Idadi ya wateja wanaoendelea kutumia dawa kinga katika kipindi cha ripoti (Isipokuwa wateja Wapya)'],
     ['oral-continuing', '11.1', 'Clients who received oral PrEP while continuing', 'Idadi ya wateja waliopata dawa kinga za vidonge (Oral PrEP)'],
     ['injectable-continuing', '11.2', 'Clients who received injectable PrEP while continuing', 'Idadi ya wateja waliopata dawa kinga za sindano (Injectable PrEP)'],
-    ['oral-return-one-month', '12.', 'Clients who returned for oral PrEP one month after starting', 'Idadi ya wateja waliokuja kuchukua dawa kinga (Oral PrEP) mwezi mmoja baada ya kuanzishiwa', false],
-    ['oral-return-six-months', '12.2.', 'Clients who returned for oral PrEP six months after starting', 'Idadi ya wateja waliokuja kuchukua dawa kinga (Oral PrEP) miezi 6 baada ya kuanzishiwa', false],
-    ['injectable-return-six-months', '12.2.', 'Clients who returned for injectable PrEP six months after starting', 'Idadi ya wateja waliokuja kuchukua dawa kinga (Injectable PrEP) miezi 6 baada ya kuanzishiwa', false],
-    ['oral-to-injectable', '22.1.', 'Clients who switched from oral to injectable PrEP during the reporting period', 'Idadi ya wateja waliohama kutoka kwenye Oral PrEP kwenda kwenye Injectable PrEP katika kipindi cha ripoti', false],
-    ['injectable-to-oral', '22.2.', 'Clients who switched from injectable to oral PrEP during the reporting period', 'Idadi ya wateja waliohama kutoka kwenye Injectable PrEP kwenda kwenye Oral PrEP katika kipindi cha ripoti', false],
+    ['oral-return-one-month', '12.', 'Clients who returned for oral PrEP one month after starting', 'Idadi ya wateja waliokuja kuchukua dawa kinga (Oral PrEP) mwezi mmoja baada ya kuanzishiwa'],
+    ['oral-return-six-months', '12.2.', 'Clients who returned for oral PrEP six months after starting', 'Idadi ya wateja waliokuja kuchukua dawa kinga (Oral PrEP) miezi 6 baada ya kuanzishiwa'],
+    ['injectable-return-six-months', '12.2.', 'Clients who returned for injectable PrEP six months after starting', 'Idadi ya wateja waliokuja kuchukua dawa kinga (Injectable PrEP) miezi 6 baada ya kuanzishiwa'],
+    ['oral-to-injectable', '22.1.', 'Clients who switched from oral to injectable PrEP during the reporting period', 'Idadi ya wateja waliohama kutoka kwenye Oral PrEP kwenda kwenye Injectable PrEP katika kipindi cha ripoti'],
+    ['injectable-to-oral', '22.2.', 'Clients who switched from injectable to oral PrEP during the reporting period', 'Idadi ya wateja waliohama kutoka kwenye Injectable PrEP kwenda kwenye Oral PrEP katika kipindi cha ripoti'],
     ['prep-stop', '14a.', 'Clients who stopped PrEP for any reason during the reporting period', 'Idadi ya wateja walioacha dawa kinga kwa sababu yoyote ile katika kipindi cha ripoti'],
     [null, '14b.', 'Reasons for stopping PrEP', 'Sababu za kuacha dawa kinga'],
     ['stop-hiv', 'i.', 'HIV seroconversion', 'Ameambukizwa VVU (Sero-convention)'],
@@ -33,8 +33,8 @@ const rows = [
     [null, 'E3.', 'HIV CASCADE', 'HIV CASCADE'],
     ['hiv-tested', '16.1', 'Clients who tested for HIV and received their results during the reporting period', 'Idadi ya wateja waliopimwa na kupokea majibu katika kipindi cha ripoti'],
     ['hiv-positive', '16.2', 'Clients who received a positive HIV test result during the reporting period', 'Idadi ya wateja wenye majibu Chanya ya VVU katika kipindi cha ripoti'],
-    ['ctc-enrollment', '16.3', 'Clients enrolled in care and treatment during the reporting period', 'Idadi ya wateja waliosajiliwa katika huduma ya Tiba na Matunzo katika kipindi cha ripoti', false],
-    ['art-initiation', '16.4', 'Clients who started ART during the reporting period', 'Idadi ya wateja walioanzishiwa ART katika kipindi cha ripoti', false],
+    ['ctc-enrollment', '16.3', 'First documented confirmation of CTC enrollment', 'Uthibitisho wa kwanza uliorekodiwa wa usajili katika huduma ya Tiba na Matunzo'],
+    ['art-initiation', '16.4', 'First documented confirmation of ART initiation', 'Uthibitisho wa kwanza uliorekodiwa wa kuanza ART'],
     [null, 'E4.', 'TB SCREENING', 'UCHUNGUZI WA KIFUA KIKUU'],
     ['tb', '17.', 'Clients screened for tuberculosis during the reporting period', 'Idadi ya wateja waliochunguzwa kifua kikuu katika kipindi cha ripoti'],
     [null, 'E5.', 'CONDOMS AND HEALTH EDUCATION MATERIALS', 'KONDOMU NA VIPEPERUSHI VYA ELIMU YA AFYA'],
@@ -122,7 +122,10 @@ function renderMonthlyReport() {
     const missingStatus = sw
         ? ' Jumla kuu inajumuisha wateja ambao hali yao ya ujauzito au kunyonyesha haikuthibitishwa siku ya huduma.'
         : ' The grand total includes clients whose pregnancy or breastfeeding status could not be verified on the service day.';
-    document.getElementById('notes').textContent = legend + (pendingSplit ? missingStatus : '');
+    const evidence = sw
+        ? ' Tathmini na ugawaji wa PrEP huhesabiwa panapokuwa na rekodi zinazothibitisha huduma hizo.'
+        : ' PrEP screening and dispensing counts use records with verifiable completion or pickup evidence.';
+    document.getElementById('notes').textContent = legend + evidence + (pendingSplit ? missingStatus : '');
     const report = document.getElementById('report');
     report.textContent = '';
     for (const group of groups) renderTable(report, data, group, sw);
