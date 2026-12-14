@@ -645,20 +645,18 @@ public final class PrEPCreatinineRestrictionEvidence {
                     && PrEP_FOLLOWUP_VISIT.equals(local.opt("eventType")));
             if (!submission.equals(currentSubmission)) {
                 require(linked);
-                // A processed History replacement may retain the result without moving its provenance.
+                // A processed History replacement may retain the original specimen evidence.
                 Visit current = new Visit();
                 current.setBaseEntityId(client);
                 current.setVisitId(visit);
                 current.setFormSubmissionId(currentSubmission);
                 current.setDate(new java.util.Date(serviceTime));
                 current.setProcessed(true);
-                String disposition = PrEPCreatinineRegistration.retainedPendingDisposition(db, current, local);
-                if (disposition == null) {
-                    State retained = PrEPCreatinineRegistration.retainedHistoryResult(db, current, local);
-                    require(retained != null && submission.equals(retained.resultSource.submissionId));
-                } else {
-                    require(submission.equals(disposition));
+                String retainedSubmission = PrEPCreatinineRegistration.retainedPendingDisposition(db, current, local);
+                if (retainedSubmission == null) {
+                    retainedSubmission = PrEPCreatinineRegistration.retainedHistoryCaptureSubmission(db, current, local);
                 }
+                require(submission.equals(retainedSubmission));
             }
             for (String key : new String[]{CAPTURE, TESTED, GIVEN, TARGET, DOCUMENTED, COLLECTION_DAY, CLEARANCE, OUTCOME, RESULT_DATE,
                     PrEPCreatinineLoss.DAY}) {

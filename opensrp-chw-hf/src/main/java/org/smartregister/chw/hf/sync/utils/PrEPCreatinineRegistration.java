@@ -73,7 +73,7 @@ public final class PrEPCreatinineRegistration {
                 throw new IllegalStateException("The saved creatinine Screening was replaced");
             }
             if (retainedPendingDisposition(db, visit, source) != null
-                    || !loss && retainsHistoryCapture(db, visit, source)) {
+                    || !loss && retainedHistoryCaptureSubmission(db, visit, source) != null) {
                 // Processing a revised questionnaire must not register or overwrite the same specimen.
                 return null;
             }
@@ -160,7 +160,7 @@ public final class PrEPCreatinineRegistration {
         }
         if (PrEPCreatinineLoss.hasAction(source)) {
             PrEPCreatinineLoss.validateEnqueue(db, visit, source);
-        } else if (!retainsHistoryCapture(db, visit, source)) {
+        } else if (retainedHistoryCaptureSubmission(db, visit, source) == null) {
             validateNewCapture(db, visit, key -> sameAnswer(db, visit.getVisitId(), source, source, key));
         }
     }
@@ -236,9 +236,14 @@ public final class PrEPCreatinineRegistration {
                         visit + "-crcl") != null);
     }
 
-    private static boolean retainsHistoryCapture(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
+    /** Resolves the exact source of a new capture carried forward by a History amendment. */
+    static String retainedHistoryCaptureSubmission(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
         boolean awaitingResult = "no".equals(answer(source, "crcl_result_given"));
-        return retainedHistoryCapture(db, visit, source, awaitingResult) != null;
+        PrEPCreatinineSpecimens.State retained = retainedHistoryCapture(db, visit, source, awaitingResult);
+        if (retained == null) {
+            return null;
+        }
+        return awaitingResult ? retained.selection.sourceSubmissionId : retained.resultSource.submissionId;
     }
 
     static PrEPCreatinineSpecimens.State retainedHistoryResult(SQLiteDatabase db, Visit visit, JSONObject source)
