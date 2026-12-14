@@ -118,14 +118,12 @@ function renderMonthlyReport() {
     document.getElementById('report_period').textContent = Android.getDataPeriod();
     document.getElementById('reporting_facility').textContent = Android.getReportingFacility();
     const pendingSplit = data && Object.keys(data).some(key => key.endsWith('|pregnancy-unknown'));
-    const legend = sw ? '— = Kiashiria hakipatikani.' : '— = Indicator unavailable.';
     const missingStatus = sw
-        ? ' Jumla kuu inajumuisha wateja ambao hali yao ya ujauzito au kunyonyesha haikuthibitishwa siku ya huduma.'
-        : ' The grand total includes clients whose pregnancy or breastfeeding status could not be verified on the service day.';
-    const evidence = sw
-        ? ' Tathmini na ugawaji wa PrEP huhesabiwa panapokuwa na rekodi zinazothibitisha huduma hizo.'
-        : ' PrEP screening and dispensing counts use records with verifiable completion or pickup evidence.';
-    document.getElementById('notes').textContent = legend + evidence + (pendingSplit ? missingStatus : '');
+        ? 'Jumla kuu inajumuisha wateja ambao hali yao ya ujauzito au kunyonyesha haikuthibitishwa siku ya huduma.'
+        : 'The grand total includes clients whose pregnancy or breastfeeding status could not be verified on the service day.';
+    const notes = document.getElementById('notes');
+    notes.hidden = !pendingSplit;
+    notes.textContent = pendingSplit ? missingStatus : '';
     const report = document.getElementById('report');
     report.textContent = '';
     for (const group of groups) renderTable(report, data, group, sw);
