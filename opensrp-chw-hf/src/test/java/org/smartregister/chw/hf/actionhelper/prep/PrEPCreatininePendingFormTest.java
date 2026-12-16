@@ -1723,7 +1723,7 @@ public class PrEPCreatininePendingFormTest {
                 assertTrue(PrEPDirectHivStop.matchesSaved(corrected,
                         VisitUtils.getVisitGroups(details.getPrEPVisitDetails(corrected.getVisitId())), today));
                 List<Object> projected = new ArrayList<>();
-                bindLocalProcessProjection(projected);
+                bindLocalProcessProjection(projected, true);
                 PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
                         PrEPVisitsUtil.class, "processingReceipt");
                 try {
@@ -5835,6 +5835,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void bindLocalProcessProjection(List<Object> projected) throws Exception {
+        bindLocalProcessProjection(projected, projected == null);
+    }
+
+    private void bindLocalProcessProjection(List<Object> projected, boolean recordReceipts) throws Exception {
         db.execSQL("ALTER TABLE ec_family_member ADD COLUMN sync_location_id TEXT");
         var helper = mock(org.smartregister.sync.helper.ECSyncHelper.class);
         org.mockito.Mockito.doAnswer(call -> {
@@ -5866,15 +5870,21 @@ public class PrEPCreatininePendingFormTest {
         org.mockito.Mockito.doAnswer(call -> {
             for (var item : call.<List<org.smartregister.domain.db.EventClient>>getArgument(0)) {
                 var event = item.getEvent();
-                if (projected != null) {
+                if (!recordReceipts) {
                     projected.add(event.getFormSubmissionId());
                     continue;
                 }
-                assertEquals(PrEP_FOLLOWUP_VISIT, event.getEventType());
                 var project = Proxy.newProxyInstance(projectionType.getClassLoader(), new Class<?>[]{projectionType},
                         (proxy, method, args) -> {
-                            db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id) VALUES (?, ?)",
-                                    new Object[]{event.getFormSubmissionId(), CLIENT});
+                            if (projected != null) {
+                                projected.add(event.getFormSubmissionId());
+                            }
+                            if (PrEP_FOLLOWUP_VISIT.equals(event.getEventType())) {
+                                db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id) VALUES (?, ?)",
+                                        new Object[]{event.getFormSubmissionId(), CLIENT});
+                            } else {
+                                assertEquals(Constants.EVENT_TYPE.PrEP_CLIENT_NOT_ELIGIBLE, event.getEventType());
+                            }
                             db.execSQL("UPDATE event SET syncStatus = 'Unsynced' WHERE formSubmissionId = ?",
                                     new Object[]{event.getFormSubmissionId()});
                             return null;
