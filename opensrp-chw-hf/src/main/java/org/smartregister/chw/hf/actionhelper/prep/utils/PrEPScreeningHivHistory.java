@@ -105,8 +105,29 @@ public final class PrEPScreeningHivHistory {
         return RECEIVED_RESULTS.equals(testing) || "refused_results".equals(testing);
     }
 
+    public static void limitToCompletedTests(JSONObject form) throws JSONException {
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JSONArray options = CoreJsonFormUtils.getFieldJSONObject(fields, TESTING).getJSONArray("options");
+        for (int i = options.length() - 1; i >= 0; i--) {
+            if (!testDone(options.getJSONObject(i).getString("key"))) {
+                options.remove(i);
+            }
+        }
+    }
+
+    public static void restoreOptionalHistory(JSONObject form, Event selected) throws JSONException {
+        // A later test or a different clinic day must not reclassify this visit.
+        String done = value(selected, DONE_TODAY);
+        if ("returning_client".equals(value(selected, "visit_type")) && ("yes".equals(done) || "no".equals(done))) {
+            form.getJSONObject("global").put("prep_hiv_first_test_required", false)
+                    .put("prep_hiv_follow_up_timing", "optional");
+            limitToCompletedTests(form);
+            prepareOptionalTest(form, selected);
+        }
+    }
+
     public static void prepareOptionalTest(JSONObject form, Event selected) throws JSONException {
-        // Only an answer from this exact draft may reopen the optional testing questions.
+        // Only an answer from this exact visit may reopen the optional testing questions.
         String done = selected == null ? null : value(selected, DONE_TODAY);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         CoreJsonFormUtils.getFieldJSONObject(fields, DONE_TODAY).put("value", done);

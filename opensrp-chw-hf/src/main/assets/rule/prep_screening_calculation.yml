@@ -4,7 +4,8 @@ description: check if client is eligible to initiate for prep
 priority: 1
 condition: "true"
 actions:
-  - "calculation= ((global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
+  - "calculation= ((step1_prep_hiv_testing == 'tested_received_results' && step1_prep_hiv_result == 'positive')
+                    || (global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
                     || (global_prep_hypertension_mode == 'legacy' && step1_blood_pressure == 'not_treated')
                     || (!global_prep_part18_ordinary_screening && ((!global_prep_crcl_serum_screening && step1_kidney_disease == 'not_treated')
                         || step1_nephrotoxic_drugs == 'yes'))

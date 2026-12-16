@@ -1666,6 +1666,99 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void historyEditOptionalNoReopensAndSavesWithoutRetesting() throws Exception {
+        editOptionalFollowUp(false);
+    }
+
+    @Test
+    public void historyEditOptionalNoCorrectedToPositiveSubmitsWithoutWeight() throws Exception {
+        editOptionalFollowUp(true);
+    }
+
+    private void editOptionalFollowUp(boolean positive) throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit saved;
+        try (Screening screening = launch(draft("optional-history", "returning_client"), "returning_client", "en")) {
+            select(screening.form(), "prep_hiv_test_done_today", "yes");
+            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_test_done_today", "no");
+            saved = screening.save();
+        }
+        assertEquals("no", answer(saved, "prep_hiv_test_done_today"));
+        markProcessed(saved);
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, ?)",
+                new Object[]{saved.getFormSubmissionId(), CLIENT, PrEP_FOLLOWUP_VISIT, saved.getJson(),
+                        saved.getDate().toInstant().toString()});
+        Visit selected = visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId());
+        try (Screening history = launch(selected, "returning_client", "en", true)) {
+            var form = history.form();
+            var no = widget(form, RadioButton.class, "prep_hiv_test_done_today", "no");
+            assertTrue("Gate visible", no.isShown());
+            assertTrue("No restored", no.isChecked());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown());
+            if (positive) {
+                select(form, "prep_hiv_test_done_today", "yes");
+                select(form, "prep_hiv_testing", "tested_received_results");
+                select(form, "prep_hiv_result", "positive");
+                PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date",
+                        java.time.LocalDate.parse(today.toString()));
+                select(form, "prep_ctc_enrolled", "no");
+                assertFalse(widget(form, EditText.class, "client_weight", null).isShown());
+            }
+            Visit corrected = submitScreeningEdit(history, selected);
+            assertEquals(answer(saved, "client_weight"), answer(corrected, "client_weight"));
+            assertEquals(positive ? "no" : "yes", answer(corrected, "should_initiate"));
+            assertEquals(positive ? "yes" : "no", answer(corrected, "prep_hiv_test_done_today"));
+            assertEquals(positive ? "positive" : null, answer(corrected, "prep_hiv_result"));
+            assertEquals(positive ? "no" : null, answer(corrected, "prep_ctc_enrolled"));
+            assertEquals(positive ? today.toString("dd-MM-yyyy") : null, answer(corrected, "prep_hiv_test_date"));
+            if (positive) {
+                assertEquals("discontinued_quit", answer(corrected, "prep_status"));
+                assertEquals("hiv_positive", answer(corrected, "reasons_stopping_prep"));
+                assertNull(answer(corrected, "next_visit_date"));
+                assertTrue(PrEPDirectHivStop.matchesSaved(corrected,
+                        VisitUtils.getVisitGroups(details.getPrEPVisitDetails(corrected.getVisitId())), today));
+                List<Object> projected = new ArrayList<>();
+                bindLocalProcessProjection(projected);
+                PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
+                        PrEPVisitsUtil.class, "processingReceipt");
+                try {
+                    PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+                    PrEPProcessingReceipt.processSelectedVisit(corrected);
+                } finally {
+                    PrEPVisitsUtil.setProcessingReceipt(prior);
+                }
+                String primary = corrected.getFormSubmissionId();
+                String closure = UUID.nameUUIDFromBytes(("prep:closure:" + primary)
+                        .getBytes(StandardCharsets.UTF_8)).toString();
+                assertEquals(List.of(primary, closure), projected);
+                assertTrue(visits.getPrEPVisit(CLIENT, corrected.getVisitId(), primary).getProcessed());
+                assertEquals("discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, today).status);
+            }
+        }
+    }
+
+    private Visit submitScreeningEdit(Screening history, Visit selected) throws Exception {
+        PrEPPreferredTypeFormTest.save(history.form());
+        history.host.deliver(Shadow.<ShadowActivity>extract(history.form()).getResultIntent());
+        idle();
+        assertNull(history.host.error);
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, history.host, "visitInteractor");
+        var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+        var revision = new AtomicReference<String>();
+        interactor.submitSelectedVisit((result, visitId, successor) -> {
+            outcome.set(result);
+            revision.set(successor);
+        });
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+        return visits.getPrEPVisit(CLIENT, selected.getVisitId(), revision.get());
+    }
+
+    @Test
     public void issue395OptionalNoClearsTestAndStillAllowsOrdinaryStop() throws Exception {
         addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
@@ -3908,7 +4001,7 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void beta7HistoryRestoresFirstOralAppointmentFromDispensingDay() throws Exception {
+    public void historyEditRestoresFirstOralAppointmentFromDispensingDay() throws Exception {
         var day = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString());
         Visit first = draft("first-appointment", "new_client", obs("client_weight", "60"),
                 obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),

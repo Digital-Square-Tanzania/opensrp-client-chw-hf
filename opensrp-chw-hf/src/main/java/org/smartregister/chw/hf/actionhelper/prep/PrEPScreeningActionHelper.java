@@ -201,13 +201,7 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         form.getJSONObject("global").put("prep_hiv_first_test_required", false);
         form.getJSONObject("global").put("prep_hiv_follow_up_timing", required ? "required" : "optional");
         if (!required) {
-            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-            JSONArray options = getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING).getJSONArray("options");
-            for (int i = options.length() - 1; i >= 0; i--) {
-                if (!PrEPScreeningHivHistory.testDone(options.getJSONObject(i).getString("key"))) {
-                    options.remove(i);
-                }
-            }
+            PrEPScreeningHivHistory.limitToCompletedTests(form);
         }
     }
 

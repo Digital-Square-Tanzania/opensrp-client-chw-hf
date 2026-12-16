@@ -860,6 +860,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             history = new JSONObject(history.toString());
             PrEPScreeningHivHistory.prepareActualDate(history, saved, clinicDay);
         }
+        PrEPScreeningHivHistory.restoreOptionalHistory(history, saved);
         String symptoms = singleAnswer(saved, "acute_hiv");
         if (("yes".equals(symptoms) || "no".equals(symptoms)) && (datedCorrection
                 ? PrEPInitialScreeningReasons.savedDisposition(selected, loadDetails(selected)) == Disposition.INELIGIBLE
@@ -1388,6 +1389,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         JSONObject preparedScreening = null;
         JSONObject returnedScreening = null;
         boolean historicalHivCorrection = false;
+        boolean correctedStop = false;
         Set<String> changedFields = new HashSet<>();
         Set<String> hiddenReferralAnswers = Collections.emptySet();
         if (PrEPDirectHivStop.isRecorded(event)) {
@@ -1425,7 +1427,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (savedCard == null) {
                 throw new IllegalArgumentException("The PrEP card could not be converted");
             }
-            boolean positiveScreening = !historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
+            boolean positiveScreening = Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
                     && confirmedHivPositive(savedCard);
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
@@ -1470,7 +1472,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
                 Event destination = event == null ? savedCard : event;
                 if (positiveScreening) {
-                    PrEPScreeningHepatitis.clearScreeningLinks(destination);
+                    if (!historyEdit) {
+                        PrEPScreeningHepatitis.clearScreeningLinks(destination);
+                    }
                 } else {
                     PrEPScreeningHepatitis.retainLinks(destination, savedCard, prepared, returned);
                     if (!historyEdit) {
@@ -1493,7 +1497,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 // Older drafts can contain an independent radio answer. It never participates in a new Save.
                 savedCard.getObs().removeIf(obs ->
                         PrEPScreeningWeightCriterion.LEGACY_FIELD.equals(obs.getFormSubmissionField()));
-                if (historyEdit) {
+                if (historyEdit && positiveScreening) {
+                    // A shortened correction cannot replace earlier specimen evidence or other hidden answers.
+                    cardFields.removeIf(key -> !key.startsWith("prep_hiv_") && !key.startsWith("prep_ctc_")
+                            && !"should_initiate".equals(key));
+                } else if (historyEdit) {
                     PrEPCreatinineCapture.prepareHistorySave(savedCard, new JSONObject(card.preparedForm), cardFields, event);
                     cardFields.remove(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                     // Native Form clears this control if the specimen question is hidden in History.
@@ -1507,7 +1515,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                 }
             }
-            if (positiveScreening) {
+            if (positiveScreening && !historyEdit) {
                 PrEPCreatinineCapture.clearScreeningFields(cardFields);
             } else if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
@@ -1728,6 +1736,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             .declinedRequiredTest(new JSONObject(card.preparedForm),
                                     singleAnswer(savedCard, PrEPScreeningHivHistory.TESTING));
                     updateHivScreeningOutcome(event, previous, changedFields, clinicDay, declined);
+                } else if (positiveScreening && !confirmedHivPositive(MarpPepVisitInteractor.readEvent(previous))
+                        && "returning_client".equals(singleAnswer(event, VISIT_TYPE_FIELD))
+                        && PrEPDirectHivStop.hasEarlierSupply(visitRepository().getReadableDatabase(), previous)) {
+                    correctedStop = true;
                 } else if (!hivNoTest(singleAnswer(event, PrEPScreeningHivHistory.TESTING)) && event.getDetails() != null) {
                     event.getDetails().remove(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED);
                 }
@@ -1776,6 +1788,14 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 && !isFutureAppointment(event, recoveringCollection
                         ? PrEPScreeningHivHistory.clinicDay(previous.getDate().getTime()) : LocalDate.now())) {
             throw new IllegalStateException("Save the next PrEP appointment in Other Services before submitting");
+        }
+        if (correctedStop) {
+            clearCurrentInitiation(event, changedFields);
+            if (event.getDetails() != null) {
+                event.getDetails().remove(PrEPSavedFollowUp.APPOINTMENT_OWNER);
+                event.getDetails().remove(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED);
+            }
+            PrEPDirectHivStop.recordStopAnswers(event);
         }
         if (historyEdit) {
             if (historyLow(previous, event)) {
@@ -1835,6 +1855,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         replacement.setJson(new JSONObject(replacement.getJson()).put("eventDate", eventDate).toString());
         replacement.setPreProcessedJson(new JSONObject(replacement.getPreProcessedJson())
                 .put("eventDate", eventDate).toString());
+        if (correctedStop) {
+            PrEPDirectHivStop.bindCorrectedStop(visitRepository().getReadableDatabase(), replacement, clinicDay);
+        }
         boolean otherServicesSave = cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.OTHER_SERVICES);
         if (!historyEdit && !confirmStop && (movedAppointment || savedSupply != null && (otherServicesSave || submitting)
                 || submitting && PrEPLenStockOut.claimsNoSupply(event))) {
