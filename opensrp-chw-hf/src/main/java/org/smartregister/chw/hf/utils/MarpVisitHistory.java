@@ -19,19 +19,32 @@ import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Consumer;
 
 public final class MarpVisitHistory {
     private static final String HISTORY_BUNDLE = "marp_visit_history";
     private static final List<String> FIELDS = List.of(
+            "client_status", "enrollment_date", "pregnancy_breastfeeding_status", "other_kvp_category",
             "tested_hiv", "previous_hiv_testing_method", "other_previous_hiv_testing_method",
-            "testing_site", "testing_approach", "hiv_status", MarpHts.CTC_ENROLLED,
-            "ctc_services", "ctc_number", "kits_distributed",
-            MarpPep.PREP_ENROLMENT, "sti_screening", "treatment_provided", "tb_screening", "vmcc_provided",
-            "cervical_cancer_screening", "client_status", "other_kvp_category", "condoms_given",
-            "type_of_issued_condoms", "number_of_male_condoms_issued", "number_of_female_condoms_issued",
-            "family_planning_service", "gbv_screening", "post_gbv_care_provision",
-            "other_services_provided", "others_services_provided", "other_services_referrals_provided",
-            "other_other_services_referrals_provided");
+            "testing_site", "testing_approach", "hiv_status", MarpHts.TEST_DATE, MarpHts.CTC_ENROLLED,
+            "ctc_services", "ctc_number", "kits_distributed", MarpPep.PREP_ENROLMENT,
+            "condoms_given", "type_of_issued_condoms", "number_of_male_condoms_issued", "number_of_female_condoms_issued",
+            "family_planning_service", "condom_provided", "tb_screening", "sti_screening", "treatment_provided",
+            "hep_b_result_given", "hep_c_result_given", "vmcc_provided", "cervical_cancer_screening",
+            "gbv_screening", "post_gbv_care_provision", "other_services_provided", "others_services_provided",
+            "other_services_referrals_provided", "other_other_services_referrals_provided");
+    private static final Map<String, Integer> SECTION_START = Map.ofEntries(
+            Map.entry("client_status", R.string.kvp_client_status),
+            Map.entry("tested_hiv", R.string.kvp_hts),
+            Map.entry("condoms_given", R.string.kvp_condom_provision),
+            Map.entry("family_planning_service", R.string.kvp_family_planning),
+            Map.entry("tb_screening", R.string.kvp_tb_screening),
+            Map.entry("sti_screening", R.string.kvp_sti_screening),
+            Map.entry("hep_b_result_given", R.string.kvp_heptitis_test),
+            Map.entry("vmcc_provided", R.string.kvp_vmmc),
+            Map.entry("cervical_cancer_screening", R.string.kvp_cervical_screening),
+            Map.entry("gbv_screening", R.string.kvp_gbv_analysis),
+            Map.entry("other_services_provided", R.string.kvp_other_services_referrals));
     private static final List<String> FORMS = List.of("kvp_hts", "kvp_prep_pep", "kvp_sti_screening",
             "kvp_tb_investigation", "kvp_vmmc_services", "kvp_cervical_cancer_screening", "kvp_client_status",
             "kvp_condom_provision", "kvp_male_family_planning_services", "kvp_female_family_planning_services",
@@ -116,14 +129,55 @@ public final class MarpVisitHistory {
     }
 
     public void render(Map<String, List<VisitDetail>> saved, BiConsumer<String, List<String>> consumer) {
+        render(saved, ignored -> { }, consumer);
+    }
+
+    public void render(Map<String, List<VisitDetail>> saved, Consumer<Integer> heading,
+                       BiConsumer<String, List<String>> consumer) {
         if (saved == null) {
             return;
         }
+        int section = 0;
         for (String key : FIELDS) {
-            renderField(key, checklist -> recordedAnswers(saved.get(key), checklist), consumer);
+            section = SECTION_START.getOrDefault(key, section);
+            if (hidden(key, saved)) {
+                continue;
+            }
+            Map<String, List<String>> row = new HashMap<>();
+            if ("hep_b_result_given".equals(key) || "hep_c_result_given".equals(key)) {
+                renderWaitingHepatitisResult(saved.get(key), key.startsWith("hep_b")
+                        ? "hbv_result_returned_label" : "hcv_result_returned_label", row::put);
+            } else {
+                renderField(key, checklist -> recordedAnswers(saved.get(key), checklist), row::put);
+            }
+            if (!row.isEmpty()) {
+                if (section != 0) {
+                    heading.accept(section);
+                    section = 0;
+                }
+                row.forEach(consumer);
+            }
         }
-        renderWaitingHepatitisResult(saved.get("hep_b_result_given"), "hbv_result_returned_label", consumer);
-        renderWaitingHepatitisResult(saved.get("hep_c_result_given"), "hcv_result_returned_label", consumer);
+    }
+
+    private static boolean hidden(String key, Map<String, List<VisitDetail>> saved) {
+        switch (key) {
+            case MarpPep.PREP_ENROLMENT:
+                return true;
+            case MarpHts.TEST_DATE:
+                return recordedAnswers(saved.get("hiv_status"), false).isEmpty();
+            case "enrollment_date":
+                return recordedAnswers(saved.get("client_status"), false).stream()
+                        .noneMatch(value -> "return".equals(value) || "transfer_in".equals(value));
+            case "type_of_issued_condoms":
+            case "number_of_male_condoms_issued":
+            case "number_of_female_condoms_issued":
+                return recordedAnswers(saved.get("condoms_given"), false).contains("no");
+            case "treatment_provided":
+                return recordedAnswers(saved.get("sti_screening"), false).contains("negative");
+            default:
+                return false;
+        }
     }
 
     public void renderField(String key, Function<Boolean, List<String>> readAnswers,
@@ -138,7 +192,14 @@ public final class MarpVisitHistory {
             if (field.multiple && ("false".equals(code) || "true".equals(code))) {
                 continue;
             }
-            answers.add(field.options.getOrDefault(code, value));
+            if (MarpHts.TEST_DATE.equals(key) || "enrollment_date".equals(key)) {
+                String date = VisitHistoryDate.formatDate(value);
+                if (!date.isEmpty()) {
+                    answers.add(date);
+                }
+            } else {
+                answers.add(field.options.getOrDefault(code, value));
+            }
         }
         if (!answers.isEmpty()) {
             consumer.accept(field.label, new ArrayList<>(answers));

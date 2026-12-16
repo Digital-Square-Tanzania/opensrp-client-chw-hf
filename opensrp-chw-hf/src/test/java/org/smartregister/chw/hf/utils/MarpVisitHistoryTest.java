@@ -31,6 +31,22 @@ import java.util.Map;
 @Config(application = Application.class, sdk = 28)
 public class MarpVisitHistoryTest {
     @Test
+    public void issue407ClientStatusBeforeHtsAndOnlyVisibleAnswers() throws Exception {
+        var displayed = rows(Map.of("client_status", recorded("new_visit"), "hiv_status", recorded("negative"),
+                "tested_hiv", recorded("yes"), "hiv_test_date", recorded("2027-06-15"),
+                "enrolled_to_prep", recorded("false")), Locale.ROOT);
+        assertEquals(List.of("15-06-2027"), displayed.get("Actual HIV test date"));
+        assertFalse(displayed.toString(), displayed.toString().contains("enrolled in PrEP"));
+        assertFalse(displayed.toString(), displayed.keySet().iterator().next().contains("HIV"));
+        var sections = new java.util.ArrayList<Integer>();
+        new MarpVisitHistory(RuntimeEnvironment.getApplication(), Locale.ROOT, MarpVisitHistoryTest::form)
+                .render(Map.of("client_status", recorded("new_visit"), "hiv_status", recorded("negative"),
+                        "tb_screening", recorded("not_presumptive")), sections::add, (key, values) -> { });
+        assertEquals(List.of(org.smartregister.chw.hf.R.string.kvp_client_status,
+                org.smartregister.chw.hf.R.string.kvp_hts, org.smartregister.chw.hf.R.string.kvp_tb_screening), sections);
+    }
+
+    @Test
     public void rendersFollowUpCtcEnrollmentInBothLanguages() throws Exception {
         Map<String, List<VisitDetail>> visit = Map.of("ctc_enrolled", recorded("no"),
                 MarpHts.KITS_DISTRIBUTED, recorded("yes"));
@@ -112,7 +128,7 @@ public class MarpVisitHistoryTest {
         assertEquals(List.of("Kipimo cha kawaida cha VVU"), swahili.get("Njia ya kupima VVU"));
         assertEquals(List.of("Ndiyo"), swahili.get("Amepima maambukizi ya VVU"));
         assertEquals(List.of("Hapana"), swahili.get("Amepewa kitepe cha JIPIME"));
-        assertEquals(List.of("Hapana"), swahili.get("Je, mteja amesajiliwa kupata huduma za PrEP?"));
+        assertFalse(swahili.containsKey("Je, mteja amesajiliwa kupata huduma za PrEP?"));
         assertEquals(List.of("Hana dalili"), swahili.get("Uchunguzi magonjwa ya ngono"));
         assertEquals(List.of("Hana dalili"), swahili.get("Uchunguzi wa kifua kikuu"));
         assertEquals(List.of("Hajapewa"), swahili.get("Huduma ya tohara"));

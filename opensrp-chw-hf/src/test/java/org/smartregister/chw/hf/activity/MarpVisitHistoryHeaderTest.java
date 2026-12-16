@@ -106,7 +106,7 @@ public class MarpVisitHistoryHeaderTest {
 
             TextView title = row.findViewById(R.id.title);
             TextView edit = row.findViewById(R.id.textview_edit);
-            assertEquals(activity.getString(service.getValue()) + " " + date, title.getText().toString());
+            assertEquals(activity.getString(service.getValue()) + " " + org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory.clinicDay(date.getTime()).toString("dd-MM-yyyy"), title.getText().toString());
             assertTrue(title.getLineCount() > 1);
             assertEquals(title.length(), title.getLayout().getLineEnd(title.getLineCount() - 1));
             for (int i = 0; i < title.getLineCount(); i++) {
