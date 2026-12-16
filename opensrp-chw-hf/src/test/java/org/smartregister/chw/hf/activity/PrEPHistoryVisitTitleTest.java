@@ -254,6 +254,7 @@ public class PrEPHistoryVisitTitleTest {
     private void assertCard(View card, Visit visit, String heading, int editVisibility) {
         String day = PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()).toString("dd-MM-yyyy");
         assertTrue(visit.getVisitId(), title(card).startsWith(heading + " " + day + " "));
+        assertTrue(title(card), title(card).matches(".* [0-9]{2}:[0-9]{2}"));
         assertEquals(editVisibility, card.findViewById(R.id.textview_edit).getVisibility());
         // History displays the heading directly above the selected visit's answers in the same card.
         LinearLayout answers = card.findViewById(R.id.visit_details_layout);

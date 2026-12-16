@@ -4,8 +4,7 @@ import android.content.Context;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.joda.time.LocalDate;
-import org.joda.time.format.ISODateTimeFormat;
+import org.smartregister.chw.hf.utils.VisitHistoryDate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -49,7 +48,6 @@ final class PrEPHistoryAnswers {
     private static final String HIV_TESTING = "prep_hiv_testing";
     private static final String HIV_RESULT = "prep_hiv_result";
     private static final String CTC_ENROLLED = "prep_ctc_enrolled";
-    private static final Pattern ISO_DAY = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private static final Pattern TOKEN = Pattern.compile("\\{\\{([^{}]+)\\}\\}");
     private static final Pattern NON_WHITESPACE = Pattern.compile("[^\\p{javaWhitespace}\\p{Z}\\u0085]");
     private static final Set<String> INPUTS = Set.of("native_radio", "check_box", "edit_text", "mask_edit_text",
@@ -191,22 +189,11 @@ final class PrEPHistoryAnswers {
     }
 
     String displayedDate(String key) {
-        return formatDate(answer(key));
-    }
-
-    static String formatDate(String value) {
-        String date = StringUtils.trimToEmpty(value);
-        LocalDate day;
-        if (ISO_DAY.matcher(date).matches()) {
-            try {
-                day = ISODateTimeFormat.date().parseLocalDate(date);
-            } catch (IllegalArgumentException e) {
-                return "";
-            }
-        } else {
-            day = PrEPScreeningHivHistory.parseFormDate(date);
+        String value = answer(key);
+        if ("prep_hiv_actual_test_date".equals(key) && value.isEmpty()) {
+            value = answer(PrEPScreeningHivHistory.TEST_DATE);
         }
-        return day == null || day.getYear() < 1 ? "" : day.toString("dd-MM-yyyy");
+        return VisitHistoryDate.formatDate(value);
     }
 
     List<String> labels(JSONObject field, ResourceBundle bundle) {
@@ -217,6 +204,9 @@ final class PrEPHistoryAnswers {
             return date.isEmpty() ? List.of() : List.of(date);
         }
         List<String> values = values(savedKey(key), "check_box".equals(type));
+        if (values.isEmpty() && !key.equals(savedKey(key))) {
+            values = values(key, false);
+        }
         JSONArray options = field.optJSONArray("options");
         if (options == null) {
             return values;
@@ -250,6 +240,12 @@ final class PrEPHistoryAnswers {
         // The visible BP inputs share the two canonical observations across both branches.
         String savedKey = key;
         switch (key) {
+            case "diabetes_treatment_new":
+            case "diabetes_treatment_known":
+                return "diabetes_treatment";
+            case "hypertension_treatment_new":
+            case "hypertension_treatment_known":
+                return "hypertension_treatment";
             case "hypertension_systolic_screened":
             case "hypertension_systolic_known":
                 savedKey = "hypertension_systolic";
@@ -359,9 +355,9 @@ final class PrEPHistoryAnswers {
             case "hcv_result_given":
                 return "yes".equals(answer("tested_hcv"));
             case "hbv_results":
-                return recordedHepatitisResult("hbv");
+                return "yes".equals(answer("hbv_follow_up")) || recordedHepatitisResult("hbv");
             case "hcv_results":
-                return recordedHepatitisResult("hcv");
+                return "yes".equals(answer("hcv_follow_up")) || recordedHepatitisResult("hcv");
             case "crcl_results":
                 return "yes".equals(answer("crcl_result_given"))
                         || (!modernSti && answer("crcl_result_given").isEmpty()
