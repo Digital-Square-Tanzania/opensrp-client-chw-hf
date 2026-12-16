@@ -468,13 +468,25 @@ public final class PrEPCreatinineCapture {
         }
     }
 
-    public static void prepareHistorySave(Event card, JSONObject prepared, Set<String> changed, Event previous)
-            throws JSONException {
+    /** Returns true when this edit introduces the visit's first specimen. */
+    public static boolean prepareHistorySave(Event card, JSONObject prepared, Set<String> changed, Event previous,
+                                             LocalDate visitDay, SQLiteDatabase db) throws JSONException {
         preserveHistory(card, changed, previous);
         JSONObject global = prepared.getJSONObject("global");
         if (!global.optBoolean("prep_crcl_numeric") || !global.optBoolean(SERUM_SCREENING)
                 || answer(previous, DISPOSITION) != null || "no".equals(answer(previous, GIVEN))) {
-            return;
+            return false;
+        }
+        if ("yes".equals(answer(card, TESTED)) && !"yes".equals(answer(previous, TESTED))
+                && answer(previous, CAPTURE) == null && answer(previous, TARGET) == null
+                && answer(previous, GIVEN) == null) {
+            // A newly collected specimen replaces reuse of a prior visit's measurement.
+            changed.add(PrEPCreatinineReuse.REUSED);
+            changed.add(PrEPCreatinineInitiation.LINK);
+            card.getObs().removeIf(obs -> PrEPCreatinineReuse.REUSED.equals(obs.getFormSubmissionField())
+                    || PrEPCreatinineInitiation.LINK.equals(obs.getFormSubmissionField()));
+            prepareSave(card, prepared, changed, visitDay, db);
+            return "yes".equals(answer(card, CAPTURE));
         }
         if ("yes".equals(answer(card, TESTED)) && "yes".equals(answer(card, GIVEN))) {
             changed.addAll(List.of(CLEARANCE, OUTCOME, RESULT_AGE, RESULT_SEX, RESULT_WEIGHT));
@@ -483,6 +495,7 @@ public final class PrEPCreatinineCapture {
         } else if ("yes".equals(answer(previous, CAPTURE))) {
             throw new IllegalArgumentException("A saved result cannot be removed by hiding its questions");
         }
+        return false;
     }
 
     public static boolean lowInHistory(Event screening) {

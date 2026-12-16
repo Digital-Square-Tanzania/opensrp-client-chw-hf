@@ -1069,7 +1069,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (screening.getJSONObject("global").optBoolean("prep_crcl_numeric")) {
                 Event card = prepareVisitEvent(visit.getBaseEntityId(), getEncounterType(),
                         Collections.singletonMap(Constants.PrEP_FOLLOWUP_FORMS.SCREENING, staged.savedForm), "");
-                PrEPCreatinineCapture.prepareHistorySave(card, screening, new HashSet<>(), stored);
+                PrEPCreatinineCapture.prepareHistorySave(card, screening, new HashSet<>(), stored,
+                        PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()),
+                        visitRepository().getReadableDatabase());
                 low = PrEPCreatinineCapture.lowInHistory(card)
                         || "no".equals(singleAnswer(card, PrEPCreatinineReuse.REQUEST))
                         && screening.getJSONObject("global").optBoolean("prep_crcl_prior_low");
@@ -1389,6 +1391,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         JSONObject preparedScreening = null;
         JSONObject returnedScreening = null;
         boolean historicalHivCorrection = false;
+        boolean newHistorySpecimen = false;
         boolean correctedStop = false;
         Set<String> changedFields = new HashSet<>();
         Set<String> hiddenReferralAnswers = Collections.emptySet();
@@ -1502,7 +1505,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     cardFields.removeIf(key -> !key.startsWith("prep_hiv_") && !key.startsWith("prep_ctc_")
                             && !"should_initiate".equals(key));
                 } else if (historyEdit) {
-                    PrEPCreatinineCapture.prepareHistorySave(savedCard, new JSONObject(card.preparedForm), cardFields, event);
+                    newHistorySpecimen = PrEPCreatinineCapture.prepareHistorySave(savedCard,
+                            new JSONObject(card.preparedForm), cardFields, event,
+                            PrEPScreeningHivHistory.clinicDay(previous.getDate().getTime()),
+                            visitRepository().getReadableDatabase());
                     cardFields.remove(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                     // Native Form clears this control if the specimen question is hidden in History.
                     JSONArray fields = new JSONObject(card.savedForm).getJSONObject(STEP1).getJSONArray(FIELDS);
@@ -1815,7 +1821,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         event.setFormSubmissionId(KvpJsonFormUtils.generateRandomUUIDString());
         event.setEventId(null);
         String id = previous == null ? KvpJsonFormUtils.generateRandomUUIDString() : previous.getVisitId();
-        if (!historyEdit && ("yes".equals(singleAnswer(event, PrEPCreatinineCapture.CAPTURE))
+        if (newHistorySpecimen) {
+            PrEPCreatinineRegistration.linkHistoryCapture(event, id);
+        } else if (!historyEdit && ("yes".equals(singleAnswer(event, PrEPCreatinineCapture.CAPTURE))
                 || PrEPCreatinineLoss.hasAction(event))) {
             event.addDetails(PrEPCreatinineRegistration.LINK_VISIT, id);
         }

@@ -275,6 +275,11 @@ public final class PrEPCreatinineRegistration {
         }
     }
 
+    public static void linkHistoryCapture(org.smartregister.clientandeventmodel.Event event, String visitId) {
+        event.addDetails(LINK_VISIT, visitId);
+        event.addDetails(LINK_SUBMISSION, event.getFormSubmissionId());
+    }
+
     /** Resolves the exact source of a new capture carried forward by a History amendment. */
     static String retainedHistoryCaptureSubmission(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
         boolean awaitingResult = "no".equals(answer(source, "crcl_result_given"));
@@ -304,7 +309,10 @@ public final class PrEPCreatinineRegistration {
         List<String> ancestors = PrEPVisitRevisions.ancestors(
                 GSON.fromJson(source.toString(), org.smartregister.clientandeventmodel.Event.class).getDetails(),
                 visit.getFormSubmissionId());
-        if (ancestors.isEmpty()) {
+        // A History edit can collect the first specimen. Later edits must still prove its original source.
+        boolean firstCapture = visit.getFormSubmissionId().equals(routing.opt(LINK_SUBMISSION))
+                && visit.getVisitId().equals(routing.opt(LINK_VISIT));
+        if (ancestors.isEmpty() || firstCapture) {
             return null;
         }
         long serviceTime = visit.getDate().getTime();
