@@ -449,6 +449,88 @@ public class KvpLateMonthlyReportTest {
     }
 
     @Test
+    public void issue410JuneAttributesEachScreeningAndSupplyToItsOwnVisit() throws Exception {
+        LocalDate june = new LocalDate(2027, 6, 1);
+        bandClient("rose", "agyw", "Female", "21");
+        bandClient("peter", "miners", "Male", "26");
+        bandClient("judy", "fsw", "Female", "29");
+        bandClient("bahati", "pwud", "Female", "34");
+        String day = "15-06-2027";
+        sqlite.execSQL("INSERT INTO ec_kvp_bio_medical_services (base_entity_id, entity_id, kvp_visit_date,"
+                + " tested_hiv, hiv_status, tb_screening, sti_screening, hep_b_testing, hep_c_testing,"
+                + " number_of_male_condoms_issued) VALUES"
+                + " ('marp','rose','15-06-2027','yes','negative','not_presumptive','negative','yes','yes','4')");
+        event("marp", "rose", "tested_hiv", "yes", "hiv_status", "negative", "hiv_test_date", day);
+        prepProjection("oral", "peter", day, "continuing", "returning_client", "tdf_ftc");
+        codedEvent("oral", "peter", "PrEP Follow-up Visit", null, "visit_type", "returning_client",
+                "prep_hiv_testing", "tested_received_results", "prep_hiv_result", "negative", "prep_hiv_test_date", day,
+                "should_initiate", "yes", "sti_rti_screening", "negative", "tested_hbv", "yes", "tested_hcv", "yes",
+                "prep_status", "continuing", "prep_drug_offered", "tdf_ftc", "prep_days_supplied", "30",
+                "prep_dispensing_date", day);
+        projectQuit("choice", "judy", day, "client_decision");
+        codedEvent("choice", "judy", "PrEP Follow-up Visit", null, "visit_type", "returning_client",
+                "prep_hiv_testing", "tested_received_results", "prep_hiv_result", "negative", "prep_hiv_test_date", day,
+                "should_initiate", "yes", "prep_status", "discontinued_quit");
+        pickup("start-len", "bahati", "15-12-2026", "15-12-2026", "initiated", "len", null);
+        // A corrected, processed HIV stop supersedes the first version of this six-month visit.
+        pickup("old-len", "bahati", day, day, "continuing", "len", null);
+        projectQuit("stop", "bahati", day, "hiv_positive");
+        codedEvent("stop", "bahati", "PrEP Follow-up Visit", "old-len", "visit_type", "returning_client",
+                "prep_hiv_testing", "tested_received_results", "prep_hiv_result", "positive", "prep_hiv_test_date", day,
+                "prep_status", "discontinued_quit", "should_initiate", "yes", "tested_hcv", "yes");
+        JSONObject rows = report(june);
+        for (String key : List.of("prep-assessed|miners", "prep-assessed|fsw", "prep-assessed|pwud",
+                "minimum-package|agyw", "prep-continuing|miners", "oral-continuing|miners", "stop-hiv|pwud",
+                "stop-client-decision|fsw", "hiv-positive|pwud")) {
+            assertEquals(key, 1, rows.optInt(key));
+        }
+        for (String key : List.of("prep-eligible|pwud", "hcv|pwud", "injectable-continuing|total",
+                "injectable-return-six-months|total")) {
+            assertEquals(key, 0, rows.optInt(key));
+        }
+        for (String key : List.of("sti", "hbv", "hcv", "prep-eligible", "prep-stop")) {
+            assertEquals(key, 2, rows.optInt(key + "|total"));
+        }
+        assertEquals(3, rows.optInt("prep-assessed|total"));
+        assertEquals(1, rows.optInt("prep-continuing|total"));
+        assertEquals(4, rows.optInt("hiv-tested|total"));
+        assertEquals(1, rows.optInt("hiv-positive|total"));
+    }
+
+    @Test
+    public void issue410OnlyProcessedCurrentSubmissionsCountForEachIndicator() throws Exception {
+        LocalDate june = new LocalDate(2027, 6, 1);
+        pickup("unprocessed", "late", "02-06-2027", "02-06-2027", "continuing", "len", null);
+        sqlite.execSQL("INSERT INTO visits VALUES ('draft', 'late', 'unprocessed', 'PrEP Follow-up Visit', 0, 0, '')");
+        projectQuit("old-stop", "baseline", "04-06-2027", "client_decision");
+        codedEvent("old-stop", "baseline", "PrEP Follow-up Visit", null,
+                "visit_type", "returning_client", "prep_status", "discontinued_quit",
+                "prep_hiv_testing", "tested_received_results", "prep_hiv_result", "positive",
+                "prep_hiv_test_date", "04-06-2027");
+        pickup("corrected", "baseline", "04-06-2027", "04-06-2027", "continuing", "tdf_ftc", "old-stop");
+        JSONObject rows = report(june);
+        assertEquals(1, rows.optInt("oral-continuing|total"));
+        for (String key : List.of("injectable-continuing", "prep-stop", "stop-client-decision", "hiv-positive")) {
+            assertEquals(key, 0, rows.optInt(key + "|total"));
+        }
+        sqlite.execSQL("UPDATE visits SET processed = 1 WHERE visit_id = 'draft'");
+        assertEquals(1, report(june).getInt("injectable-continuing|total"));
+    }
+
+    @Test
+    public void issue410SeparatePickupAndStopCountOnceEachDespitePendingCorrection() throws Exception {
+        pickup("first", "late", "01-06-2027", "01-06-2027", "continuing", "tdf_ftc", null);
+        pickup("pending-edit", "late", "01-06-2027", "01-06-2027", "continuing", "len", "first");
+        sqlite.execSQL("INSERT INTO visits VALUES ('edit', 'late', 'pending-edit', 'PrEP Follow-up Visit', 0, 0, '')");
+        projectQuit("stop-later", "late", "14-06-2027", "hiv_positive");
+        JSONObject rows = report(new LocalDate(2027, 6, 1));
+        for (String key : List.of("prep-continuing", "oral-continuing", "prep-stop", "stop-hiv")) {
+            assertEquals(key, 1, rows.optInt(key + "|total"));
+        }
+        assertEquals(0, rows.optInt("injectable-continuing|total"));
+    }
+
+    @Test
     public void issue410ProcessedReturningScreeningsAndNoSupply() throws Exception {
         for (String id : List.of("late", "baseline", "january")) {
             String state = "late".equals(id) ? "continuing" : "discontinued_quit";

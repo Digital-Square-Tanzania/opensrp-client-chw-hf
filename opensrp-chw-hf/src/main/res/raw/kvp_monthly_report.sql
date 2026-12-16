@@ -39,9 +39,12 @@ prep_history AS (
              || '-' || substr(f.kvp_visit_date, 1, 2) AS service_day
     FROM ec_prep_followup f
     WHERE glob('??-??-????', f.kvp_visit_date) AND date(service_day, '+0 days') = service_day
+      -- Apply the processing gate before a draft can count or supersede a processed visit.
+      AND NOT EXISTS (SELECT 1 FROM visits pending WHERE pending.form_submission_id = f.base_entity_id
+                      AND pending.base_entity_id = f.entity_id AND pending.processed = 0)
 ),
 prep AS (
-    SELECT h.* FROM prep_history h CROSS JOIN period p
+    SELECT h.* FROM current_prep_history h CROSS JOIN period p
     WHERE h.service_day >= p.first_day AND h.service_day < p.next_month
 ),
 start AS (
@@ -150,8 +153,6 @@ screenings AS (
         AND d.preprocessed_type = 'prep_initial_screening_disposition'
     WHERE a.visit_type = h.visit_type
       AND coalesce(a.hiv_testing, a.eligible, a.sti, a.hbv, a.hcv, a.education, d.visit_id) IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM visits pending WHERE pending.form_submission_id = h.base_entity_id
-                      AND pending.base_entity_id = h.entity_id AND pending.processed = 0)
     GROUP BY h.entity_id, h.service_day, h.base_entity_id
 ),
 screening_services AS (
