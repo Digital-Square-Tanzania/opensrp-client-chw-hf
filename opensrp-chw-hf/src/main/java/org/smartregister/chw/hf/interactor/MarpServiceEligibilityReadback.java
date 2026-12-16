@@ -93,6 +93,13 @@ final class MarpServiceEligibilityReadback {
                             : MarpPregnancyStatus.NEITHER).orElse(null);
         }
 
+        String dominant = orderedEvents(screening, clientId, KVP_REGISTRATION, today).stream()
+                .map(event -> MarpEnrollmentDate.observation(event, "client_group"))
+                .filter(StringUtils::isNotBlank).findFirst().orElse(null);
+        if (MarpPregnancyScreening.GROUP_CODE.equals(dominant)) {
+            pregnancy = MarpPregnancyStatus.PREGNANT;
+        }
+
         String hivResult = visits.stream()
                 .map(event -> MarpEnrollmentDate.observation(event, HIV_RESULT))
                 .filter(MarpServiceEligibilityReadback::isHivResult)
