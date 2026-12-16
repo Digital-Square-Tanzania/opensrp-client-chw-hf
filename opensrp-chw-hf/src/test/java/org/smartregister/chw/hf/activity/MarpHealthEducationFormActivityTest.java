@@ -141,6 +141,27 @@ public class MarpHealthEducationFormActivityTest {
     }
 
     @Test
+    public void positiveHtsHidesPepAndPrepWhileKeepingCaCxInBothLanguages() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            for (String result : List.of("positive", "known_positive")) {
+                KvpHealthEducationHelper helper = new KvpHealthEducationHelper(
+                        new MarpServiceEligibility("Female", MarpPregnancyStatus.NEITHER, result));
+                try (ActivityController<MarpHealthEducationFormActivity> controller = open(language, helper, Map.of())) {
+                    MarpHealthEducationFormActivity form = controller.get();
+                    View topics = field(form, TOPICS);
+                    assertTrue(option(topics, "cacx").isShown());
+                    assertNull(option(topics, "vmmc"));
+                    for (String code : List.of("pep", "prep")) {
+                        assertNull(option(topics, code));
+                        assertNull(field(form, MODES + code));
+                        assertNull(field(form, MODE_OTHER + code));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     public void nonPregnantWomanReopeningEducationSeesCaCxButNoVmmc() throws Exception {
         Map<String, List<VisitDetail>> previous = Map.of(TOPICS, detail("sti"), MODES + "sti", detail("leaflets"));
         for (String language : List.of("en", "sw")) {

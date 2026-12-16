@@ -147,12 +147,47 @@ public class MarpBehavioralServiceTest {
         }
     }
 
+    @Test
+    public void behavioralConfirmedHivHidesPepOnNewAndProcessedVisitsButKeepsCaCx() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "synthetic-hts";
+            Visit saved = fixture.legacy(client, "behavioral-hts", "3", 4);
+            saved.setProcessed(true);
+            String original = saved.getPreProcessedJson();
+            Visit positive = biomedical(client, saved.getDate(), MarpPregnancyStatus.NEITHER, "positive");
+            Visit today = biomedical(client, new Date(), MarpPregnancyStatus.NEITHER, "positive");
+            when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                    .thenReturn(List.of(today, positive));
+            for (boolean edit : List.of(false, true)) {
+                fixture.openCard(client, edit ? saved.getVisitId() : null, edit ? SWAHILI : Locale.ENGLISH);
+                assertEducationTopics(fixture.action(), true);
+                JSONObject payload = new JSONObject(fixture.action().getJsonPayload());
+                JSONArray options = field(payload, TOPICS).getJSONArray("options");
+                for (int i = 0; i < options.length(); i++) {
+                    assertFalse(List.of("pep", "prep").contains(options.getJSONObject(i).getString("key")));
+                }
+                assertFalse(field(payload, MODES + "pep").has("key"));
+                assertFalse(field(payload, CHANNEL + "pep").has("key"));
+            }
+            assertEquals(original, saved.getPreProcessedJson());
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
+        }
+    }
+
     private static Visit biomedical(String client, Date date, String pregnancy) {
+        return biomedical(client, date, pregnancy, null);
+    }
+
+    private static Visit biomedical(String client, Date date, String pregnancy, String hiv) {
         Event event = new Event().withBaseEntityId(client).withEventDate(date)
                 .withFormSubmissionId("biomedical-" + date.getTime())
                 .withEventType(Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT);
         event.addObs(new Obs().withFormSubmissionField(MarpPregnancyStatus.FIELD)
                 .withFieldCode(MarpPregnancyStatus.FIELD).withValues(List.of(pregnancy)));
+        if (hiv != null) {
+            event.addObs(new Obs().withFormSubmissionField("hiv_status").withFieldCode("hiv_status")
+                    .withValues(List.of(hiv)));
+        }
         Visit visit = new Visit();
         visit.setDate(date);
         visit.setFormSubmissionId(event.getFormSubmissionId());
