@@ -414,6 +414,22 @@
         }
       },
       {
+        "key": "prep_hiv_source_conflict",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "",
+        "openmrs_entity_id": "",
+        "type": "toaster_notes",
+        "text": "{{prep_hiv_source_conflict}}",
+        "toaster_type": "problem",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "prep_hiv_actual_test_date",
         "openmrs_entity_parent": "",
         "openmrs_entity": "",

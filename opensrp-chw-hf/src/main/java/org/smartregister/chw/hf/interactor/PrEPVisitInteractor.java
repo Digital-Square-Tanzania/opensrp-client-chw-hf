@@ -861,6 +861,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             PrEPScreeningHivHistory.prepareActualDate(history, saved, clinicDay);
         }
         PrEPScreeningHivHistory.restoreOptionalHistory(history, saved);
+        CardSave staged = historyChanges.get(Constants.PrEP_FOLLOWUP_FORMS.SCREENING);
+        if (staged != null) {
+            PrEPScreeningHivHistory.restoreStagedTest(history, staged.savedForm);
+        }
         String symptoms = singleAnswer(saved, "acute_hiv");
         if (("yes".equals(symptoms) || "no".equals(symptoms)) && (datedCorrection
                 ? PrEPInitialScreeningReasons.savedDisposition(selected, loadDetails(selected)) == Disposition.INELIGIBLE

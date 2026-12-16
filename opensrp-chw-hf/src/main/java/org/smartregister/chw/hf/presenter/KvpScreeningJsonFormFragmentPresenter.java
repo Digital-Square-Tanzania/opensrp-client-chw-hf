@@ -101,8 +101,30 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         clearNotScreenedCreatinineDate(api);
         PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
         super.validateAndWriteValues();
+        if (isPrEPScreening(api.getmJSONObject())) {
+            validateHivSource(api);
+        }
         if (oralDispensingInputs != null) {
             oralDispensingInputs.validate(formFragment, getInvalidFields(), Utils.getFieldKeyPrefix(mStepName, getStepTitle()));
+        }
+    }
+
+    private void validateHivSource(JsonApi api) {
+        JSONObject global = api.getmJSONObject().optJSONObject("global");
+        if (global == null || !(global.optBoolean("prep_hiv_marp_suggestion") || global.optBoolean("prep_hiv_saved_source"))) {
+            return;
+        }
+        JSONArray fields = api.getStep(STEP1).optJSONArray(FIELDS);
+        String key = PrEPScreeningHivHistory.RESULT_SOURCE;
+        View source = api.getFormDataView(STEP1 + ":" + key);
+        if (source != null && source.isShown() && PrEPScreeningHivHistory.conflictsWithMarp(
+                Utils.getValueAfterTranslation(JsonFormUtils.getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING)),
+                Utils.getValueAfterTranslation(JsonFormUtils.getFieldJSONObject(fields, key)),
+                Utils.getValueAfterTranslation(JsonFormUtils.getFieldJSONObject(fields, PrEPScreeningHivHistory.RESULT)),
+                global.optString("prep_hiv_marp_suggested_result"))) {
+            String message = JsonFormUtils.getFieldJSONObject(fields, "prep_hiv_source_conflict").optString("text");
+            getInvalidFields().put(Utils.getFieldKeyPrefix(mStepName, getStepTitle()) + key,
+                    new ValidationStatus(false, message, formFragment, source));
         }
     }
 
@@ -117,6 +139,13 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             return;
         }
         String prefix = Utils.getFieldKeyPrefix(mStepName, getStepTitle());
+        if (isPrEPScreening(formFragment.getJsonApi().getmJSONObject())
+                && getInvalidFields().containsKey(prefix + PrEPScreeningHivHistory.RESULT_SOURCE)) {
+            View source = formFragment.getJsonApi().getFormDataView(STEP1 + ":" + PrEPScreeningHivHistory.RESULT_SOURCE);
+            if (source != null && source.isShown()) {
+                formFragment.scrollToView(source);
+            }
+        }
         scrollToInvalidVisitTypeField(prefix);
         if (!isPrEPInitiationChecklistStep()) {
             return;

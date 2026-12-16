@@ -1366,8 +1366,8 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(today, date.getText().toString());
             assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
             assertTrue(widget(form, RadioButton.class, "prep_hiv_result", "positive").isChecked());
-            fillScreeningForHivTest(form);
-            select(form, "prep_hiv_result", "positive");
+            // A positive suggestion ends Screening at CTC and the actual test date (#394).
+            assertFalse(widget(form, RadioButton.class, "diabetes_screening", "not_screened").isShown());
             select(form, "prep_ctc_enrolled", "no");
 
             long changes = totalChanges();
@@ -5591,6 +5591,112 @@ public class PrEPCreatininePendingFormTest {
         visits.savePrEPVisit(visit, false, null, VisitRepository.PrEPVisitWrite.SAVE_DRAFT, instant,
                 TimeZone.getDefault(), () -> true);
         return visit;
+    }
+
+    @Test
+    public void historyHivSourceRejectsChangedMarpResultInsideScreening() throws Exception {
+        Visit original = processedScreeningWithSource("marp");
+        try (Screening history = launch(original, "new_client", "en", true, true)) {
+            var form = history.form();
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
+            select(form, "prep_hiv_result", "indeterminate");
+            String message = "The HIV result differs from MARP. Restore the MARP result or record a new test "
+                    + "if one was performed today.";
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_hiv_result_source", message);
+            assertTrue(visibleText(form, message));
+            select(form, "prep_hiv_result", "negative");
+            assertFalse(visibleText(form, message));
+            history.returnResult();
+            assertNull(history.host.error);
+        }
+    }
+
+    @Test
+    public void historyHivSourceReopensStagedNewTestWithoutWritingTheVisit() throws Exception {
+        Visit original = processedScreeningWithSource("marp");
+        try (Screening history = launch(original, "new_client", "en", true, true)) {
+            var form = history.form();
+            select(form, "prep_hiv_result", "indeterminate");
+            select(form, "prep_hiv_result_source", "new_test");
+            history.returnResult();
+            assertNull(history.host.error);
+            try (var reopened = history.reopen()) {
+                assertTrue("Staged result", widget(reopened.get(), RadioButton.class, "prep_hiv_result", "indeterminate").isChecked());
+                assertTrue("Staged source", widget(reopened.get(), RadioButton.class, "prep_hiv_result_source", "new_test").isChecked());
+                JSONObject saved = PrEPPreferredTypeFormTest.save(reopened.get());
+                assertEquals("new_test", field(saved, "prep_hiv_result_source").getString("value"));
+                assertEquals("16-12-2026", field(saved, "prep_hiv_test_date").getString("value"));
+
+                // Even a payload that bypassed the widget must match the original MARP result.
+                String prepared = (String) read(PrEPVisitActivity.class, history.host, "preparedCard");
+                field(saved, "prep_hiv_result_source").put("value", "marp");
+                field(saved, "prep_hiv_actual_test_date").put("value", "16-12-2026");
+                var error = assertThrows(org.json.JSONException.class, () -> PrEPScreeningHivHistory.prepareSave(
+                        prepared, saved.toString(), PrEPScreeningHivHistory.clinicDay()));
+                assertEquals("Invalid PrEP HIV result source", error.getMessage());
+            }
+            assertEquals(original.getJson(),
+                    visits.getPrEPVisit(CLIENT, original.getVisitId(), original.getFormSubmissionId()).getJson());
+        }
+    }
+
+    @Test
+    public void historyHivSourceChecksOriginalMarpResultAfterStagingAndUsesTodayForNewTest() throws Exception {
+        Visit original = processedScreeningWithSource("marp");
+        clock("2026-12-17T10:00:00Z");
+        try (Screening history = launch(original, "new_client", "sw", true, true)) {
+            var form = history.form();
+            assertEquals("16-12-2026", widget(form, EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+            select(form, "prep_hiv_result", "indeterminate");
+            assertTrue(visibleText(form, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+            select(form, "prep_hiv_result_source", "new_test");
+            assertFalse(visibleText(form, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+            history.returnResult();
+            assertNull(history.host.error);
+            try (var reopened = history.reopen()) {
+                var staged = reopened.get();
+                assertTrue(widget(staged, RadioButton.class, "prep_hiv_result_source", "new_test").isChecked());
+                assertEquals("17-12-2026", field(staged.getmJSONObject(), "prep_hiv_test_date").getString("value"));
+                select(staged, "prep_hiv_result_source", "marp");
+                assertTrue(visibleText(staged, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+                select(staged, "prep_hiv_result", "negative");
+                assertFalse(visibleText(staged, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+            }
+            assertEquals(original.getJson(),
+                    visits.getPrEPVisit(CLIENT, original.getVisitId(), original.getFormSubmissionId()).getJson());
+        }
+    }
+
+    @Test
+    public void historyHivSourceKeepsTheOriginalDateOfAPreviouslyRecordedNewTest() throws Exception {
+        Visit original = processedScreeningWithSource("new_test");
+        clock("2026-12-17T10:00:00Z");
+        try (Screening history = launch(original, "new_client", "en", true, true)) {
+            var form = history.form();
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "new_test").isChecked());
+            assertEquals("16-12-2026", widget(form, EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+            history.returnResult();
+            assertNull(history.host.error);
+            try (var reopened = history.reopen()) {
+                JSONObject saved = PrEPPreferredTypeFormTest.save(reopened.get());
+                assertEquals("16-12-2026", field(saved, "prep_hiv_test_date").getString("value"));
+            }
+        }
+    }
+
+    private Visit processedScreeningWithSource(String source) throws Exception {
+        clock("2026-12-16T10:00:00Z");
+        Visit original = draft("marp-hiv-source", "new_client", obs("kvp_visit_date", "16-12-2026"),
+                obs("prep_hiv_testing", "tested_received_results"), obs("prep_hiv_result", "negative"),
+                obs("prep_hiv_result_source", source), obs("prep_hiv_test_date", "16-12-2026"),
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
+                obs("prep_known_kidney_disease", "no"), obs("nephrotoxic_drugs", "no"),
+                obs("tested_crcl", "no"), obs("tested_hbv", "no"), obs("tested_hcv", "no"),
+                obs("client_weight", "60"), obs("health_edu_sti_provided", "no"),
+                obs("sti_rti_screening", "not_screened"), obs("acute_hiv", "no"));
+        markProcessed(original);
+        return original;
     }
 
     @Test
