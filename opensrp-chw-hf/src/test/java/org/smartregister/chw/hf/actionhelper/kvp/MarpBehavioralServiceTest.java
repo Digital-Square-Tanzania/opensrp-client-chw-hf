@@ -191,6 +191,11 @@ public class MarpBehavioralServiceTest {
             saved.setDate(Date.from(Instant.parse("2026-12-16T07:00:00Z")));
             fixture.visitsById.put(saved.getVisitId(), saved);
             when(fixture.visits.getLatestVisit(client, type)).thenReturn(saved);
+            VisitDetail referral = new VisitDetail();
+            referral.setVisitId(saved.getVisitId());
+            referral.setVisitKey("other_services_referrals_provided");
+            referral.setDetails("psychosocial");
+            fixture.detailsByVisit.put(saved.getVisitId(), List.of(referral));
             for (boolean positive : List.of(false, true)) {
                 String result = positive ? "positive" : "negative";
                 Visit sameDay = biomedical(client, Date.from(Instant.parse("2026-12-16T08:00:00Z")),
@@ -204,6 +209,9 @@ public class MarpBehavioralServiceTest {
                         .thenReturn(List.of(later, sameDay));
                 assertReferralChoices(client, saved, positive);
             }
+            assertEquals("psychosocial", referral.getDetails());
+            verify(fixture.detailsRepository, never()).deleteVisitDetails(anyString());
+            verify(fixture.detailsRepository, never()).addVisitDetails(any(VisitDetail.class));
             verify(fixture.visits, never()).addVisit(any(Visit.class));
         }
     }
@@ -235,9 +243,15 @@ public class MarpBehavioralServiceTest {
         JSONObject payload = new JSONObject(actions.values().iterator().next().getJsonPayload());
         JSONArray options = field(payload, "other_services_referrals_provided").getJSONArray("options");
         List<String> keys = new ArrayList<>();
+        List<String> selected = new ArrayList<>();
         for (int i = 0; i < options.length(); i++) {
-            keys.add(options.getJSONObject(i).getString("key"));
+            JSONObject option = options.getJSONObject(i);
+            keys.add(option.getString("key"));
+            if (option.optBoolean("value")) {
+                selected.add(option.getString("key"));
+            }
         }
+        assertEquals(saved == null ? List.of() : List.of("psychosocial"), selected);
         assertEquals("PEP on " + (saved == null ? "new" : "processed edit"), !positive, keys.contains("pep"));
         assertTrue(keys.containsAll(List.of("fp", "cecap")));
         assertFalse(keys.contains("vmmc"));
