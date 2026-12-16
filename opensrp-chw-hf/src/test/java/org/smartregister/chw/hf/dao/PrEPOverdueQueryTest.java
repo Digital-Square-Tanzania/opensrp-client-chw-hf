@@ -22,6 +22,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.activity.PrEPProfileActivity;
+import org.smartregister.chw.hf.fragment.PrEPRegisterFragment;
 import org.smartregister.chw.hf.model.PrepRegisterFragmentModel;
 import org.smartregister.chw.hf.presenter.PrEPRegisterFragmentPresenter;
 import org.smartregister.chw.hf.utils.PrEPProfileVisitState;
@@ -274,8 +275,11 @@ public class PrEPOverdueQueryTest {
     public void confirmedPositiveKeepsProfileAndRegisterInAgreementAcrossPosting() throws Exception {
         enroll("first");
         enroll("active");
+        enroll("choice");
         createEventSources();
         addRegisterColumns();
+        db.execSQL("UPDATE ec_family_member SET unique_id = '900000001' WHERE base_entity_id = 'active'");
+        db.execSQL("UPDATE ec_family_member SET unique_id = '900000002' WHERE base_entity_id = 'choice'");
         save("active", 1, "05-12-2026", "01-01-2027", "continuing", null, "30");
         local("first", "first-positive", "29-12-2026", 1, "not_initiated", null,
                 "tested_received_results", "positive", null);
@@ -286,6 +290,7 @@ public class PrEPOverdueQueryTest {
         org.json.JSONObject active = payload("active", "active-stop", "30-12-2026", "discontinued_quit",
                 null, "tested_received_results", "positive", null);
         add(active.getJSONArray("obs"), "reasons_stopping_prep", "hiv_positive");
+        add(active.getJSONArray("obs"), "prep_ctc_enrolled", "no");
         db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = 'active-stop'", new Object[]{active.toString()});
 
         KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
@@ -306,6 +311,9 @@ public class PrEPOverdueQueryTest {
                     "entity_id").isEmpty());
             assertTrue(reportIds(CLINIC_DAY).isEmpty());
 
+            assertEquals(List.of("active"), registerIds("", "Discontinued/Quit"));
+            assertEquals(List.of("active"), registerIds("900000001", null));
+
             wire("PrEP Follow-up Visit", "first-positive", first);
             wire("PrEP Follow-up Visit", "active-stop", active);
             save("first", 2, "29-12-2026", null, "not_initiated", null, null);
@@ -315,6 +323,16 @@ public class PrEPOverdueQueryTest {
 
             assertPositiveReadback("first", "not_initiated", "Not initiated", "Hajaanzishwa", true);
             assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", false);
+            assertTrue(registerIds("", "Discontinued/Quit").isEmpty());
+            assertTrue(registerIds("900000001", null).isEmpty());
+            assertEquals(List.of("active"), ids("SELECT base_entity_id FROM ec_family_member"
+                    + " WHERE unique_id = '900000001'", "base_entity_id"));
+
+            // A voluntary stop keeps the registration open for a possible restart.
+            save("choice", 1, "05-12-2026", "01-01-2027", "initiated", null, "30");
+            save("choice", 2, "30-12-2026", null, "discontinued_quit", "client_decision", null);
+            assertEquals(List.of("choice"), registerIds("", "Discontinued/Quit"));
+            assertEquals(List.of("choice"), registerIds("900000002", null));
             assertTrue(dueIds(CLINIC_DAY.minusDays(1)).isEmpty());
             assertTrue(ids(PrEPOverdueQuery.select(CLINIC_DAY, PrEPSavedFollowUp.select(db, CLINIC_DAY)),
                     "entity_id").isEmpty());
@@ -323,6 +341,19 @@ public class PrEPOverdueQueryTest {
             ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", previous);
             DateTimeUtils.setCurrentMillisSystem();
         }
+    }
+
+    private List<String> registerIds(String search, String status) {
+        PrEPRegisterFragment fragment = new PrEPRegisterFragment();
+        PrEPRegisterFragmentPresenter presenter = new PrEPRegisterFragmentPresenter(
+                fragment, new PrepRegisterFragmentModel(), null);
+        ReflectionHelpers.setField(fragment, "presenter", presenter);
+        ReflectionHelpers.setField(fragment, "tablename", presenter.getMainTable());
+        ReflectionHelpers.setField(fragment, "filters", search);
+        ReflectionHelpers.setField(fragment, "filterEnabled", status != null);
+        ReflectionHelpers.setField(fragment, "filterPrepStatus", status);
+        String query = ReflectionHelpers.callInstanceMethod(fragment, "filteredQuery");
+        return ids(query, "base_entity_id");
     }
 
     private void addRegisterColumns() {
