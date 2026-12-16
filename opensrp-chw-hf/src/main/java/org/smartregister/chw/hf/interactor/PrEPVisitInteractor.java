@@ -571,6 +571,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (!PrEPInitialScreeningReasons.hasSavedDraftScreening(draft, savedDetails)) {
                 return SaveOutcome.SCREENING_REQUIRED;
             }
+            // Submitting removes Continue. An initiated visit still needs the Other Services
+            // completion answer before the profile can offer Process Visit.
+            if (PrEPInitiationDate.isInitiated(selected)
+                    && !hasCondomAnswer(singleAnswer(selected, "condoms_given"))) {
+                return SaveOutcome.OTHER_SERVICES_REQUIRED;
+            }
         }
         boolean dedicated = PrEPDiabetesScreening.hasDedicatedEvidence(draft)
                 || savedDetails.keySet().stream().anyMatch(PrEPDiabetesScreening::isDedicatedKey);
@@ -607,6 +613,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         }
     }
 
+    private static boolean hasCondomAnswer(String answer) {
+        return "yes".equals(answer) || "no".equals(answer);
+    }
+
     private SaveOutcome returningCardsBeforeSubmit(Visit draft, Map<String, List<VisitDetail>> savedDetails,
                                                    boolean dedicated, boolean usesSuppliedAppointment) {
         // Use the same checklist as Continue, including its saved HIV visibility rule.
@@ -633,7 +643,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             return null;
         }
         String condoms = answers.get("condoms_given");
-        if (condoms != null && !"yes".equals(condoms) && !"no".equals(condoms)) {
+        if (condoms != null && !hasCondomAnswer(condoms)) {
             if (!dedicated) {
                 return null;
             }

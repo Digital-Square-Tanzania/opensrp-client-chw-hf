@@ -2787,15 +2787,7 @@ public class PrEPCreatininePendingFormTest {
                     VisitUtils.getVisitGroups(details.getPrEPVisitDetails(submitted.getVisitId())));
             assertNotNull(admission);
             assertFalse(admission.injectableOnly);
-            bindLocalProcessProjection();
-            PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
-                    PrEPVisitsUtil.class, "processingReceipt");
-            try {
-                PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
-                PrEPProcessingReceipt.processSelectedVisit(submitted);
-            } finally {
-                PrEPVisitsUtil.setProcessingReceipt(prior);
-            }
+            processWithLocalReceipt(submitted);
             Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
             assertTrue(processed.getProcessed());
             assertEquals("oral_prep", answer(processed, "prep_preferred_type"));
@@ -4315,7 +4307,72 @@ public class PrEPCreatininePendingFormTest {
         assertOralDispensingDraft("sw", false);
     }
 
-    private void assertOralDispensingDraft(String language, boolean manual) throws Exception {
+    @Test
+    public void initiatedInitialVisitRemainsContinuableUntilOtherServicesAreSaved() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay();
+        Visit started = saveInitialOralDraft("en", false);
+        assertEquals("initiated", answer(started, "prep_status"));
+        assertNull(answer(started, "condoms_given"));
+        assertEquals(PrEPProfileVisitState.Action.CONTINUE, profileState().action);
+        try (Screening visit = launch(started, "new_client", "en", false, true)) {
+            var host = visit.host;
+            host.mountSubmitControl();
+            assertTrue(host.tvSubmitForTest().performClick());
+            idle();
+            assertEquals(host.getString(R.string.prep_save_other_services_before_submit), host.error);
+            assertFalse(host.closedAfterSubmit);
+        }
+
+        PrEPProfileVisitState pending = profileState();
+        assertEquals(PrEPProfileVisitState.Action.CONTINUE, pending.action);
+        assertEquals(started.getVisitId(), pending.visit.getVisitId());
+        assertEquals(started.getFormSubmissionId(), pending.visit.getFormSubmissionId());
+        assertNull(visits.getLatestPrEPVisitOutsideDrafts(CLIENT));
+        assertNull(PrEPSavedFollowUp.read(db, CLIENT, today).status);
+
+        Visit complete = resumeAndSaveOtherServices(pending.visit);
+        assertEquals("no", answer(complete, "condoms_given"));
+        assertEquals(PrEPProfileVisitState.Action.OPEN_SUBMIT, profileState().action);
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(complete));
+        PrEPProfileVisitState submitted = profileState();
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, submitted.action);
+        assertEquals(started.getVisitId(), submitted.visit.getVisitId());
+        assertEquals("initiated", PrEPSavedFollowUp.read(db, CLIENT, today).status);
+        processWithLocalReceipt(submitted.visit);
+        assertEquals(PrEPProfileVisitState.Action.PROCESSED_TODAY, profileState().action);
+    }
+
+    private Visit resumeAndSaveOtherServices(Visit draft) throws Exception {
+        try (Screening resumed = launch(draft, "new_client", "en")) {
+            var host = resumed.host;
+            var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, host, "visitInteractor");
+            redrawActivityActions(resumed, interactor);
+            var services = host.getKvpVisitActions().get(host.getString(R.string.other_services));
+            assertNotNull(services);
+            host.open(interactor, services);
+            try (var card = mountScreening(host)) {
+                var form = card.get();
+                select(form, "condoms_given", "no");
+                PrEPOtherServicesRequiredFormTest.choose(form, "services", "none");
+                PrEPOtherServicesRequiredFormTest.choose(form, "services_and_referral", "none");
+                PrEPPreferredTypeFormTest.save(form);
+                host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(host.error);
+            }
+            return visits.getPrEPVisit(CLIENT, resumed.visitId, resumed.submission());
+        }
+    }
+
+    private PrEPProfileVisitState profileState() {
+        return PrEPProfileVisitState.read(visits, CLIENT, new Date(DateTimeUtils.currentTimeMillis()),
+                TimeZone.getDefault(), true);
+    }
+
+    private Visit saveInitialOralDraft(String language, boolean manual) throws Exception {
         Visit draft = draft("oral-dispensing-" + language, "new_client", obs("client_weight", "60"),
                 obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
                 obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"));
@@ -4352,7 +4409,12 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(Boolean.toString(manual), GSON.fromJson(saved.getJson(), Event.class).getDetails()
                     .get("kituoniPrepOralPillsOverridden"));
         }
+        return saved;
+    }
 
+    private void assertOralDispensingDraft(String language, boolean manual) throws Exception {
+        Visit saved = saveInitialOralDraft(language, manual);
+        String pills = answer(saved, "prep_pills_number");
         try (Screening reopened = launch(saved, "new_client", language)) {
             openInitiation(reopened, "new_client");
             try (var card = mountScreening(reopened.host)) {
@@ -6297,6 +6359,18 @@ public class PrEPCreatininePendingFormTest {
             PrEPProcessingReceipt.processSelectedVisit(processed);
             assertEquals(3, count("event"));
             assertEquals(1, count("ec_prep_followup"));
+        } finally {
+            PrEPVisitsUtil.setProcessingReceipt(prior);
+        }
+    }
+
+    private void processWithLocalReceipt(Visit submitted) throws Exception {
+        bindLocalProcessProjection();
+        PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
+                PrEPVisitsUtil.class, "processingReceipt");
+        try {
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+            PrEPProcessingReceipt.processSelectedVisit(submitted);
         } finally {
             PrEPVisitsUtil.setProcessingReceipt(prior);
         }
