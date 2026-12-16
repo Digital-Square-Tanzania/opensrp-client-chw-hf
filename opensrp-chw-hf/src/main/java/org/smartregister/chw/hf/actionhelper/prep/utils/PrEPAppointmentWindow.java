@@ -47,12 +47,24 @@ public final class PrEPAppointmentWindow {
 
     public static PrEPAppointmentWindow fromOralSupply(LocalDate actualDay, LocalDate clinicDay,
                                                        String daysSupplied, int pillsLeft) {
+        return fromSupply(actualDay, clinicDay, daysSupplied, pillsLeft, PrEPOralDispensing.MAXIMUM_DAYS);
+    }
+
+    public static PrEPAppointmentWindow fromNonOralSupply(LocalDate actualDay, LocalDate clinicDay,
+                                                          String daysSupplied, String drug) {
+        int maximum = PrEPDispensing.LEN.equals(PrEPDispensing.clinicalMedicine(drug))
+                ? PrEPDispensing.LEN_INJECTION_DAYS : 365;
+        return fromSupply(actualDay, clinicDay, daysSupplied, 0, maximum);
+    }
+
+    private static PrEPAppointmentWindow fromSupply(LocalDate actualDay, LocalDate clinicDay,
+                                                     String daysSupplied, int pillsLeft, int maximum) {
         if (actualDay == null || clinicDay == null || actualDay.isAfter(clinicDay) || pillsLeft < 0
                 || daysSupplied == null || !SUPPLIED_DAYS.matcher(daysSupplied).matches()) {
             return null;
         }
         int days = Integer.parseInt(daysSupplied);
-        if (days > PrEPOralDispensing.MAXIMUM_DAYS || pillsLeft > Integer.MAX_VALUE - days) {
+        if (days > maximum || pillsLeft > Integer.MAX_VALUE - days) {
             return null;
         }
         LocalDate end = actualDay.plusDays(pillsLeft + days - 1);

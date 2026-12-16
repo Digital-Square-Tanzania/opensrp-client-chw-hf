@@ -678,13 +678,13 @@ public class KvpHepatitisTestResultsFragmentTest {
 
             bindCreatinine(fixture, micromoles);
             assertCollectionDate(fixture, collectionLabel + " · 24-11-2026");
-            assertEquals("CrCl 47 mL/min\n" + serumLabel + " 150 µmol/L\n" + resultDateLabel + " · 27-11-2026",
+            assertEquals("CrCl 47.37 mL/min\n" + serumLabel + " 150 µmol/L\n" + resultDateLabel + " · 27-11-2026",
                     fixture.row.testResult.getText().toString());
             assertSame(micromoles, ReflectionHelpers.getField(fixture.row.recordTestResults.getTag(), "selection"));
 
             bindCreatinine(fixture, milligrams);
             assertStackedRow(fixture.row);
-            assertEquals("CrCl 47 mL/min\n" + serumLabel + " 1.7 mg/dL\n" + resultDateLabel + " · 27-11-2026",
+            assertEquals("CrCl 47.44 mL/min\n" + serumLabel + " 1.7 mg/dL\n" + resultDateLabel + " · 27-11-2026",
                     fixture.row.testResult.getText().toString());
             assertSame(milligrams, ReflectionHelpers.getField(fixture.row.recordTestResults.getTag(), "selection"));
 

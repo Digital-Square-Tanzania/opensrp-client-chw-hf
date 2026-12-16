@@ -210,6 +210,7 @@ public class PrEPScreeningBloodPressureFormTest {
         EditText result = widget(activity, EditText.class, key, null);
         assertTrue(key, result.isShown() && result.isEnabled());
         assertNotNull(result.getHint());
+        assertEquals(0, ((com.rengwuxian.materialedittext.MaterialEditText) result).getMaxCharacters());
         assertTrue(result.getHint().toString().contains("mmHg"));
         return result;
     }

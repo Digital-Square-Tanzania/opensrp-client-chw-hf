@@ -173,9 +173,12 @@ public final class PrEPEligibilityWarningBinding {
             Set<PrEPScreeningInjectableRestriction.Reason> restrictions =
                     PrEPInitiationRestrictionNotice.activeScreeningReasons(page.form);
             if (restrictions != null) {
-                eligible = eligible && !restrictions.isEmpty();
-                page.injectableOnly.setText(eligible ? PrEPInitiationRestrictionNotice.acceptedScreeningMessage(
-                        restrictions, page.injectableOnly.getContext()) : "");
+                // Numeric low results have their own warning next to the current or reused result.
+                String advice = restrictions.contains(PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE)
+                        ? "" : PrEPInitiationRestrictionNotice.acceptedScreeningMessage(
+                                restrictions, page.injectableOnly.getContext());
+                eligible = eligible && !advice.isEmpty();
+                page.injectableOnly.setText(eligible ? advice : "");
             }
             page.injectableOnly.setVisibility(eligible ? View.VISIBLE : View.GONE);
         }

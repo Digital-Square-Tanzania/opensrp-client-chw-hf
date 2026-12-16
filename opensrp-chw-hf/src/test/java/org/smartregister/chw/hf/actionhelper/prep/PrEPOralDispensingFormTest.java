@@ -72,6 +72,23 @@ public class PrEPOralDispensingFormTest {
     }
 
     @Test
+    public void issue400LateInjectionPresentsRestartAloneWithWarning() throws Exception {
+        JSONObject prepared = ordinary("continuing");
+        PrEPInitiationActionHelper.requireLenRestart(prepared);
+        try (var controller = open(prepared)) {
+            var form = controller.get();
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse(widget(form, RadioButton.class, PRIMARY, "continuing").isShown());
+            assertTrue(widget(form, RadioButton.class, ALTERNATE, "re_start").isShown());
+            assertEquals(copy("Re-start", "Anza upya"), widget(form, RadioButton.class, ALTERNATE, "re_start").getText().toString());
+            PrEPScreeningPresentationTest.assertWarningNotice(form, "prep_len_restart_notice", copy(
+                    "More than 28 weeks since the last LEN injection: restart LEN from Day 1.",
+                    "Zaidi ya wiki 28 tangu sindano ya mwisho ya LEN: anza LEN upya kuanzia Siku ya 1."));
+            startOral(form, "re_start", LocalDate.parse("2026-12-13"));
+        }
+    }
+
+    @Test
     public void issue370DefaultsFacilityDateAndShowsTheOralAppointmentInInitiation() throws Exception {
         JSONObject prepared = ordinary("initiated");
         LocalDate clinicDay = LocalDate.now();
@@ -99,6 +116,11 @@ public class PrEPOralDispensingFormTest {
             KvpJsonWizardFormActivity form = controller.get();
             LocalDate clinicDay = LocalDate.parse("2026-12-13");
             startOral(form, "continuing", clinicDay);
+            var remaining = (com.rengwuxian.materialedittext.MaterialEditText) input(form, "prep_oral_pills_left");
+            assertEquals(0, remaining.getMaxCharacters());
+            var caption = (android.widget.TextView) ((android.view.ViewGroup) remaining.getParent()).getChildAt(0);
+            assertTrue(caption.getText().toString().contains(copy("How many PrEP pills does the client still have?",
+                    "Mteja bado ana vidonge vingapi vya PrEP?")));
             assertEquals("1", input(form, "prep_oral_pills_left").getText().toString());
             assertEquals(copy("Filled in by the app from the last visit. Confirm with the client and change it if needed.",
                     "Idadi imejazwa na programu kutoka kwenye ziara iliyopita. Thibitisha na mteja na ubadilishe ikihitajika."),
@@ -106,7 +128,15 @@ public class PrEPOralDispensingFormTest {
 
             EditText appointment = input(form, APPOINTMENT);
             TextView help = prompt(form, "prep_oral_appointment_empty_days");
-            assertTrue(appointment.getHint().toString().contains(copy("Next visit date", "Tarehe ya hudhurio lijalo")));
+            var dateCaption = (android.widget.TextView) ((android.view.ViewGroup) appointment.getParent()).getChildAt(0);
+            assertTrue(dateCaption.getText().toString().contains(copy("Next visit date", "Tarehe ya hudhurio linalofuata")));
+            for (String key : List.of(DAYS, "prep_pills_number")) {
+                var number = (com.rengwuxian.materialedittext.MaterialEditText) input(form, key);
+                assertEquals(0, number.getMaxCharacters());
+                var label = (android.widget.TextView) ((android.view.ViewGroup) number.getParent()).getChildAt(0);
+                assertEquals(number.getId(), label.getLabelFor());
+                assertTrue(label.getText().length() > 0);
+            }
             assertTrue(help.isShown());
             assertEquals(copy("Enter the days dispensed first.", "Ingiza kwanza siku zilizotolewa."),
                     help.getText().toString());
@@ -166,19 +196,19 @@ public class PrEPOralDispensingFormTest {
             assertTrue(prompt.isShown());
 
             String error = copy("The dispensing date cannot be in the future",
-                    "Tarehe ya kutoa PrEP haiwezi kuwa ya baadaye");
+                    "Tarehe ya kutoa dawa haiwezi kuwa ya baadaye");
             EditText dispensingDate = input(form, "prep_dispensing_date");
             chooseAppointment(form, LocalDate.parse("2027-01-16"));
             chooseDate(form, "prep_dispensing_date", clinicDay.plusDays(1));
-            assertEquals("12-12-2026", dispensingDate.getText().toString());
-            assertEquals("12-12-2026", dispensingDate.getTag(R.id.locale_independent_value));
-            assertEquals(error, dispensingDate.getError());
-            assertRejected(form, "prep_dispensing_date", error);
-            assertEquals("16-01-2027", appointment.getTag(R.id.locale_independent_value));
+            assertEquals("13-12-2026", dispensingDate.getText().toString());
+            assertEquals("13-12-2026", dispensingDate.getTag(R.id.locale_independent_value));
+            assertEquals(error, org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+            assertNull(dispensingDate.getError());
+            assertEquals("", appointment.getText().toString());
 
             change(form, "prep_dispensing_date", "14-12-2026");
             assertRejected(form, "prep_dispensing_date", copy("The dispensing date cannot be in the future",
-                    "Tarehe ya kutoa PrEP haiwezi kuwa ya baadaye"));
+                    "Tarehe ya kutoa dawa haiwezi kuwa ya baadaye"));
             chooseDate(form, "prep_dispensing_date", clinicDay);
             change(form, APPOINTMENT, "20-01-2027");
             assertRejected(form, APPOINTMENT, copy("Choose a date in the allowed four-day window",
@@ -236,8 +266,22 @@ public class PrEPOralDispensingFormTest {
             select(form, ROUTE, "len_injection");
             select(form, DRUG, "len");
             assertFalse(input(form, "prep_oral_pills_left").isShown());
-            assertFalse(input(form, APPOINTMENT).isShown());
+            assertTrue(input(form, APPOINTMENT).isShown());
+            assertWindow(form, "2027-01-08", "2027-01-11");
+            for (String invalid : List.of("181", "200")) {
+                change(form, DAYS, invalid);
+                assertRejected(form, DAYS, copy("The maximum for LEN is 180 days", "Kiwango cha juu kwa LEN ni siku 180"));
+            }
+            change(form, DAYS, "180");
+            assertWindow(form, "2027-06-07", "2027-06-10");
+            chooseAppointment(form, LocalDate.parse("2027-06-10"));
+            change(form, DAYS, "30");
+            assertEquals("", input(form, APPOINTMENT).getText().toString());
+            chooseAppointment(form, LocalDate.parse("2027-01-10"));
+            chooseDate(form, "prep_dispensing_date", LocalDate.parse("2026-12-14"));
+            assertNull(input(form, "prep_dispensing_date").getError());
             JSONObject returned = save(form);
+            assertEquals("10-01-2027", field(returned, APPOINTMENT).getString("value"));
             assertEquals("len", field(returned, DRUG).getString("value"));
             assertEquals("", field(returned, "prep_oral_pills_left").optString("value"));
         }

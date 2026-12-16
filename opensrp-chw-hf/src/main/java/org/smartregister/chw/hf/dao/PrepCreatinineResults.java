@@ -12,8 +12,6 @@ import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 
 import java.io.Serializable;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -396,8 +394,7 @@ public final class PrepCreatinineResults {
             if ("lab".equals(method)) {
                 return clearanceMlMin;
             }
-            int places = PrEPScreeningCreatinineResult.SCREENING_SERUM.equals(method) ? 0 : 2;
-            return new BigDecimal(clearanceMlMin).setScale(places, RoundingMode.HALF_UP).toPlainString();
+            return PrEPScreeningCreatinineResult.displaySerumClearance(clearanceMlMin);
         }
 
         public String serumReading() {

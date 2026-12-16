@@ -43,6 +43,8 @@
     "encounter_location": ""
   },
   "global": {
+    "prep_len_restart_label": "{{prep_len_restart_label}}",
+    "prep_len_restart_message": "{{prep_len_restart_message}}",
     "prep_visit_type": "",
     "prep_visit_type_pregnancy": "",
     "prep_supplied_appointment_day": "",
@@ -52,6 +54,7 @@
     "prep_ordinary_side_effects": false,
     "prep_crcl_earlier_results_available": false,
     "prep_crcl_oral_reminder": "",
+    "prep_treatment_advice": false,
     "prep_crcl_initiation_low_clearance": false,
     "prep_len_stock_out_available": false,
     "prep_allergy_reminder": "{{prep_allergy_reminder}}",
@@ -405,6 +408,19 @@
         "key": "prep_crcl_initiation_low_clearance",
         "type": "toaster_notes",
         "text": "{{prep_crcl_initiation_low_clearance}}",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_initiation_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_treatment_notice",
+        "type": "toaster_notes",
+        "text": "",
         "toaster_type": "warning",
         "relevance": {
           "rules-engine": {

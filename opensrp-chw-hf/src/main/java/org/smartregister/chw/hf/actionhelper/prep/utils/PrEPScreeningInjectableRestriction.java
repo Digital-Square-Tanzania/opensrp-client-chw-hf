@@ -38,6 +38,7 @@ public final class PrEPScreeningInjectableRestriction {
 
     public enum Reason {
         LOW_CLEARANCE(null),
+        VALID_CLEARANCE(null),
         KIDNEY_DISEASE(null),
         DIABETES_WITHOUT_QUALIFYING_CLEARANCE(null),
         DIABETES_TREATMENT("diabetes_treatment", "discontinued", "referred"),
@@ -52,7 +53,7 @@ public final class PrEPScreeningInjectableRestriction {
             this.codes = Arrays.asList(codes);
         }
 
-        boolean matches(String answer) {
+        public boolean matches(String answer) {
             return answer != null && codes.contains(answer);
         }
     }
@@ -121,9 +122,15 @@ public final class PrEPScreeningInjectableRestriction {
             PrEPCreatinineRestrictionEvidence.Evidence renal =
                     PrEPCreatinineRestrictionEvidence.evaluate(
                             repository, draft, event, details, renalServiceDay, screeningDay, clinicDay);
-            if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
-                reasons.add(serumScreening && renal.numericKidneyEvidence != null
-                        ? Reason.LOW_CLEARANCE : Reason.KIDNEY_DISEASE);
+            if (renal.numericKidneyEvidence != null && renal.numericKidneyEvidence.low()) {
+                reasons.add(Reason.LOW_CLEARANCE);
+            } else if (renal.kidneyDiseaseOrLowClearance == Finding.PRESENT) {
+                reasons.add(Reason.KIDNEY_DISEASE);
+            }
+            if ((reasons.contains(Reason.DIABETES_TREATMENT) || reasons.contains(Reason.HYPERTENSION_TREATMENT))
+                    && PrEPCreatinineRestrictionEvidence.hasRecentClearance(renal, repository, draft, clinicDay,
+                            reasons.contains(Reason.DIABETES_TREATMENT))) {
+                reasons.add(Reason.VALID_CLEARANCE);
             }
             if (renal.diabetesWithoutQualifyingClearance == Finding.PRESENT) {
                 reasons.add(Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE);

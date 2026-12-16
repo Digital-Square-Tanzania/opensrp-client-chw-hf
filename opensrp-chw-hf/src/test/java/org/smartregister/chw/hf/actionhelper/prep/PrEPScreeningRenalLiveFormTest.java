@@ -152,15 +152,15 @@ public class PrEPScreeningRenalLiveFormTest {
             select(activity, "crcl_result_given", "yes");
             select(activity, "prep_crcl_serum_unit", "umol_l");
             enter(activity, "prep_crcl_serum_umol_l", "150");
-            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47 mL/min"));
+            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47.37 mL/min"));
             enter(activity, "client_weight", "62");
-            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("48 mL/min"));
+            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("48.15 mL/min"));
             enter(activity, "client_weight", "61");
             select(activity, "prep_crcl_serum_unit", "mg_dl");
             settle(activity);
             assertFalse(note(activity, "prep_crcl_estimated").isShown());
             enter(activity, "prep_crcl_serum_mg_dl", "1.7");
-            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47 mL/min"));
+            assertTrue(note(activity, "prep_crcl_estimated").getText().toString().contains("47.44 mL/min"));
         }
     }
 
@@ -198,7 +198,7 @@ public class PrEPScreeningRenalLiveFormTest {
                     assertRejected(activity, umol, umolError);
                 }
                 enter(activity, umol, "150");
-                assertTrue(estimate.getText().toString().contains("47 mL/min"));
+                assertTrue(estimate.getText().toString().contains("47.37 mL/min"));
                 select(activity, "prep_crcl_serum_unit", "mg_dl");
                 settle(activity);
                 assertFalse(input(activity, umol).isShown());
@@ -218,7 +218,7 @@ public class PrEPScreeningRenalLiveFormTest {
                 }
                 enter(activity, mg, "1.7");
                 assertTrue(estimate.isShown());
-                assertTrue(estimate.getText().toString().contains("47 mL/min"));
+                assertTrue(estimate.getText().toString().contains("47.44 mL/min"));
                 enter(activity, mg, "");
                 assertFalse(estimate.isShown());
             }

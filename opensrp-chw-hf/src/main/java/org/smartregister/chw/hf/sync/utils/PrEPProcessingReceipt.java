@@ -419,9 +419,10 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         if (stockOut) {
             LocalDate day = admission == null
                     ? PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()) : admission.clinicDay;
-            boolean accepted = admission == null ? !PrEPScreeningInjectableRestriction.verifiedReasons(
+            boolean accepted = admission == null ? PrEPScreeningInjectableRestriction.verifiedReasons(
                     KvpLibrary.getInstance().visitRepository(), visit, details, visit.getBaseEntityId(),
-                    visit.getVisitId(), visit.getFormSubmissionId(), day).isEmpty() : admission.injectableOnly;
+                    visit.getVisitId(), visit.getFormSubmissionId(), day).contains(
+                            PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE) : admission.injectableOnly;
             PrEPLenStockOut.requireVerified(primary, accepted, day, details);
             PrEPSuppliedAppointment appointment = PrEPSuppliedAppointment.evaluateSavedDraft(visit, details,
                     visit.getBaseEntityId(), visit.getVisitId(), visit.getFormSubmissionId(), day,

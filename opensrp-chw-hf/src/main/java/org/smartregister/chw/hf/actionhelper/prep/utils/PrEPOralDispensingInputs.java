@@ -158,6 +158,10 @@ public final class PrEPOralDispensingInputs {
             }
             return value == 0 && days.length() > 0 ? copy.getString("prep_oral_positive_days") : null;
         }
+        if (value > PrEPDispensing.LEN_INJECTION_DAYS
+                && PrEPDispensing.LEN.equals(PrEPDispensing.clinicalMedicine(answer(DRUG)))) {
+            return copy.getString("prep_len_maximum_days");
+        }
         return days.length() > 0 && (value == 0 || value > 365)
                 ? copy.getString("prep_days_supplied_range") : null;
     }
@@ -239,6 +243,13 @@ public final class PrEPOralDispensingInputs {
     }
 
     static PrEPAppointmentWindow currentWindow(JsonApi api) {
+        String drug = Utils.getValueAfterTranslation(org.smartregister.util.JsonFormUtils.getFieldJSONObject(
+                api.getStep(DETAILS).optJSONArray("fields"), DRUG));
+        if (!"tdf_ftc".equals(drug)) {
+            return PrEPAppointmentWindow.fromNonOralSupply(
+                    PrEPScreeningHivHistory.parseFormDate(text(input(api, DATE))), clinicDay(api),
+                    text(input(api, DAYS)), drug);
+        }
         EditText left = input(api, LEFT);
         return PrEPOralSupply.window(clinicDay(api), text(input(api, DATE)), text(input(api, DAYS)),
                 left.isShown() ? PrEPOralSupply.pillsLeft(text(left)) : 0);

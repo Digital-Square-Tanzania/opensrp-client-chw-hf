@@ -573,6 +573,11 @@ public final class PrEPSuppliedAppointment {
         PrEPAppointmentWindow window;
         if (PrEPOralSupply.usesWindow(stored)) {
             window = PrEPOralSupply.window(stored, serviceDay);
+            if (PrEPOralSupply.usesNonOralWindow(stored)) {
+                // Reopen the same calendar against the visit day, even after the window has elapsed.
+                initiation.getJSONObject("global").put(PrEPOralSupply.ENABLED, true).put(CLINIC_DAY, format(serviceDay));
+                return;
+            }
         } else if (PrEPDispensing.isDispensing(stored) && !PrEPLenStockOut.claimsNoSupply(stored)
                 && PrEPDispensing.LEN.equals(PrEPDispensing.clinicalMedicine(PrEPDispensing.value(stored, DRUG)))) {
             JSONObject global = initiation.getJSONObject("global");

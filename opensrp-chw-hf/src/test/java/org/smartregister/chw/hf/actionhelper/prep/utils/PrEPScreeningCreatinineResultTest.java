@@ -31,10 +31,30 @@ public class PrEPScreeningCreatinineResultTest {
         assertEquals("below_60", serumOutcome("59.999", "mg_dl", "", "1"));
         assertEquals("at_least_60", serumOutcome("60", "mg_dl", "", "1"));
         assertEquals("at_least_60", serumOutcome("60.001", "umol_l", "88.4", ""));
-        assertEquals("60&#46;00", estimate("68", "male", "59.999", "mg_dl", "", "1").get("value"));
+        assertEquals("&lt;60", estimate("68", "male", "59.999", "mg_dl", "", "1").get("value"));
         assertEquals("below_60", labOutcome("59.999"));
         assertEquals("at_least_60", labOutcome("60"));
         assertEquals("at_least_60", labOutcome("60.001"));
+    }
+
+    @Test
+    public void screeningPrecisionDoesNotChangeTheExactOutcome() {
+        assertScreeningDisplay("59.994", "59&#46;99", "below_60");
+        assertScreeningDisplay("59.995", "&lt;60", "below_60");
+        assertScreeningDisplay("59.999", "&lt;60", "below_60");
+        assertScreeningDisplay("60", "60&#46;00", "at_least_60");
+        assertScreeningDisplay("60.001", "60&#46;00", "at_least_60");
+    }
+
+    private static void assertScreeningDisplay(String weight, String display, String outcome) {
+        // At age 68 with serum creatinine 1 mg/dL, the numerical CrCl equals the weight.
+        String method = PrEPScreeningCreatinineResult.SCREENING_SERUM;
+        assertEquals(display, PrEPScreeningCreatinineResult.serumEstimate(
+                method, "68", "Male", weight, "mg_dl", "", "1").get("value"));
+        assertEquals(weight, PrEPScreeningCreatinineResult.canonicalClearance(
+                method, null, "68", "Male", weight, "mg_dl", "", "1"));
+        assertEquals(outcome, PrEPScreeningCreatinineResult.outcome(
+                method, null, "68", "Male", weight, "mg_dl", "", "1"));
     }
 
     @Test

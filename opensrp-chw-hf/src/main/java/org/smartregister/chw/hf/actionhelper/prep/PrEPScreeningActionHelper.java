@@ -190,7 +190,10 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
                 return;
             }
             PrEPSavedFollowUp.Snapshot saved = PrEPSavedFollowUp.read(visits.getReadableDatabase(), baseEntityId, today);
-            requiredFrom = nextHivTestDay(saved.firstStartDay, saved.latestTestDay);
+            boolean restart = PrEPScreeningPriorSupply.read(visits.getReadableDatabase(), baseEntityId,
+                    selectedVisitId, selectedSubmissionId, now.getTime(), DateTimeZone.forID("Africa/Dar_es_Salaam"))
+                    .requiresLenRestart(today);
+            requiredFrom = restart ? today : nextHivTestDay(saved.firstStartDay, saved.latestTestDay);
         } catch (RuntimeException e) {
             Timber.w("Could not verify previous PrEP HIV testing (%s)", e.getClass().getSimpleName());
             return;

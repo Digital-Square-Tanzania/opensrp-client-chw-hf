@@ -576,6 +576,18 @@ public class KvpLateMonthlyReportTest {
     }
 
     @Test
+    public void lateLenRestartCountsSeparatelyFromContinuing() throws Exception {
+        client("late-len", "pwid");
+        pickup("restart-len", "late-len", "30-06-2027", "30-06-2027", "re_start", "len", null);
+        sqlite.execSQL("UPDATE event SET json = json_set(json, '$.details.kituoniPrepLateLenRestart', 'yes')"
+                + " WHERE formSubmissionId = 'restart-len'");
+        JSONObject june = report(new LocalDate(2027, 6, 1));
+        assertEquals(1, june.getInt("prep-len-restart|total"));
+        assertFalse(june.has("prep-continuing|total"));
+        assertFalse(june.has("injectable-continuing|total"));
+    }
+
+    @Test
     public void approvedRestartsCountAsContinuingAndResetTheReturnAcrossYears() throws Exception {
         client("restarted", "pwid");
         client("restart-without-supply", "pwid");

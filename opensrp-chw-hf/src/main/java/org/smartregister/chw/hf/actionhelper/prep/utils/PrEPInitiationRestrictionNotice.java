@@ -11,7 +11,6 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableR
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
@@ -25,20 +24,21 @@ public final class PrEPInitiationRestrictionNotice {
     }
 
     public static void apply(JSONObject form, Set<Reason> reasons, Context context) throws JSONException {
-        if (reasons.isEmpty()) {
+        boolean low = reasons.contains(Reason.LOW_CLEARANCE);
+        JSONObject global = form.getJSONObject("global");
+        global.put("prep_crcl_initiation_low_clearance", low);
+        if (!low) {
+            String message = message(reasons, context, "<br>");
+            if (!message.isEmpty()) {
+                global.put("prep_treatment_advice", true);
+                JSONArray fields = form.getJSONObject("step2").getJSONArray("fields");
+                org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "prep_treatment_notice")
+                        .put("text", message);
+            }
             return;
         }
-
-        boolean lowClearance = reasons.contains(Reason.LOW_CLEARANCE);
-        form.getJSONObject("global").put("prep_crcl_initiation_low_clearance", lowClearance);
         PrEPInitiationOralOptions.apply(form, true);
-        Set<Reason> otherReasons = withoutLowClearance(reasons);
-        if (otherReasons.isEmpty()) {
-            return;
-        }
-        JSONObject notice = notice("prep_injectable_only_notice", "info",
-                message(otherReasons, context, "initiation", "<br>"));
-
+        JSONObject notice = notice("prep_injectable_only_notice", "warning", rejectionMessage(reasons, context));
         JSONObject step = form.getJSONObject("step1");
         JSONArray fields = step.getJSONArray("fields");
         JSONArray withNotice = new JSONArray().put(notice);
@@ -51,11 +51,10 @@ public final class PrEPInitiationRestrictionNotice {
     /** Adds the accepted outcome to the end of the ordinary Screening form. */
     public static void appendAcceptedScreening(JSONObject form, Set<Reason> reasons, Context context)
             throws JSONException {
-        Set<Reason> otherReasons = withoutLowClearance(reasons);
-        if (!otherReasons.isEmpty()) {
+        String advice = message(reasons, context, "<br>");
+        if (!advice.isEmpty()) {
             JSONArray fields = form.getJSONObject("step" + form.getInt("count")).getJSONArray("fields");
-            fields.put(notice(SCREENING_NOTICE, "info",
-                    message(otherReasons, context, "screening", "<br>")));
+            fields.put(notice(SCREENING_NOTICE, "warning", advice));
         }
     }
 
@@ -63,12 +62,13 @@ public final class PrEPInitiationRestrictionNotice {
     public static void prepareScreening(JSONObject form, Set<Reason> savedReasons, JSONObject history)
             throws JSONException {
         JSONArray retained = new JSONArray();
-        if (savedReasons.contains(Reason.DIABETES_TREATMENT)) {
+        if (savedReasons.contains(Reason.DIABETES_TREATMENT)
+                && PrEPScreeningDiabetes.treatmentHiddenByHistory(form)) {
             retained.put(Reason.DIABETES_TREATMENT.name());
         }
         // Native Form's global map contains only scalar values.
         form.put(SCREENING_HISTORY, history.put("retained", retained));
-        form.getJSONObject("step1").getJSONArray("fields").put(notice(SCREENING_NOTICE, "info", ""));
+        form.getJSONObject("step1").getJSONArray("fields").put(notice(SCREENING_NOTICE, "warning", ""));
     }
 
     /** Null denotes the legacy launch path, whose existing notice is already prepared. */
@@ -91,29 +91,11 @@ public final class PrEPInitiationRestrictionNotice {
     }
 
     public static String acceptedScreeningMessage(Set<Reason> reasons, Context context) {
-        return message(reasons, context, "screening", "\n");
+        return message(reasons, context, "\n");
     }
 
     public static String rejectionMessage(Set<Reason> reasons, Context context) {
-        Set<Reason> otherReasons = withoutLowClearance(reasons);
-        if (!reasons.contains(Reason.LOW_CLEARANCE)) {
-            return acceptedScreeningMessage(otherReasons, context);
-        }
-        Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(context));
-        String lowClearance = ResourceBundle.getBundle("prep_initiation",
-                "sw".equals(locale.getLanguage()) ? locale : Locale.ROOT)
-                .getString("prep_crcl_initiation_low_clearance");
-        return otherReasons.isEmpty() ? lowClearance
-                : lowClearance + "\n" + acceptedScreeningMessage(otherReasons, context);
-    }
-
-    private static Set<Reason> withoutLowClearance(Set<Reason> reasons) {
-        if (!reasons.contains(Reason.LOW_CLEARANCE)) {
-            return reasons;
-        }
-        Set<Reason> others = EnumSet.copyOf(reasons);
-        others.remove(Reason.LOW_CLEARANCE);
-        return others;
+        return acceptedScreeningMessage(reasons, context);
     }
 
     private static JSONObject notice(String key, String toasterType, String message) throws JSONException {
@@ -121,16 +103,21 @@ public final class PrEPInitiationRestrictionNotice {
                 .put("toaster_type", toasterType).put("text", message);
     }
 
-    private static String message(Set<Reason> reasons, Context context, String heading, String separator) {
+    private static String message(Set<Reason> reasons, Context context, String separator) {
         Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(context));
-        ResourceBundle labels = ResourceBundle.getBundle("prep_injectable_only",
+        ResourceBundle labels = ResourceBundle.getBundle("prep_initiation",
                 "sw".equals(locale.getLanguage()) ? locale : Locale.ROOT);
-        List<String> localizedReasons = new ArrayList<>();
-        for (Reason reason : Reason.values()) {
-            if (reasons.contains(reason)) {
-                localizedReasons.add(labels.getString(reason.name()));
-            }
+        if (reasons.contains(Reason.LOW_CLEARANCE)) {
+            return labels.getString("prep_crcl_initiation_low_clearance");
         }
-        return labels.getString(heading) + separator + String.join(separator, localizedReasons);
+        String suffix = reasons.contains(Reason.VALID_CLEARANCE) ? "_link" : "_check";
+        List<String> lines = new ArrayList<>();
+        if (reasons.contains(Reason.DIABETES_TREATMENT)) {
+            lines.add(labels.getString("prep_diabetes" + suffix));
+        }
+        if (reasons.contains(Reason.HYPERTENSION_TREATMENT)) {
+            lines.add(labels.getString("prep_bp" + suffix));
+        }
+        return String.join(separator, lines);
     }
 }

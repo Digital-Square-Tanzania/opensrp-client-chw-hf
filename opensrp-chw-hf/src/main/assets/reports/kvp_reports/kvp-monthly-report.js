@@ -69,6 +69,12 @@ const rows = [
     "Idadi ya wateja walioanza dawa kinga za sindano (Injectable PrEP)",
   ],
   [
+    "prep-len-restart",
+    "",
+    "Clients restarting PrEP after more than 28 weeks without a LEN injection or bridging tablets",
+    "Wateja walioanza tena PrEP baada ya zaidi ya wiki 28 bila sindano wala vidonge vya LEN",
+  ],
+  [
     "prep-continuing",
     "11.",
     "Clients continuing PrEP during the reporting period (excluding new clients)",

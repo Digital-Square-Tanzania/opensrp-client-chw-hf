@@ -183,6 +183,36 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
         return null;
     }
 
+    public static final String LEN_RESTART = "kituoniPrepLateLenRestart";
+
+    public static void requireLenRestart(JSONObject form) throws JSONException {
+        JSONObject step = form.getJSONObject("step1");
+        JSONArray fields = step.getJSONArray("fields");
+        JSONObject restart = JsonFormUtils.getFieldJSONObject(fields, ALTERNATE_STATUS);
+        JSONArray options = restart.getJSONArray("options");
+        for (int i = options.length() - 1; i >= 0; i--) {
+            if (!"re_start".equals(options.getJSONObject(i).getString("key"))) {
+                options.remove(i);
+            }
+        }
+        JsonFormUtils.getFieldJSONObject(fields, PRIMARY_STATUS).remove(VALUE);
+        if (!"re_start".equals(restart.optString(VALUE))) {
+            restart.remove(VALUE);
+            JsonFormUtils.getFieldJSONObject(fields, STATUS).remove(VALUE);
+        }
+        JSONObject global = form.getJSONObject("global");
+        global.put(STATUS, DISCONTINUED_QUIT);
+        options.getJSONObject(0).put("text", global.getString("prep_len_restart_label"));
+        form.put(LEN_RESTART, true);
+        JSONArray updated = new JSONArray().put(new JSONObject().put("key", "prep_len_restart_notice")
+                .put("type", "toaster_notes").put("toaster_type", "warning")
+                .put("text", global.getString("prep_len_restart_message")));
+        for (int i = 0; i < fields.length(); i++) {
+            updated.put(fields.get(i));
+        }
+        step.put("fields", updated);
+    }
+
     private void prepareSavedStatus(JSONObject global) throws JSONException {
         try {
             String prepStatus = HfKvpDao.getPrepStatus(baseEntityId);

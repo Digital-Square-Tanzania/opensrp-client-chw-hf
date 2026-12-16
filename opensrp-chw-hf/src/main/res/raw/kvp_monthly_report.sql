@@ -171,11 +171,13 @@ documented_pickups AS MATERIALIZED (
       AND pickup_day <= h.service_day
 ),
 restart_supplies AS (
-    SELECT entity_id, pickup_day AS count_day, product FROM documented_pickups WHERE prep_status = 're_start'
+    SELECT entity_id, pickup_day AS count_day, product,
+           coalesce(json_extract(payload, '$.details.kituoniPrepLateLenRestart'), '') = 'yes' AS late_len
+    FROM documented_pickups WHERE prep_status = 're_start'
     UNION ALL
     -- Older oral visits documented pills issued without an actual pickup-day field.
     -- They support the monthly continuing count by service day, but never time a return or switch.
-    SELECT h.entity_id, h.service_day, 'oral'
+    SELECT h.entity_id, h.service_day, 'oral', 0
     FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
     WHERE a.status = 're_start' AND a.status = h.prep_status AND a.visit_type = h.visit_type
       AND a.drug = 'tdf_ftc' AND a.drug = h.prep_drug_offered AND (a.no_supply IS NULL OR a.no_supply <> 'yes')
@@ -351,9 +353,11 @@ facts(indicator, client, service_day, quantity) AS (
     UNION ALL SELECT 'prep-continuing', entity_id, service_day, NULL FROM continuing
     UNION ALL SELECT 'oral-continuing', entity_id, service_day, NULL FROM continuing WHERE prep_drug_offered = 'tdf_ftc'
     UNION ALL SELECT 'injectable-continuing', entity_id, service_day, NULL FROM continuing WHERE prep_drug_offered IN ('len','injectable')
-    UNION ALL SELECT 'prep-continuing', entity_id, count_day, NULL FROM reporting_restarts
+    -- A forced restart after a lapse in LEN coverage is distinct from routine continuation.
+    UNION ALL SELECT 'prep-len-restart', entity_id, count_day, NULL FROM reporting_restarts WHERE late_len
+    UNION ALL SELECT 'prep-continuing', entity_id, count_day, NULL FROM reporting_restarts WHERE NOT late_len
     UNION ALL SELECT CASE product WHEN 'oral' THEN 'oral-continuing' ELSE 'injectable-continuing' END,
-                     entity_id, count_day, NULL FROM reporting_restarts WHERE product IN ('oral','injectable')
+                     entity_id, count_day, NULL FROM reporting_restarts WHERE NOT late_len AND product IN ('oral','injectable')
     UNION ALL SELECT 'oral-return-one-month', entity_id, pickup_day, NULL FROM pickup_history
         WHERE prep_status = 'continuing' AND product = 'oral' AND product = anchor_product
           AND date(pickup_day, 'start of month') = date(anchor_day, 'start of month', '+1 month')

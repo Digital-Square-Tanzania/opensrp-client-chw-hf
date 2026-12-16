@@ -481,6 +481,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         if (!isActiveOrdinaryDraft(draft, now, zone)) {
             return Collections.emptySet();
         }
+        Set<PrEPScreeningInjectableRestriction.Reason> findings = screeningFindings(draft, savedDetails, now, zone);
+        return findings.contains(PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE)
+                ? Collections.singleton(PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE) : Collections.emptySet();
+    }
+
+    private Set<PrEPScreeningInjectableRestriction.Reason> screeningFindings(
+            Visit draft, Map<String, List<VisitDetail>> savedDetails, Date now, TimeZone zone) {
         LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay(now.getTime());
         return PrEPScreeningInjectableRestriction.verifiedReasons(visitRepository(), draft, savedDetails,
                 memberObject.getBaseEntityId(), visitId, expectedSubmissionId,
@@ -1013,7 +1020,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             if (selected != null) {
                 Set<PrEPScreeningInjectableRestriction.Reason> savedReasons =
-                        initiationRestrictions(selected, screeningDetails, now, zone);
+                        screeningFindings(selected, screeningDetails, now, zone);
                 if (global.optBoolean("prep_part18_ordinary_screening")) {
                     PrEPInitiationRestrictionNotice.prepareScreening(launch, savedReasons,
                             PrEPCreatinineRestrictionEvidence.screeningHistory(repository, selected,
@@ -1065,7 +1072,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         String savedLeft = PrEPOralSupply.usesWindow(exactDraft)
                 ? singleAnswer(exactDraft, PrEPOralSupply.LEFT) : null;
         global.put(PrEPOralSupply.OPENED_LEFT, savedLeft == null ? Integer.toString(estimate) : savedLeft);
-        if (!PrEPOralSupply.usesWindow(exactDraft) && PrEPOralSupply.applies(exactDraft)) {
+        if (!PrEPOralSupply.usesWindow(exactDraft) && PrEPOralSupply.schedulesInInitiation(exactDraft)) {
             org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, APPOINTMENT).remove("value");
         }
     }
@@ -1126,10 +1133,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         if (!isExactDraft(selected, now, zone)) {
                             throw new IllegalStateException("PrEP Initiation draft changed while reading Screening");
                         }
-                        Set<PrEPScreeningInjectableRestriction.Reason> restrictions = initiationRestrictions(
+                        Set<PrEPScreeningInjectableRestriction.Reason> restrictions = screeningFindings(
                                 selected, savedDetails, now, zone);
                         PrEPInitiationRestrictionNotice.apply(copy, restrictions, context);
-                        PrEPLenStockOut.prepare(copy, !restrictions.isEmpty(), exactDraft);
+                        PrEPLenStockOut.prepare(copy, restrictions.contains(
+                                PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE), exactDraft);
                         if (PrEPInitiationDate.isInitiated(exactDraft)) {
                             initiatedDay = PrEPInitiationDate.verifiedDay(selected, exactDraft,
                                     savedDetails.get(PrEPInitiationDate.FIELD));
@@ -1138,6 +1146,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     copy.getJSONObject("global").put(PrEPInitiationDate.FORM_DAY, initiatedDay);
                     if (isActiveOrdinaryDraft(selected, now, zone)) {
                         prepareOralDispensing(copy, selected, exactDraft, clinicDay, now);
+                        if (PrEPScreeningPriorSupply.read(visitRepository().getReadableDatabase(),
+                                selected.getBaseEntityId(), selected.getVisitId(), selected.getFormSubmissionId(),
+                                now.getTime(), DateTimeZone.forID("Africa/Dar_es_Salaam")).requiresLenRestart(clinicDay)) {
+                            PrEPInitiationActionHelper.requireLenRestart(copy);
+                        }
                     }
                     if (isExactSavedEvent(selected, exactDraft)) {
                         if (isActiveOrdinaryDraft(selected, now, zone)
@@ -1613,8 +1626,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     }
                 }
                 boolean noSupply = false;
-                boolean oralWindow = false;
-                boolean hadOralWindow = PrEPOralSupply.usesWindow(event);
+                boolean initiationWindow = false;
+                boolean hadInitiationWindow = PrEPOralSupply.usesWindow(event);
                 if (!historyEdit) {
                     noSupply = PrEPLenStockOut.prepareSave(savedCard,
                             PrEPLenStockOut.claimsNoSupply(savedCard)
@@ -1628,7 +1641,16 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     }
                     JSONObject prepared = new JSONObject(card.preparedForm);
                     if (PrEPInitiationActionHelper.isOrdinaryInitiationForm(prepared)) {
-                        PrEPOralDispensing.prepareSave(event == null ? savedCard : event, savedCard,
+                        Event target = event == null ? savedCard : event;
+                        if (prepared.optBoolean(PrEPInitiationActionHelper.LEN_RESTART)) {
+                            if (!"re_start".equals(cardStatus)) {
+                                throw new IllegalArgumentException("LEN restart required");
+                            }
+                            target.addDetails(PrEPInitiationActionHelper.LEN_RESTART, "yes");
+                        } else if (target.getDetails() != null) {
+                            target.getDetails().remove(PrEPInitiationActionHelper.LEN_RESTART);
+                        }
+                        PrEPOralDispensing.prepareSave(target, savedCard,
                                 new JSONObject(card.savedForm));
                         cardFields.add(PrEPOralDispensing.CONFIRMATION);
                         boolean currentSupply = prepared.getJSONObject("global").optBoolean(PrEPOralSupply.ENABLED);
@@ -1636,8 +1658,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                         if (currentSupply && actual != null && actual.isAfter(clinicDay)) {
                             throw new DispensingDetailsRequired();
                         }
-                        oralWindow = currentSupply && PrEPOralSupply.applies(savedCard);
-                        PrEPOralSupply.prepareSave(event == null ? savedCard : event, savedCard, prepared, clinicDay);
+                        initiationWindow = currentSupply && PrEPOralSupply.schedulesInInitiation(savedCard);
+                        PrEPOralSupply.prepareSave(target, savedCard, prepared, clinicDay);
                         cardFields.addAll(PrEPOralSupply.ANSWERS);
                     }
                     PrEPCreatinineReuse.validateReuse(visitRepository(), previous, event, now.getTime());
@@ -1658,14 +1680,14 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (!historyEdit) {
                     LocalDate openedClinicDay = suppliedAppointmentDay(card.preparedForm);
                     movedAppointment = openedClinicDay != null
-                            && (oralWindow || PrEPSuppliedAppointment.hasValidSupply(savedCard, openedClinicDay));
+                            && (initiationWindow || PrEPSuppliedAppointment.hasValidSupply(savedCard, openedClinicDay));
                     if (movedAppointment && (!clinicDay.equals(openedClinicDay)
                             || !isActiveOrdinaryDraft(previous, now, zone))) {
                         throw new IllegalStateException("The clinic day or selected PrEP supply changed");
                     }
-                    if (oralWindow || hadOralWindow) {
+                    if (initiationWindow || hadInitiationWindow) {
                         cardFields.add(APPOINTMENT);
-                        if (!oralWindow) {
+                        if (!initiationWindow) {
                             savedCard.getObs().removeIf(obs -> APPOINTMENT.equals(obs.getFormSubmissionField()));
                         }
                     } else if (movedAppointment) {

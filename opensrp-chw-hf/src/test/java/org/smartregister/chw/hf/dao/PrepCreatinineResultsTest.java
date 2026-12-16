@@ -39,6 +39,15 @@ public class PrepCreatinineResultsTest {
     private static final LocalDate ENTRY = new LocalDate(2026, 11, 15);
 
     @Test
+    public void savedSerumResultDoesNotRoundAcrossTheOralThreshold() {
+        Result low = new Result("serum_cg", "mg_dl", "1", "59.999", "68", "male", "59.999", "below_60");
+        Result boundary = new Result("serum_cg", "mg_dl", "1", "60", "68", "male", "60", "at_least_60");
+        assertEquals("<60", low.displayedClearance());
+        assertEquals("60.00", boundary.displayedClearance());
+        assertEquals("59.999", low.clearanceMlMin);
+    }
+
+    @Test
     public void savesExplicitCollectionDayInsteadOfReportVisitOrEntryDay() throws Exception {
         MemoryStore store = new MemoryStore();
         Selection opened = store.pending("a", null, null);
@@ -49,6 +58,7 @@ public class PrepCreatinineResultsTest {
         assertEquals(COLLECTION, saved.collectionDay);
         assertEquals(PROVIDER_DOCUMENTED, saved.collectionProvenance);
         assertEquals("59.999", saved.result.clearanceMlMin);
+        assertEquals("59.999", saved.result.displayedClearance());
         assertEquals("below_60", saved.result.outcome);
         assertEquals(RAW_VISIT_DATE, saved.projectedDate);
         assertEquals(opened.visit, saved.visit);
