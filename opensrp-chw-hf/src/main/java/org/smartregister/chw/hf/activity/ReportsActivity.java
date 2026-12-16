@@ -5,7 +5,6 @@ import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.Menu;
 import android.view.View;
-import android.widget.TextView;
 
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.widget.Toolbar;
@@ -50,7 +49,6 @@ public class ReportsActivity extends SecuredActivity implements View.OnClickList
     protected ConstraintLayout hpsReports;
     protected ConstraintLayout dhis2HistoryLayout;
 
-    protected TextView textViewLogs;
 
     @Override
     protected void onCreation() {
@@ -76,7 +74,6 @@ public class ReportsActivity extends SecuredActivity implements View.OnClickList
         fpReportsLayout = findViewById(R.id.fp_reports);
         asrhReportsLayout = findViewById(R.id.asrh_reports);
         cecapReportsLayout = findViewById(R.id.cecap_reports);
-        textViewLogs = findViewById(R.id.textView_logs);
         hpsReports = findViewById(R.id.hps_reports);
         dhis2HistoryLayout = findViewById(R.id.dhis2_history);
 
@@ -210,18 +207,8 @@ public class ReportsActivity extends SecuredActivity implements View.OnClickList
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onEvent(IndicatorTallyEvent event) {
         if (event.getStatus().equals(TallyStatus.STARTED)) {
-            textViewLogs.setVisibility(View.VISIBLE);
-            textViewLogs.setText("Started Refreshing Reports");
             Utils.showToast(this, "Started Refreshing Reports");
-        } else if (event.getStatus().equals(TallyStatus.INPROGRESS)) {
-            textViewLogs.setVisibility(View.VISIBLE);
-            if (event.getMessage() != null) {
-                textViewLogs.setText(event.getMessage());
-            } else {
-                Utils.showToast(this, "Refreshing Reports is In-Progress");
-            }
         } else if (event.getStatus().equals(TallyStatus.COMPLETE)) {
-            textViewLogs.setVisibility(View.GONE);
             Utils.showToast(this, "Finished Refreshing Reports");
         }
     }
