@@ -4,6 +4,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.joda.time.DateTimeZone;
 import org.joda.time.LocalDate;
 import org.smartregister.chw.hf.sync.utils.PrEPProcessingReceipt;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitRepository;
 import org.smartregister.chw.kvp.repository.VisitRepository.PrEPVisitDay;
@@ -74,13 +75,15 @@ public final class PrEPProfileVisitState {
             if (status == PrEPVisitStatus.DRAFT || status == PrEPVisitStatus.RETAINED_UNPROCESSED) {
                 visit = repository.getPrEPDraft(clientId, visitId, submissionId, now, zone);
                 if (visit != null) {
-                    action = PrEPVisitsUtil.isPrEPDraftComplete(visit, repository) ? Action.OPEN_SUBMIT : Action.CONTINUE;
+                    action = PrEPInitialScreeningReasons.completedPositiveScreening(visit)
+                            || PrEPVisitsUtil.isPrEPDraftComplete(visit, repository) ? Action.OPEN_SUBMIT : Action.CONTINUE;
                 }
             } else if (StringUtils.isNotBlank(submissionId)) {
                 visit = repository.getPrEPVisit(clientId, visitId, submissionId);
                 if (visit != null && (visit.getProcessed() ? pending.contains(submissionId)
                         : repository.canProcessPrEPVisit(visit)
-                                && PrEPVisitsUtil.Complete.equals(PrEPVisitsUtil.getPrEPVisitStatus(visit, repository)))) {
+                                && (PrEPInitialScreeningReasons.completedPositiveScreening(visit)
+                                || PrEPVisitsUtil.Complete.equals(PrEPVisitsUtil.getPrEPVisitStatus(visit, repository))))) {
                     action = Action.PROCESS;
                 }
             }

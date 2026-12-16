@@ -154,7 +154,10 @@ public final class PrEPScreeningHivHistory {
         JSONArray fields = saved.getJSONObject("step1").getJSONArray("fields");
         for (int i = fields.length() - 1; i >= 0; i--) {
             String key = fields.getJSONObject(i).optString("key");
-            if (shouldRemoveSavedField(key, hasResult, asksSource)) {
+            if (hasResult && "positive".equals(result) && global.optBoolean("prep_part18_ordinary_screening")
+                    && !key.startsWith("prep_hiv_") && !key.startsWith("prep_ctc_") && !"should_initiate".equals(key)) {
+                fields.remove(i);
+            } else if (shouldRemoveSavedField(key, hasResult, asksSource)) {
                 fields.remove(i);
             }
         }

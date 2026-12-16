@@ -155,6 +155,14 @@ public final class PrEPScreeningHepatitis {
     }
 
     /** Accept provenance only from the exact prepared card held by the visit activity. */
+    public static void clearScreeningLinks(Event visit) {
+        if (visit.getDetails() != null) {
+            for (String virus : new String[]{"hbv", "hcv"}) {
+                visit.getDetails().remove(PrEPMarpHepatitis.key(resultType(virus)));
+            }
+        }
+    }
+
     public static void retainLinks(Event visit, Event savedCard, JSONObject prepared, JSONObject saved) {
         for (String virus : new String[]{"hbv", "hcv"}) {
             if (PrEPCarriedAnswers.hasSuggestion(prepared, "tested_" + virus)) {

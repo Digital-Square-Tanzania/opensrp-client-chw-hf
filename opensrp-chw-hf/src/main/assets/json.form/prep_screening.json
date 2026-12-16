@@ -443,6 +443,13 @@
         }
       },
       {
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
         "key": "diabetes",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1188,6 +1195,13 @@
         }
       },
       {
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
         "key": "client_weight",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -2426,6 +2440,13 @@
         "openmrs_entity_parent": ""
       },
       {
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
         "key": "health_edu_sti_provided",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -2455,6 +2476,13 @@
         }
       },
       {
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        },
         "key": "sti_rti_screening",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",

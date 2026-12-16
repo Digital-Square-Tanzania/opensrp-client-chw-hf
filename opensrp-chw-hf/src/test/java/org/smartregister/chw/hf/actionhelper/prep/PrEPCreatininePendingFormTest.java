@@ -435,6 +435,12 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private List<Object> processPrEPFixture(Visit visit) throws Exception {
+        if (PrEPInitialScreeningReasons.completedPositiveScreening(visit)) {
+            List<Object> ids = new ArrayList<>();
+            bindLocalProcessProjection(ids);
+            PrEPProcessingReceipt.processSelectedVisit(visit);
+            return ids;
+        }
         // Use the local manual-Process path with a SQLite queue and a projection boundary recorder.
         Class<?> writerType = Class.forName(PrEPVisitsUtil.class.getName() + "$EventWriter");
         Class<?> processorType = Class.forName(PrEPVisitsUtil.class.getName() + "$PendingProcessor");
@@ -1809,7 +1815,7 @@ public class PrEPCreatininePendingFormTest {
         Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
         assertEquals(draft.getVisitId(), submitted.getVisitId());
         assertFalse(visits.isPrEPVisitDraft(submitted.getVisitId()));
-        assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+        assertTrue(PrEPInitialScreeningReasons.completedPositiveScreening(submitted));
         processGlucoseFixture(submitted);
         Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
         assertTrue(processed.getProcessed());
@@ -1883,23 +1889,56 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue394PositiveClearsPriorResponsesBeforeReturningToNegative() throws Exception {
+        addSavedFollowUpColumns();
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("positive-toggle", "new_client"), "new_client", "en")) {
+            var form = screening.form();
+            fillScreeningForHivTest(form);
+            select(form, "prep_hiv_result", "positive");
+            PrEPScreeningPresentationTest.settle(form);
+            var weight = widget(form, EditText.class, "client_weight", null);
+            var diabetes = widget(form, RadioButton.class, "diabetes_screening", "not_screened");
+            assertFalse("Weight", weight.isShown());
+            assertFalse("Diabetes", diabetes.isShown());
+            assertFalse(widget(form, RadioButton.class, "acute_hiv", "no").isShown());
+            assertFalse(widget(form, RadioButton.class, "tested_hbv", "no").isShown());
+            assertFalse(widget(form, RadioButton.class, "health_edu_sti_provided", "no").isShown());
+            assertTrue(widget(form, RadioButton.class, "prep_ctc_enrolled", "no").isShown());
+            select(form, "prep_hiv_result", "negative");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(weight.isShown());
+            assertTrue(diabetes.isShown());
+            assertFalse(diabetes.isChecked());
+            assertEquals("", weight.getText().toString());
+        }
+    }
+
+    @Test
     public void firstConfirmedHivPositiveSavesCtcAndNoAppointment() throws Exception {
         addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         try (Screening screening = launch(draft("positive-first", "new_client"), "new_client", "sw")) {
-            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_testing", "tested_received_results");
             select(screening.form(), "prep_hiv_result", "positive");
+            PrEPPreferredTypeFormTest.chooseDate(screening.form(), "prep_hiv_actual_test_date",
+                    java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
             select(screening.form(), "prep_ctc_enrolled", "no");
             Visit saved = screening.save();
             assertEquals("not_initiated", answer(saved, "prep_status"));
             assertEquals("positive", answer(saved, "prep_hiv_result"));
             assertEquals("no", answer(saved, "prep_ctc_enrolled"));
             assertNull(answer(saved, "next_visit_date"));
+            assertNull(answer(saved, "client_weight"));
+            assertNull(answer(saved, "diabetes_screening"));
+            assertNull(answer(saved, "tested_crcl"));
+            assertNull(answer(saved, "acute_hiv"));
+            assertEquals("no", answer(saved, "should_initiate"));
             assertScreeningOnlyActions(screening, false);
             assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
             Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
-            assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+            assertTrue(PrEPInitialScreeningReasons.completedPositiveScreening(submitted));
             processGlucoseFixture(submitted);
             Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
             assertTrue(processed.getProcessed());
@@ -5562,6 +5601,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void bindLocalProcessProjection() throws Exception {
+        bindLocalProcessProjection(null);
+    }
+
+    private void bindLocalProcessProjection(List<Object> projected) throws Exception {
         db.execSQL("ALTER TABLE ec_family_member ADD COLUMN sync_location_id TEXT");
         var helper = mock(org.smartregister.sync.helper.ECSyncHelper.class);
         org.mockito.Mockito.doAnswer(call -> {
@@ -5593,6 +5636,10 @@ public class PrEPCreatininePendingFormTest {
         org.mockito.Mockito.doAnswer(call -> {
             for (var item : call.<List<org.smartregister.domain.db.EventClient>>getArgument(0)) {
                 var event = item.getEvent();
+                if (projected != null) {
+                    projected.add(event.getFormSubmissionId());
+                    continue;
+                }
                 assertEquals(PrEP_FOLLOWUP_VISIT, event.getEventType());
                 var project = Proxy.newProxyInstance(projectionType.getClassLoader(), new Class<?>[]{projectionType},
                         (proxy, method, args) -> {
