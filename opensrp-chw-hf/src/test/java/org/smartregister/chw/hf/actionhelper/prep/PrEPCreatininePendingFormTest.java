@@ -2543,6 +2543,65 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue402ShowsWhyTheOralRestrictionChangesAcrossSixty() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        LocalDate day = PrEPScreeningHivHistory.clinicDay();
+        db.execSQL("UPDATE ec_family_member SET gender = ?, dob = ? WHERE base_entity_id = ?",
+                new Object[]{"Female", day.minusYears(36).minusMonths(1).toString(), CLIENT});
+        savePriorStop();
+        try (Screening screening = launch(draft("crcl-boundary", "returning_client", obs("condoms_given", "no")),
+                "returning_client", "en")) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            finishEligibleAnswers(form);
+            select(form, "prep_known_kidney_disease", "no");
+            widget(form, EditText.class, "client_weight", null).setText("65");
+            select(form, "nephrotoxic_drugs", "no");
+            captureFreshSerum(form, "tested_crcl", day, "1.34");
+            View estimate = widget(form, View.class, "prep_crcl_estimated", null);
+            assertTrue(visibleText(estimate, "59.56 mL/min"));
+            assertTrue(visibleText(form, ISSUE_352_SCREENING_EN));
+
+            var reading = widget(form, EditText.class, "prep_crcl_serum_mg_dl", null);
+            reading.setText("1.3301");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(estimate, "<60 mL/min"));
+            assertTrue(visibleText(form, ISSUE_352_SCREENING_EN));
+
+            reading.setText("1.33");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(estimate, "60.00 mL/min"));
+            assertFalse(visibleText(form, ISSUE_352_SCREENING_EN));
+            Visit saved = screening.save();
+            assertEquals("at_least_60", answer(saved, "prep_crcl_exact_outcome"));
+            assertIssue352OralAvailable(openIssue348Initiation(screening));
+        }
+    }
+
+    @Test
+    public void issue402ReusedResultJustBelowSixtyKeepsItsWarningAndRestriction() throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        savedIssue349Result("prior-near-60", today.minusDays(7), "mg_dl", "1.3443");
+        try (Screening screening = openIssue348Screening("sw", "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            select(form, "prep_crcl_clinician_requested", "no");
+            PrEPScreeningPresentationTest.settle(form);
+            var note = widget(form, ToasterLinearLayout.class, "prep_crcl_last_result", null);
+            TextView caption = note.findViewById(com.vijay.jsonwizard.R.id.toaster_notes_text);
+            assertTrue(caption.getText().toString(), visibleText(note, "<60 mL/min"));
+            assertTrue(visibleText(form, ISSUE_352_SCREENING_SW));
+            screening.save();
+            var request = openIssue348Initiation(screening);
+            var opened = new JSONObject(request.intent.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+            assertNoOralChoice(opened, "prep_preferred_type", "oral_prep");
+            assertNoOralChoice(opened, "prep_drug_offered", "tdf_ftc");
+        }
+    }
+
+    @Test
     public void issue402BothReferralsWithNormalClearanceLinkToClinicsAndAllowOral() throws Exception {
         try (Screening screening = openIssue348Screening("en", "no")) {
             var form = screening.form();
@@ -2823,7 +2882,7 @@ public class PrEPCreatininePendingFormTest {
                     "Enter a creatinine result between 27 and 2000 µmol/L");
             reading.setText("90");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "93 mL/min"));
+            assertTrue(visibleText(form, "93.48 mL/min"));
             assertFalse(widget(form, EditText.class, "prep_crcl_lab_ml_min", null).isShown());
             Visit saved = screening.save();
             assertEquals("yes", answer(saved, "tested_crcl"));
@@ -2834,9 +2893,9 @@ public class PrEPCreatininePendingFormTest {
                     VisitUtils.getVisitGroups(details.getPrEPVisitDetails(saved.getVisitId())),
                     PrEPScreeningHivHistory.clinicDay());
             assertNotNull(renal.numericKidneyEvidence);
-            assertEquals("93", renal.numericKidneyEvidence.result.displayedClearance());
+            assertEquals("93.48", renal.numericKidneyEvidence.result.displayedClearance());
             try (Screening reopened = launch(saved, "returning_client", "en")) {
-                assertTrue(visibleText(reopened.form(), "93 mL/min"));
+                assertTrue(visibleText(reopened.form(), "93.48 mL/min"));
             }
             assertIssue348OralSave(screening, "", "", "");
         }
@@ -2855,7 +2914,7 @@ public class PrEPCreatininePendingFormTest {
             select(form, "prep_crcl_serum_unit", "umol_l");
             widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("150");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "56 mL/min"));
+            assertTrue(visibleText(form, "56.09 mL/min"));
             assertTrue(widget(form, ToasterLinearLayout.class, "prep_crcl_low_clearance", null).isShown());
             Visit saved = screening.save();
             assertEquals("below_60", answer(saved, "prep_crcl_exact_outcome"));
@@ -2897,7 +2956,7 @@ public class PrEPCreatininePendingFormTest {
             assertTrue(visibleText(form, warning));
             select(form, "prep_crcl_clinician_requested", "no");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "47 mL/min"));
+            assertTrue(visibleText(form, "47.37 mL/min"));
             assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
             select(form, "prep_crcl_clinician_requested", "yes");
             select(form, "tested_crcl", "yes");
@@ -2968,7 +3027,7 @@ public class PrEPCreatininePendingFormTest {
             select(form, "prep_crcl_serum_unit", "umol_l");
             widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("44.2");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "111 mL/min"));
+            assertTrue(visibleText(form, "111.03 mL/min"));
             assertTrue(visibleText(form, eligible));
             assertFalse(visibleText(form, warning));
             screening.save();
@@ -2984,7 +3043,7 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(visibleText(form, warning));
             reading.setText("104.4");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "47 mL/min"));
+            assertTrue(visibleText(form, "47.01 mL/min"));
             assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
             assertTrue(visibleText(form, eligible));
             assertFalse(visibleText(form, "kidney disease (CrCl below 60 mL/min or known)"));
@@ -3015,8 +3074,9 @@ public class PrEPCreatininePendingFormTest {
                 select(step, "prep_drug_offered", "len");
                 widget(step, EditText.class, "prep_days_supplied", null).setText("30");
                 PrEPScreeningPresentationTest.settle(step);
-                PrEPPreferredTypeFormTest.chooseDate(step, "prep_dispensing_date",
-                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+                var dispensingDay = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString());
+                PrEPPreferredTypeFormTest.chooseDate(step, "prep_dispensing_date", dispensingDay);
+                PrEPOralDispensingFormTest.chooseAppointment(step, dispensingDay.plusDays(29));
                 PrEPPreferredTypeFormTest.save(step);
                 screening.host.deliver(Shadow.<ShadowActivity>extract(step).getResultIntent());
                 idle();
@@ -3038,7 +3098,7 @@ public class PrEPCreatininePendingFormTest {
             assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
             widget(form, EditText.class, "prep_crcl_serum_umol_l", null).setText("81.795");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "60 mL/min"));
+            assertTrue(visibleText(form, "60.00 mL/min"));
             assertFalse(visibleText(form, warning));
             Visit sufficient = screening.save();
             assertEquals("60", answer(sufficient, "prep_crcl_canonical_ml_min"));
@@ -3083,7 +3143,7 @@ public class PrEPCreatininePendingFormTest {
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, reading, null).setText("1.7");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "50 mL/min"));
+            assertTrue(visibleText(form, "49.92 mL/min"));
             assertIssue352Warning(form, "prep_crcl_estimated", "prep_crcl_low_clearance", warning);
             low = screening.save();
         }
@@ -3127,7 +3187,7 @@ public class PrEPCreatininePendingFormTest {
         try (Screening screening = launch(low, "returning_client", language)) {
             widget(screening.form(), EditText.class, reading, null).setText("0.9");
             PrEPScreeningPresentationTest.settle(screening.form());
-            assertTrue(visibleText(screening.form(), "94 mL/min"));
+            assertTrue(visibleText(screening.form(), "94.29 mL/min"));
             assertFalse(visibleText(screening.form(), warning));
             Visit recovered = screening.save();
             assertEquals(original.selection.revision, answer(recovered, TARGET));
@@ -3596,12 +3656,12 @@ public class PrEPCreatininePendingFormTest {
             }
             assertTrue("Serum reading", reading.isShown());
             assertEquals("150", reading.getText().toString());
-            assertTrue("Original CrCl", visibleText(form, "47 mL/min"));
-            assertTrue("Low warning", visibleText(form, "reduced kidney function"));
+            assertTrue("Original CrCl", visibleText(form, "47.37 mL/min"));
+            assertTrue("Low warning", visibleText(form, ISSUE_352_SCREENING_EN));
             reading.setText("80");
             PrEPScreeningPresentationTest.settle(form);
-            assertFalse("Cleared warning", visibleText(form, "reduced kidney function"));
-            assertTrue("Corrected CrCl", visibleText(form, "89 mL/min"));
+            assertFalse("Cleared warning", visibleText(form, ISSUE_352_SCREENING_EN));
+            assertTrue("Corrected CrCl", visibleText(form, "88.82 mL/min"));
         }
     }
 
@@ -3610,7 +3670,7 @@ public class PrEPCreatininePendingFormTest {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         savedResult("without-result-date", today.minusMonths(6), today.minusDays(1), false, "umol_l", "150");
         try (Screening screening = openIssue348Screening("en", "no")) {
-            assertTrue(visibleText(screening.form(), "47 mL/min on " + today.minusMonths(6).toString("dd-MM-yyyy")));
+            assertTrue(visibleText(screening.form(), "47.37 mL/min on " + today.minusMonths(6).toString("dd-MM-yyyy")));
         }
     }
 
@@ -3624,7 +3684,7 @@ public class PrEPCreatininePendingFormTest {
             var form = screening.form();
             select(form, "nephrotoxic_drugs", "no");
             PrEPScreeningPresentationTest.settle(form);
-            assertTrue(visibleText(form, "Last creatinine result: CrCl 47 mL/min on "
+            assertTrue(visibleText(form, "Last creatinine result: CrCl 47.37 mL/min on "
                     + today.minusMonths(2).toString("dd-MM-yyyy")));
             assertFalse(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
             select(form, "prep_crcl_clinician_requested", "yes");
@@ -3654,7 +3714,7 @@ public class PrEPCreatininePendingFormTest {
 
             try (Screening reopened = launch(saved, "returning_client", "sw")) {
                 PrEPScreeningPresentationTest.settle(reopened.form());
-                assertTrue(visibleText(reopened.form(), "Majibu ya mwisho ya creatinine: CrCl 47 mL/min tarehe "
+                assertTrue(visibleText(reopened.form(), "Majibu ya mwisho ya creatinine: CrCl 47.37 mL/min tarehe "
                         + today.minusMonths(2).toString("dd-MM-yyyy")));
                 assertTrue(widget(reopened.form(), RadioButton.class, "prep_crcl_clinician_requested", "no").isChecked());
             }
@@ -3808,7 +3868,7 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(state.selection.revision, typed.revision);
             assertEquals(unit, typed.result.unit);
             assertEquals(raw, typed.result.raw);
-            assertEquals("47", typed.result.displayedClearance());
+            assertEquals("umol_l".equals(unit) ? "47.37" : "47.44", typed.result.displayedClearance());
             assertEquals(documentedDay.toString("dd-MM-yyyy"), typed.resultDateLabel());
 
             Visit sourceVisit = visits.getPrEPVisit(CLIENT, id, source);
@@ -4859,7 +4919,7 @@ public class PrEPCreatininePendingFormTest {
             var reading = widget(form, EditText.class, rawField, null);
             assertTrue(reading.isShown());
             assertEquals("21.0", reading.getText().toString());
-            assertTrue(visibleText(form, "333 mL/min"));
+            assertTrue(visibleText(form, "332.80 mL/min"));
             reading.setText("21.1");
             PrEPScreeningPresentationTest.settle(form);
             PrEPPreferredTypeFormTest.assertRejected(form, rawField,
@@ -4877,12 +4937,12 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue346CapturesMilligramsAndReopensInEnglish() throws Exception {
-        issue346Capture("en", "Female", "1998-12-03", "mg_dl", "1.7", "61", "47");
+        issue346Capture("en", "Female", "1998-12-03", "mg_dl", "1.7", "61", "47.44");
     }
 
     @Test
     public void issue346CapturesMicromolesAndReopensInKiswahili() throws Exception {
-        issue346Capture("sw", "Male", "2001-12-04", "umol_l", "90", "70", "111");
+        issue346Capture("sw", "Male", "2001-12-04", "umol_l", "90", "70", "110.97");
     }
 
     private void issue346Capture(String language, String sex, String dob, String unit, String raw,
@@ -5233,13 +5293,13 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void englishReturningPriorLowUsesTheDocumentedResultBoundary() throws Exception {
-        returningPriorLow("en", ISSUE_352_SCREENING_EN, "Last creatinine result: CrCl 47 mL/min on 03-12-2026");
+        returningPriorLow("en", ISSUE_352_SCREENING_EN, "Last creatinine result: CrCl 47.37 mL/min on 03-12-2026");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void kiswahiliReturningPriorLowUsesTheDocumentedResultBoundary() throws Exception {
-        returningPriorLow("sw", ISSUE_352_SCREENING_SW, "Majibu ya mwisho ya creatinine: CrCl 47 mL/min tarehe 03-12-2026");
+        returningPriorLow("sw", ISSUE_352_SCREENING_SW, "Majibu ya mwisho ya creatinine: CrCl 47.37 mL/min tarehe 03-12-2026");
     }
 
     private void returningPriorLow(String language, String warning, String resultLabel) throws Exception {
@@ -5351,12 +5411,12 @@ public class PrEPCreatininePendingFormTest {
         assertEquals(day, result.collectionDay);
         assertEquals("mg_dl", result.result.unit);
         assertEquals("0.8", result.result.raw);
-        assertEquals("97", result.result.displayedClearance());
+        assertEquals("96.98", result.result.displayedClearance());
         var older = PrepCreatinineResults.readSelected(store,
                 PrepTestResults.find(db, CLIENT, prior.selection.specimenId, PrepTestResults.CRCL));
         assertNotNull(older);
         assertEquals(earlier, older.collectionDay);
-        assertEquals("47", older.result.displayedClearance());
+        assertEquals("47.28", older.result.displayedClearance());
         assertEquals("1.65", older.result.raw);
         assertEquals(2, count("ec_prep_hepatitis_and_crcl_test_results"));
         assertEquals(2, PrEPCreatinineSpecimens.results(db, CLIENT).size());

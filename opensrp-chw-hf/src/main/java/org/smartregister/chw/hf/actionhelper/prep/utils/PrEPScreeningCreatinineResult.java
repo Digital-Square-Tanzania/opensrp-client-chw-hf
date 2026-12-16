@@ -89,10 +89,22 @@ public final class PrEPScreeningCreatinineResult {
         if (clearance == null) {
             return Collections.emptyMap();
         }
-        int places = SCREENING_SERUM.equals(method) ? 0 : 2;
-        String display = clearance.numerator.divide(clearance.denominator, places, RoundingMode.HALF_UP).toPlainString();
-        // Native Form truncates interpolated template values at ".0". It renders HTML entities.
-        return Collections.singletonMap("value", display.replace(".", "&#46;"));
+        String display = displaySerumClearance(clearance.numerator, clearance.denominator);
+        // Native Form parses HTML and truncates interpolated template values at ".0".
+        return Collections.singletonMap("value", display.replace("<", "&lt;").replace(".", "&#46;"));
+    }
+
+    public static String displaySerumClearance(String clearanceMlMin) {
+        return displaySerumClearance(new BigDecimal(clearanceMlMin), BigDecimal.ONE);
+    }
+
+    private static String displaySerumClearance(BigDecimal numerator, BigDecimal denominator) {
+        BigDecimal rounded = numerator.divide(denominator, 2, RoundingMode.HALF_UP);
+        // Never display 60.00 for a result that triggered the below-60 warning.
+        if (rounded.compareTo(BOUNDARY) == 0 && numerator.compareTo(BOUNDARY.multiply(denominator)) < 0) {
+            return "<60";
+        }
+        return rounded.toPlainString();
     }
 
     public static String rawField(String unit) {

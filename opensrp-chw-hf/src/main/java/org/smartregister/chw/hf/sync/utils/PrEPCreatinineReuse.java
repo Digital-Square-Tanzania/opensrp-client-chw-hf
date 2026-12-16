@@ -151,7 +151,7 @@ public final class PrEPCreatinineReuse {
                 .put("prep_crcl_prior_low", prior.low())
                 .put(REVISION, prior.specimenRevision);
         getFieldJSONObject(fields, RECENT_NOTE).put("text", PrEPCreatinineCapture.translated(context, RECENT_NOTE)
-                .replace("{value}", prior.result.displayedClearance())
+                .replace("{value}", prior.result.displayedClearance().replace("<", "&lt;"))
                 .replace("{date}", prior.resultDay.toString("dd-MM-yyyy")));
     }
 
