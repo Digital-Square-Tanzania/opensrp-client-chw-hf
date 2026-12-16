@@ -68,9 +68,14 @@
 
     </style>
     <script src="../report-script.js"></script>
+    <script>
+        function renderMissedAppointments() {
+            loadData('kvp_missedap_reports', null, true);
+        }
+    </script>
 
 </head>
-<body onload="loadData('kvp_missedap_reports')">
+<body onload="renderMissedAppointments()">
 <div class="show-on-print" style="font-size:12px;">
     <h1>Male Circumcision Service Register</h1>
     <div class="container">

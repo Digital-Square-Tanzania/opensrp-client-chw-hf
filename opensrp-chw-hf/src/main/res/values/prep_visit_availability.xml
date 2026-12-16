@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prep_visit_provide_services">Provide PrEP Services</string>
+    <string name="prep_visit_services_conducted">PrEP Services Conducted</string>
+</resources>

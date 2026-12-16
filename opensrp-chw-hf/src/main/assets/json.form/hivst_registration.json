@@ -1,5 +1,6 @@
 {
   "count": "1",
+  "properties_file_name": "hivst_facility_forms",
   "encounter_type": "Self Testing Registration",
   "entity_id": "",
   "metadata": {
@@ -43,34 +44,34 @@
   },
   "global": {},
   "step1": {
-    "title": "HIVST Enrollment",
+    "title": "{{enrollment_title}}",
     "fields": [
       {
         "key": "client_testing_history",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_testing_history",
-        "label": "Select the client's testing history",
+        "label": "{{testing_history}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "new_client",
-            "text": "New Client (MP)",
+            "text": "{{new_client}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "new_client"
           },
           {
             "key": "returning_client",
-            "text": "Returning Client (HM)",
+            "text": "{{returning_client}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "returning_client"
           },
           {
             "key": "known_positive",
-            "text": "Known Positive",
+            "text": "{{known_positive}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "known_positive"
@@ -78,7 +79,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         }
       },
       {
@@ -100,7 +101,7 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_group_female_15_24",
-        "label": "Select the client's group as screened by the health care provider",
+        "label": "{{client_group}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -127,7 +128,7 @@
           },
           {
             "key": "prisoner",
-            "text": "Prisoners",
+            "text": "{{prisoners}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "prisoner"
@@ -148,21 +149,21 @@
           },
           {
             "key": "serodiscordant_couple",
-            "text": "Serodiscordant couple",
+            "text": "{{serodiscordant_couple}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "serodiscordant_couple"
           },
           {
             "key": "mobile_population",
-            "text": "Mobile population",
+            "text": "{{mobile_population}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "mobile_population"
           },
           {
             "key": "other_vulnerable_population",
-            "text": "Others",
+            "text": "{{other_groups}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other_vulnerable_population"
@@ -170,7 +171,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -185,7 +186,7 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_group_female",
-        "label": "Select the client's group as screened by the health care provider",
+        "label": "{{client_group}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -212,7 +213,7 @@
           },
           {
             "key": "prisoner",
-            "text": "Prisoners",
+            "text": "{{prisoners}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "prisoner"
@@ -226,21 +227,21 @@
           },
           {
             "key": "serodiscordant_couple",
-            "text": "Serodiscordant couple",
+            "text": "{{serodiscordant_couple}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "serodiscordant_couple"
           },
           {
             "key": "mobile_population",
-            "text": "Mobile population",
+            "text": "{{mobile_population}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "mobile_population"
           },
           {
             "key": "other_vulnerable_population",
-            "text": "Others",
+            "text": "{{other_groups}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other_vulnerable_population"
@@ -248,7 +249,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -263,7 +264,7 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "client_group_male",
-        "label": "Select the client's group as screened by the health care provider",
+        "label": "{{client_group}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
@@ -290,7 +291,7 @@
           },
           {
             "key": "prisoner",
-            "text": "Prisoners",
+            "text": "{{prisoners}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "prisoner"
@@ -304,21 +305,21 @@
           },
           {
             "key": "serodiscordant_couple",
-            "text": "Serodiscordant couple",
+            "text": "{{serodiscordant_couple}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "serodiscordant_couple"
           },
           {
             "key": "mobile_population",
-            "text": "Mobile population",
+            "text": "{{mobile_population}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "mobile_population"
           },
           {
             "key": "other_vulnerable_population",
-            "text": "Others",
+            "text": "{{other_groups}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "other_vulnerable_population"
@@ -326,7 +327,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{answer_required}}"
         },
         "relevance": {
           "rules-engine": {
@@ -342,10 +343,10 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "other_group",
         "type": "edit_text",
-        "hint": "Other Group",
+        "hint": "{{other_group}}",
         "v_required": {
           "value": "true",
-          "err": "Please specify the other group"
+          "err": "{{other_group_required}}"
         },
         "relevance": {
           "rules-engine": {

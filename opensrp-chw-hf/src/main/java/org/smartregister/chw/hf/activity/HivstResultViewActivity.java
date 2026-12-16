@@ -35,6 +35,7 @@ public class HivstResultViewActivity extends BaseHivstResultViewActivity {
     public void startFormActivity(String jsonString) {
         Intent intent = new Intent(this, Utils.metadata().familyMemberFormActivity);
         intent.putExtra(Constants.JSON_FORM_EXTRA.JSON, jsonString);
+        intent.putExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, true);
 
         Form form = new Form();
         form.setName(getString(R.string.hivst_result));

@@ -1,0 +1,14 @@
+---
+name: step1_prep_appointment_guidance
+description: Show future appointment instructions after an actual referral
+priority: 1
+condition: "global_prep_stock_out_referral_active && step1_services_and_referral.contains('other') && !step1_services_and_referral.contains('none') && step1_services_and_referral_other.trim() != ''"
+actions:
+  - "isRelevant = true"
+---
+name: step1_next_visit_date
+description: Allow a future appointment after an actual referral
+priority: 1
+condition: "global_prep_stock_out_referral_active && step1_services_and_referral.contains('other') && !step1_services_and_referral.contains('none') && step1_services_and_referral_other.trim() != ''"
+actions:
+  - "isRelevant = true"

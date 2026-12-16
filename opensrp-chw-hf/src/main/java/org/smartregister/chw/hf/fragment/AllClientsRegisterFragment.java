@@ -38,6 +38,9 @@ public class AllClientsRegisterFragment extends CoreAllClientsRegisterFragment {
                 case CoreConstants.REGISTER_TYPE.TB:
                     AllClientsUtils.goToTbProfile(this.getActivity(),commonPersonObjectClient);
                     break;
+                case CoreConstants.REGISTER_TYPE.KVP:
+                    AllClientsUtils.goToKVPProfile(this.getActivity(), commonPersonObjectClient);
+                    break;
                 default:
                     AllClientsUtils.goToClientProfile(this.getActivity(),commonPersonObjectClient);
                     break;

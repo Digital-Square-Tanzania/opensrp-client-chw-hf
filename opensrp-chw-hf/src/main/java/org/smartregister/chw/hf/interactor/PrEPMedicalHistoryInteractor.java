@@ -14,9 +14,11 @@ import org.smartregister.chw.anc.domain.VisitDetail;
 import org.smartregister.chw.anc.util.VisitUtils;
 import org.smartregister.chw.core.CoreBaseAncMedicalHistoryInteractor;
 import org.smartregister.chw.hf.domain.SortableVisit;
+import org.smartregister.chw.kvp.KvpLibrary;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
 
 public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInteractor {
@@ -25,8 +27,11 @@ public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInter
         List<Visit> visits = new ArrayList<>();
         if (eventTypes != null && eventTypes.length > 0) {
             for (String eventType : eventTypes) {
-                List<Visit> visit = getVisitsOnly(memberID, eventType);
-                visits.addAll(visit);
+                for (Visit visit : getVisitsOnly(memberID, eventType)) {
+                    if (!KvpLibrary.getInstance().visitRepository().isPrEPVisitDraft(visit.getVisitId())) {
+                        visits.add(visit);
+                    }
+                }
             }
         }
 
@@ -42,10 +47,13 @@ public class PrEPMedicalHistoryInteractor extends CoreBaseAncMedicalHistoryInter
         for (Visit visit : visits) {
             Gson gson = new Gson();
             SortableVisit sortableVisit = gson.fromJson(gson.toJson(visit), SortableVisit.class);
+            // Gson's default Date format drops the milliseconds used for exact History matching.
+            Date serviceDate = visit.getDate();
+            sortableVisit.setDate(serviceDate == null ? null : new Date(serviceDate.getTime()));
             sortableVisits.add(sortableVisit);
         }
 
-        Collections.sort(sortableVisits);
+        sortableVisits.sort(Comparator.comparingLong(visit -> visit.getDate().getTime()));
 
         return sortableVisits;
     }

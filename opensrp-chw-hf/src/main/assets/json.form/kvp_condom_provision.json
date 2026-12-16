@@ -1,6 +1,7 @@
 {
   "count": "1",
   "encounter_type": "KVP Condom Provision",
+  "properties_file_name": "marp_biomedical",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -43,27 +44,27 @@
   },
   "global": {},
   "step1": {
-    "title": "Condom Provision",
+    "title": "{{marp_condom_provision_form_title}}",
     "fields": [
       {
         "key": "condoms_given",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "condoms_given",
-        "label": "Was the client given condoms?",
+        "label": "{{condoms_given_label}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "yes",
-            "text": "Yes",
+            "text": "{{condoms_given_yes}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "yes"
           },
           {
             "key": "no",
-            "text": "No",
+            "text": "{{condoms_given_no}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "no"
@@ -71,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         }
       },
       {
@@ -81,20 +82,20 @@
         "openmrs_entity_id": "type_of_issued_condoms",
         "type": "check_box",
         "combine_checkbox_option_values": "true",
-        "label": "Select the type of condoms issued",
+        "label": "{{condoms_issued_type_label}}",
         "label_text_style": "normal",
         "text_color": "#C0C0C0",
         "options": [
           {
             "key": "male_condoms",
-            "text": "Male Condoms",
+            "text": "{{condoms_issued_type_male}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "male_condoms"
           },
           {
             "key": "female_condoms",
-            "text": "Female Condoms",
+            "text": "{{condoms_issued_type_female}}",
             "value": false,
             "openmrs_entity": "concept",
             "openmrs_entity_id": "female_condoms"
@@ -102,7 +103,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{marp_answer_required}}"
         },
         "relevance": {
           "step1:condoms_given": {
@@ -117,22 +118,22 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_male_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Male condoms issued (Pieces)",
+        "hint": "{{condoms_issued_male_quantity_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{condoms_quantity_invalid}}"
         },
         "v_min": {
           "value": 0,
-          "err": "The value must be 0 or higher"
+          "err": "{{condoms_quantity_min}}"
         },
         "v_max": {
           "value": 999,
-          "err": "The value should be less than to 1000"
+          "err": "{{condoms_quantity_max}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{condoms_quantity_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {
@@ -152,22 +153,22 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "number_of_female_condoms_issued",
         "type": "edit_text",
-        "hint": "Number of Female condoms issued (Pieces)",
+        "hint": "{{condoms_issued_female_quantity_hint}}",
         "v_numeric": {
           "value": "true",
-          "err": "Please enter a valid number"
+          "err": "{{condoms_quantity_invalid}}"
         },
         "v_min": {
           "value": 0,
-          "err": "The value must be 0 or higher"
+          "err": "{{condoms_quantity_min}}"
         },
         "v_max": {
           "value": 999,
-          "err": "The value should be less than to 1000"
+          "err": "{{condoms_quantity_max}}"
         },
         "v_required": {
           "value": true,
-          "err": "Please enter the number"
+          "err": "{{condoms_quantity_required}}"
         },
         "relevance": {
           "step1:type_of_issued_condoms": {

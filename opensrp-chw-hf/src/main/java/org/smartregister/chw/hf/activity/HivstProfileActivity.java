@@ -10,6 +10,8 @@ import android.view.View;
 
 import androidx.annotation.NonNull;
 
+import com.vijay.jsonwizard.constants.JsonFormConstants;
+
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -24,6 +26,7 @@ import org.smartregister.chw.hiv.dao.HivDao;
 import org.smartregister.chw.hivst.dao.HivstDao;
 import org.smartregister.chw.hivst.util.Constants;
 import org.smartregister.domain.AlertStatus;
+import org.smartregister.family.util.JsonFormUtils;
 
 import timber.log.Timber;
 
@@ -72,6 +75,17 @@ public class HivstProfileActivity extends CoreHivstProfileActivity {
             Timber.e(e);
         }
         startFormActivity(form);
+    }
+
+    @Override
+    public void startFormActivity(JSONObject form) {
+        if (!"hivst_facility_forms".equals(form.optString(JsonFormConstants.MLS.PROPERTIES_FILE_NAME))) {
+            super.startFormActivity(form);
+            return;
+        }
+        Intent intent = org.smartregister.chw.core.utils.Utils.formActivityIntent(this, form.toString());
+        intent.putExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, true);
+        startActivityForResult(intent, JsonFormUtils.REQUEST_CODE_GET_JSON);
     }
 
     @Override

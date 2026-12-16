@@ -30,26 +30,30 @@ import androidx.loader.content.Loader;
 import com.google.android.material.tabs.TabLayout;
 
 import org.apache.commons.lang3.StringUtils;
+import org.joda.time.LocalDate;
 import org.smartregister.chw.anc.util.DBConstants;
 import org.smartregister.chw.core.fragment.CoreKvpRegisterFragment;
-import org.smartregister.chw.core.model.CoreKvpRegisterFragmentModel;
 import org.smartregister.chw.core.utils.CoreConstants;
-import org.smartregister.chw.core.utils.QueryBuilder;
 import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.PrEPProfileActivity;
 import org.smartregister.chw.hf.activity.RegisterFilterActivity;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.dao.PrEPOverdueQuery;
+import org.smartregister.chw.hf.utils.PrEPStatusLabel;
+import org.smartregister.chw.kvp.provider.KvpRegisterProvider;
 import org.smartregister.chw.hf.model.PrepRegisterFragmentModel;
 import org.smartregister.chw.hf.presenter.PrEPRegisterFragmentPresenter;
-import org.smartregister.commonregistry.CommonRepository;
+import org.smartregister.view.contract.SmartRegisterClient;
+import org.smartregister.cursoradapter.RecyclerViewPaginatedAdapter;
 import org.smartregister.cursoradapter.SmartRegisterQueryBuilder;
 
 import java.text.MessageFormat;
-import java.util.List;
+import java.util.Set;
 
 import timber.log.Timber;
 
 public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements android.view.View.OnClickListener {
-    String customGroupFilter;
+    private int appointmentTab;
     private String appointmentDate;
     private String appointmentStartDate;
     private String appointmentEndDate;
@@ -70,6 +74,21 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
     @Override
     protected int getTitleString() {
         return R.string.menu_prep;
+    }
+
+    @Override
+    public void initializeAdapter(Set<org.smartregister.configurableviews.model.View> visibleColumns) {
+        KvpRegisterProvider provider = new KvpRegisterProvider(requireActivity(), paginationViewHandler,
+                registerActionHandler, visibleColumns) {
+            @Override
+            public void getView(Cursor cursor, SmartRegisterClient client, RegisterViewHolder holder) {
+                super.getView(cursor, client, holder);
+                PrEPStatusLabel.bind(holder.tvPrepStatus, cursor.getString(cursor.getColumnIndexOrThrow("prep_status")));
+            }
+        };
+        clientAdapter = new RecyclerViewPaginatedAdapter(null, provider, context().commonrepository(tablename));
+        clientAdapter.setCurrentlimit(20);
+        clientsView.setAdapter(clientAdapter);
     }
 
     @Override
@@ -134,6 +153,7 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
                 } else {
                     setTextViewDrawableColor(filterSortTextView, R.color.grey);
                     filterSortTextView.setText(R.string.filter);
+                    filter(prepClientsSearchText(), "", "", false);
                 }
             }
         }
@@ -177,44 +197,56 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
         return super.onCreateLoader(id, args);
     }
 
-    private String defaultFilterAndSortQuery() {
-        SmartRegisterQueryBuilder sqb = new SmartRegisterQueryBuilder(mainSelect);
-
-        String query = "";
-        StringBuilder customFilter = new StringBuilder();
-        if (StringUtils.isNotBlank(filters)) {
-            customFilter.append(MessageFormat.format(" and ( {0}.{1} like ''%{2}%'' ", CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.FIRST_NAME, filters));
-            customFilter.append(MessageFormat.format(" or {0}.{1} like ''%{2}%'' ", CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.LAST_NAME, filters));
-            customFilter.append(MessageFormat.format(" or {0}.{1} like ''%{2}%'' ", CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.MIDDLE_NAME, filters));
-            customFilter.append(MessageFormat.format(" or {0}.{1} like ''%{2}%'' ) ", CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.UNIQUE_ID, filters));
-        }
-        if (filterEnabled) {
-            customFilter.append(((PrEPRegisterFragmentPresenter) presenter()).getDueFilterCondition(appointmentStartDate, appointmentEndDate, filterIsReferred, filterPrepStatus, getContext()));
-        }
-        if (StringUtils.isNotBlank(customGroupFilter)) {
-            customFilter.append(MessageFormat.format((" and ( {0} ) "), customGroupFilter));
-        }
-        try {
-            if (isValidFilterForFts(commonRepository())) {
-
-                String myquery = QueryBuilder.getQuery(joinTables, mainCondition, tablename, customFilter.toString(), clientAdapter, Sortqueries);
-                List<String> ids = commonRepository().findSearchIds(myquery);
-                query = sqb.toStringFts(ids, tablename, CommonRepository.ID_COLUMN,
-                        Sortqueries);
-                query = sqb.Endquery(query);
-            } else {
-                sqb.addCondition(customFilter.toString());
-                query = sqb.orderbyCondition(Sortqueries);
-                query = sqb.Endquery(sqb.addlimitandOffset(query, clientAdapter.getCurrentlimit(), clientAdapter.getCurrentoffset()));
-
+    @Override
+    public void countExecute() {
+        try (Cursor cursor = commonRepository().rawCustomQueryForAdapter(
+                "SELECT count(*) FROM (" + filteredQuery() + ")")) {
+            if (cursor.moveToFirst()) {
+                clientAdapter.setTotalcount(cursor.getInt(0));
             }
+            clientAdapter.setCurrentlimit(20);
+            clientAdapter.setCurrentoffset(0);
         } catch (Exception e) {
             Timber.e(e);
         }
-
-        return query;
     }
 
+    private String defaultFilterAndSortQuery() {
+        SmartRegisterQueryBuilder query = new SmartRegisterQueryBuilder(filteredQuery());
+        return query.Endquery(query.addlimitandOffset(query.orderbyCondition(Sortqueries),
+                clientAdapter.getCurrentlimit(), clientAdapter.getCurrentoffset()));
+    }
+
+    private String filteredQuery() {
+        PrEPRegisterFragmentPresenter register = (PrEPRegisterFragmentPresenter) presenter();
+        StringBuilder query = new StringBuilder(new PrepRegisterFragmentModel().mainSelect(tablename,
+                register.getMainCondition(filterEnabled && appointmentTab == 0 ? filterPrepStatus : null)));
+        if (StringUtils.isNotBlank(filters)) {
+            String term = filters.replace("'", "''");
+            query.append(MessageFormat.format(" AND ( {0}.{1} LIKE ''%{2}%'' ",
+                    CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.FIRST_NAME, term));
+            query.append(MessageFormat.format(" OR {0}.{1} LIKE ''%{2}%'' ",
+                    CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.LAST_NAME, term));
+            query.append(MessageFormat.format(" OR {0}.{1} LIKE ''%{2}%'' ",
+                    CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.MIDDLE_NAME, term));
+            query.append(MessageFormat.format(" OR {0}.{1} LIKE ''%{2}%'' ) ",
+                    CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.UNIQUE_ID, term));
+        }
+        if (filterEnabled) {
+            query.append(register.getDueFilterCondition(
+                    appointmentStartDate, appointmentEndDate, filterIsReferred, filterPrepStatus, getContext()));
+        }
+        LocalDate day = PrEPScreeningHivHistory.clinicDay();
+        if (appointmentTab == 1) {
+            query.append(" AND ").append(PrEPOverdueQuery.isDue("saved_follow_up", day));
+        } else if (appointmentTab == 2) {
+            query.append(" AND saved_follow_up.hiv_positive = 0 AND saved_follow_up.test_due = 0"
+                    + " AND saved_follow_up.appointment_day = '").append(day.plusDays(1)).append("'");
+        } else if (appointmentTab == 3) {
+            query.append(" AND ").append(PrEPOverdueQuery.isOverdue("saved_follow_up", day));
+        }
+        return query.toString();
+    }
 
     @Override
     protected int getLayout() {
@@ -229,26 +261,8 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
             tabLayout.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
                 @Override
                 public void onTabSelected(TabLayout.Tab tab) {
-                    switch (tab.getPosition()) {
-                        case 0:
-                            customGroupFilter = "";
-                            filterandSortExecute();
-                            break;
-                        case 1:
-                            customGroupFilter = getDue();
-                            filterandSortExecute();
-                            break;
-                        case 2:
-                            customGroupFilter = getTomorrowVisitsDue();
-                            filterandSortExecute();
-                            break;
-                        case 3:
-                            customGroupFilter = getOverDue();
-                            filterandSortExecute();
-                            break;
-                        default:
-                            break;
-                    }
+                    appointmentTab = tab.getPosition();
+                    filterandSortExecute();
                 }
 
                 @Override
@@ -264,48 +278,4 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
         }
     }
 
-    protected String getDue() {
-        return "CASE\n" +
-                "    WHEN next_visit_date is not null\n" +
-                "        THEN date(substr(next_visit_date, 7, 4) || '-' || substr(next_visit_date, 4, 2) || '-' || substr(next_visit_date, 1, 2)) = date('now')\n" +
-                "    ELSE\n" +
-                "        date(" +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 1, 4) || " +
-                "               '-' ||  " +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 6, 2) || " +
-                "               '-' ||  " +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 9, 2) " +
-                "       )  = date('now')  AND visit_entity_id IS NOT NULL" +
-                "    END";
-    }
-
-    protected String getTomorrowVisitsDue() {
-        return "CASE\n" +
-                "    WHEN next_visit_date is not null\n" +
-                "        THEN date(substr(next_visit_date, 7, 4) || '-' || substr(next_visit_date, 4, 2) || '-' || substr(next_visit_date, 1, 2)) = date('now','+1 day') " +
-                "    ELSE\n" +
-                "        date(" +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 1, 4) || " +
-                "               '-' ||  " +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 6, 2) || " +
-                "               '-' ||  " +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 9, 2) " +
-                "       )   = date('now','+1 day')  AND visit_entity_id IS NOT NULL " +
-                "    END";
-    }
-
-    protected String getOverDue() {
-        return "CASE\n" +
-                " WHEN next_visit_date is not null\n" +
-                "       THEN date(substr(next_visit_date, 7, 4) || '-' || substr(next_visit_date, 4, 2) || '-' || substr(next_visit_date, 1, 2)) < date('now')\n" +
-                "   ELSE\n" +
-                "        date(" +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 1, 4) || " +
-                "               '-' ||  " +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 6, 2) || " +
-                "               '-' ||  " +
-                "               substr(strftime('%Y-%m-%d', datetime(ec_prep_register.last_interacted_with / 1000, 'unixepoch', 'localtime')), 9, 2) " +
-                "       )  < date('now') AND visit_entity_id IS NOT NULL" +
-                "   END";
-    }
 }

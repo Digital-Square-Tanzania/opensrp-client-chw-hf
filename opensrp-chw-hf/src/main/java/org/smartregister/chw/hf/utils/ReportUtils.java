@@ -106,10 +106,13 @@ public class ReportUtils {
     }
 
     public static Date getReportDate() {
-        if (StringUtils.isNotBlank(reportPeriod)) {
+        return getReportDate(reportPeriod);
+    }
 
+    static Date getReportDate(String period) {
+        if (StringUtils.isNotBlank(period)) {
             try {
-                return new SimpleDateFormat("MM-yyyy", Locale.getDefault()).parse(reportPeriod);
+                return new SimpleDateFormat("MM-yyyy", Locale.getDefault()).parse(period);
             } catch (ParseException e) {
                 Timber.e(e);
             }
@@ -231,7 +234,10 @@ public class ReportUtils {
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(context))
                 .build();
         mWebView.setWebViewClient(new LocalContentWebViewClient(assetLoader, mWebView, progressBar));
-        mWebView.addJavascriptInterface(new HfWebAppInterface(context, reportType), "Android");
+        // The report must keep its own month when another viewer changes the shared period.
+        String missedAppointmentsPeriod = Constants.ReportConstants.ReportPaths.KVP_MISSEDAP_REPORT_PATH.equals(reportPath)
+                && Constants.ReportConstants.ReportTypes.KVP_REPORT.equals(reportType) ? reportPeriod : null;
+        mWebView.addJavascriptInterface(new HfWebAppInterface(context, reportType, missedAppointmentsPeriod), "Android");
 
         if (reportType.equals(Constants.ReportConstants.ReportTypes.CONDOM_DISTRIBUTION_REPORT)) {
             mWebView.loadUrl("https://appassets.androidplatform.net/assets/reports/cdp_reports/" + reportPath + ".html");
@@ -389,9 +395,9 @@ public class ReportUtils {
     }
 
     public static class KvpMonthlyReport {
-        public static String computeReport(Date now) {
+        public static String computeReport(Date now, Context context) {
             String report = "";
-            KvpMonthlyReportObject kvpMonthlyReportObject = new KvpMonthlyReportObject(now);
+            KvpMonthlyReportObject kvpMonthlyReportObject = new KvpMonthlyReportObject(now, context);
             try {
                 report = kvpMonthlyReportObject.getIndicatorDataAsGson(kvpMonthlyReportObject.getIndicatorData());
             } catch (Exception e) {
@@ -402,9 +408,9 @@ public class ReportUtils {
     }
 
     public static class KvpMissedApReport {
-        public static String computeReport(Date now) {
+        public static String computeReport(Date now, Context context) {
             String report = "";
-            KvpMissedApReportObject kvpMissedApReportObject = new KvpMissedApReportObject(now);
+            KvpMissedApReportObject kvpMissedApReportObject = new KvpMissedApReportObject(now, context);
             try {
                 report = kvpMissedApReportObject.getIndicatorDataAsGson(kvpMissedApReportObject.getIndicatorData());
             } catch (Exception e) {

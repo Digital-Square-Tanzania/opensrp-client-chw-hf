@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.view.View;
 import android.widget.ImageView;
+import android.widget.Toast;
 
 import com.vijay.jsonwizard.constants.JsonFormConstants;
 import com.vijay.jsonwizard.domain.Form;
@@ -16,6 +17,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.anc.dao.HomeVisitDao;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.hf.fragment.KvpHepatitisTestResultsFragment;
 import org.smartregister.chw.hf.utils.PmtctVisitUtils;
 import org.smartregister.chw.kvp.activity.BaseTestResultsViewActivity;
@@ -85,9 +87,10 @@ public class KvpTestResultsViewActivity extends BaseTestResultsViewActivity impl
     public void startFormActivity(JSONObject jsonObject) {
         Intent intent = new Intent(this, Utils.metadata().familyMemberFormActivity);
         intent.putExtra(Constants.JSON_FORM_EXTRA.JSON, jsonObject.toString());
+        intent.putExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, true);
 
         Form form = new Form();
-        form.setName(getString(R.string.test_results));
+        form.setName(getString(R.string.prep_test_results));
         form.setActionBarBackground(org.smartregister.chw.core.R.color.family_actionbar);
         form.setNavigationBackground(org.smartregister.chw.core.R.color.family_navigation);
         form.setHomeAsUpIndicator(org.smartregister.chw.core.R.mipmap.ic_cross_white);
@@ -109,6 +112,12 @@ public class KvpTestResultsViewActivity extends BaseTestResultsViewActivity impl
             //handle form saving
             String jsonString = data.getStringExtra(Constants.JSON_FORM_EXTRA.JSON);
             try {
+                if (PrepTestResults.hasSavedMarpLink(baseEntityId, parentFormSubmissionId)) {
+                    // A form opened before Card Save must be reopened with the shared row's revision.
+                    Toast.makeText(this, R.string.prep_test_result_save_error, Toast.LENGTH_LONG).show();
+                    finish();
+                    return;
+                }
                 AllSharedPreferences allSharedPreferences = org.smartregister.util.Utils.getAllSharedPreferences();
                 Event baseEvent = org.smartregister.chw.pmtct.util.JsonFormUtils.processJsonForm(allSharedPreferences, jsonString, Constants.TABLES.KVP_HEPATITIS_TEST_RESULTS);
                 org.smartregister.chw.pmtct.util.JsonFormUtils.tagEvent(allSharedPreferences, baseEvent);

@@ -9,10 +9,13 @@ import androidx.annotation.NonNull;
 
 import com.google.gson.Gson;
 
+import org.joda.time.LocalDate;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.domain.CHW;
 import org.smartregister.chw.hf.domain.dhis2_reports.DhisDataValues;
+import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.dao.AbstractDao;
 import org.smartregister.family.util.Utils;
 
@@ -203,32 +206,11 @@ public class ReportDao extends AbstractDao {
     }
 
     public static List<Map<String, String>> getKvpMissedAp(Date reportDate) {
-        String sql = "SELECT DISTINCT\n" +
-                "    efm.base_entity_id as base_entity_id, \n" +
-                "    uic_id, \n" +
-                "    gender,\n" +
-                "    (efm.first_name || ' ' || efm.middle_name || ' ' || efm.last_name) AS names,\n" +
-                "    CAST((julianday('now') - julianday(substr(efm.dob, 1, 10))) / 365.25 AS INTEGER) AS age,\n" +
-                "    epf.kvp_visit_date AS last_visit_date,\n" +
-                "    strftime('%d-%m-%Y', date(substr(epf.next_visit_date, 7, 4) || '-' || substr(epf.next_visit_date, 4, 2) || '-' || substr(epf.next_visit_date, 1, 2))) AS most_recent_appointment_date,\n" +
-                "    epf.prep_pills_number AS days_dispenses_last_visit,\n" +
-                "    strftime('%d-%m-%Y', date(substr(epf.next_visit_date, 7, 4) || '-' || substr(epf.next_visit_date, 4, 2) || '-' || substr(epf.next_visit_date, 1, 2), '+3 days')) AS misssap_dates\n" +
-                "FROM \n" +
-                "    ec_kvp_register ekr\n" +
-                "INNER JOIN \n" +
-                "    ec_family_member efm \n" +
-                "    ON efm.base_entity_id = ekr.base_entity_id\n" +
-                "INNER JOIN \n" +
-                "    ec_prep_followup epf \n" +
-                "    ON epf.entity_id = efm.base_entity_id\n" +
-                "WHERE \n" +
-                "    date(substr(epf.next_visit_date, 7, 4) || '-' || substr(epf.next_visit_date, 4, 2) || '-' || substr(epf.next_visit_date, 1, 2), '+3 days') < date('now')\n" +
-                "\tAND date(substr(epf.next_visit_date, 7, 4) || '-' || substr(epf.next_visit_date, 4, 2) || '-' || '01')\n" +
-                "\t= date(substr('%s', 1, 4) || '-' || substr('%s', 6, 2) || '-' || '01')\n";
-
-        String queryDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(reportDate);
-
-        sql = sql.contains("%s") ? sql.replaceAll("%s", queryDate) : sql;
+        // ReportUtils parses the selected calendar month in the device's time zone.
+        LocalDate month = LocalDate.fromDateFields(reportDate);
+        LocalDate clinicDay = PrEPOverdueQuery.cutoff(month, PrEPScreeningHivHistory.clinicDay());
+        String sql = PrEPOverdueQuery.forReport(clinicDay, PrEPSavedFollowUp.select(
+                KvpLibrary.getInstance().visitRepository().getReadableDatabase(), clinicDay));
 
         DataMap<Map<String, String>> map = cursor -> {
             Map<String, String> data = new HashMap<>();

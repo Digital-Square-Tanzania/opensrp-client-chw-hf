@@ -24,17 +24,41 @@ import java.util.Date;
 
 public class KvpOtherServiceActivity extends BaseKvpVisitActivity {
 
+    private static final String HISTORY_EDIT = "other_services_history_edit";
+    private static final String SELECTED_VISIT = "other_services_visit_id";
+    private static final String SELECTED_SUBMISSION = "other_services_submission_id";
+    private static final String SELECTED_INSTANT = "other_services_visit_instant";
+
     public static void startKvpOtherServiceActivity(Activity activity, String baseEntityId, Boolean editMode) {
+        activity.startActivity(visitIntent(activity, baseEntityId, editMode));
+    }
+
+    public static void startHistoryEdit(Activity activity, String baseEntityId, String visitId,
+                                        String submissionId, long serviceInstant) {
+        Intent intent = visitIntent(activity, baseEntityId, true);
+        intent.putExtra(HISTORY_EDIT, true);
+        intent.putExtra(SELECTED_VISIT, visitId);
+        intent.putExtra(SELECTED_SUBMISSION, submissionId);
+        intent.putExtra(SELECTED_INSTANT, serviceInstant);
+        activity.startActivity(intent);
+    }
+
+    private static Intent visitIntent(Activity activity, String baseEntityId, Boolean editMode) {
         Intent intent = new Intent(activity, KvpOtherServiceActivity.class);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, baseEntityId);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.EDIT_MODE, editMode);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.PROFILE_TYPE, Constants.PROFILE_TYPES.KVP_PROFILE);
-        activity.startActivity(intent);
+        return intent;
     }
 
     @Override
     protected void registerPresenter() {
-        presenter = new BaseKvpVisitPresenter(memberObject, this, new KvpOtherServiceInteractor(Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT));
+        Intent intent = getIntent();
+        KvpOtherServiceInteractor interactor = intent.getBooleanExtra(HISTORY_EDIT, false)
+                ? new KvpOtherServiceInteractor(intent.getStringExtra(SELECTED_VISIT),
+                        intent.getStringExtra(SELECTED_SUBMISSION), intent.getLongExtra(SELECTED_INSTANT, Long.MIN_VALUE))
+                : new KvpOtherServiceInteractor(Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT);
+        presenter = new BaseKvpVisitPresenter(memberObject, this, interactor);
     }
 
     @Override

@@ -1,6 +1,7 @@
 {
   "count": "1",
   "encounter_type": "PrEP Visit Type",
+  "properties_file_name": "prep_visit_type",
   "entity_id": "",
   "metadata": {
     "start": {
@@ -43,27 +44,27 @@
   },
   "global": {},
   "step1": {
-    "title": "PrEP Visit Type",
+    "title": "{{visit_type}}",
     "fields": [
       {
         "key": "place",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "place",
-        "label": "Place",
+        "label": "{{service_provision_site}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "facility",
-            "text": "Health Facility",
+            "text": "{{facility}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "facility"
           },
           {
             "key": "community_outreach",
-            "text": "Community/Outreach",
+            "text": "{{community_outreach}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "community_outreach"
@@ -71,7 +72,7 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{pregnancy_status_required}}"
         }
       },
       {
@@ -79,34 +80,34 @@
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
         "openmrs_entity_id": "visit_type",
-        "label": "Visit type",
+        "label": "{{visit_type}}",
         "text_color": "#000000",
         "type": "native_radio",
         "options": [
           {
             "key": "new_client",
-            "text": "New client",
+            "text": "{{new_client}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "new_client"
           },
           {
             "key": "returning_client",
-            "text": "Return",
+            "text": "{{returning_client}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "returning_client"
           },
           {
             "key": "transfer_in",
-            "text": "Transfer in",
+            "text": "{{transfer_in}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "transfer_in"
           },
           {
             "key": "visited_another_facility",
-            "text": "Visited another facility (refill/outreach/transit)",
+            "text": "{{visited_another_facility}}",
             "openmrs_entity_parent": "",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "visited_another_facility"
@@ -114,7 +115,43 @@
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{pregnancy_status_required}}"
+        }
+      },
+      {
+        "key": "pregnancy_breastfeeding_status",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "pregnancy_breastfeeding_status",
+        "label": "{{pregnancy_breastfeeding_status}}",
+        "text_color": "#000000",
+        "type": "native_radio",
+        "options": [
+          {
+            "key": "pregnant",
+            "text": "{{pregnant}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "pregnant"
+          },
+          {
+            "key": "not_pregnant_not_breastfeeding",
+            "text": "{{not_pregnant_not_breastfeeding}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "not_pregnant_not_breastfeeding"
+          },
+          {
+            "key": "breastfeeding",
+            "text": "{{breastfeeding}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "breastfeeding"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{pregnancy_status_required}}"
         }
       }
     ]

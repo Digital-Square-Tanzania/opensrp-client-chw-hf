@@ -55,7 +55,7 @@ public class HivstSourceFormSubmissionIdConfigTest {
     }
 
     private static JsonObject readAsset(String relativePath) throws IOException {
-        Path path = Paths.get("opensrp-chw-hf", "src", "main", "assets", relativePath);
+        Path path = Paths.get("src", "main", "assets", relativePath);
         String json = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
         return new JsonParser().parse(json).getAsJsonObject();
     }

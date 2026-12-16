@@ -2,6 +2,7 @@
   "count": "1",
   "encounter_type": "Prep Test Results",
   "entity_id": "",
+  "properties_file_name": "prep_screening",
   "metadata": {
     "start": {
       "openmrs_entity_parent": "",
@@ -59,24 +60,24 @@
         "openmrs_entity": "concept",
         "openmrs_entity_id": "hcv_results",
         "type": "native_radio",
-        "label": "Client HCV test result",
+        "label": "{{prep_hcv_results}}",
         "options": [
           {
-            "key": "positive",
-            "text": "Positive",
-            "openmrs_entity": "concept",
-            "openmrs_entity_id": "positive"
-          },
-          {
             "key": "negative",
-            "text": "Negative",
+            "text": "{{prep_hepatitis_negative}}",
             "openmrs_entity": "concept",
             "openmrs_entity_id": "negative"
+          },
+          {
+            "key": "positive",
+            "text": "{{prep_hepatitis_positive}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "positive"
           }
         ],
         "v_required": {
           "value": "true",
-          "err": "Please select an answer"
+          "err": "{{prep_hepatitis_answer_required}}"
         }
       },
       {
@@ -96,7 +97,7 @@
       {
         "key": "prompt_for_further_management",
         "type": "toaster_notes",
-        "text": "Refer for further management of HCV",
+        "text": "{{prep_hcv_refer_for_management}}",
         "openmrs_entity_id": "prompt_for_further_management",
         "openmrs_entity": "concept",
         "openmrs_entity_parent": "",
