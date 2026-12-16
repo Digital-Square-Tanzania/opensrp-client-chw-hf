@@ -25,7 +25,7 @@ import java.util.TimeZone;
 import static org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture.KNOWN_KIDNEY_DISEASE;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
-/** Applies the follow-up test window to independently verified, dated serum results. */
+/** Applies the follow-up test window to verified results dated by collection or, if undocumented, by save time. */
 public final class PrEPCreatinineReuse {
     public static final String ENABLED = "prep_crcl_reuse_enabled";
     public static final String REQUEST = "prep_crcl_clinician_requested";
@@ -45,8 +45,7 @@ public final class PrEPCreatinineReuse {
         long undatedRecorded = 0;
         boolean ambiguous = false;
         for (State state : PrEPCreatinineSpecimens.results(db, client)) {
-            if (!isEarlier(state, visit, cutoff) || state.resultSource.input == null
-                    || !PrEPScreeningCreatinineResult.isSerum(state.resultSource.input.method)) {
+            if (!isEarlier(state, visit, cutoff) || state.resultSource.input == null) {
                 continue;
             }
             Measurement measurement = PrEPCreatinineRestrictionEvidence.verifiedSpecimenResult(db, state, day);
@@ -75,8 +74,7 @@ public final class PrEPCreatinineReuse {
                              LocalDate day, String revision) {
         SQLiteDatabase db = repository.getReadableDatabase();
         State state = PrEPCreatinineSpecimens.revision(db, client, revision);
-        if (!isEarlier(state, visit, cutoff) || state.resultSource.input == null
-                || !PrEPScreeningCreatinineResult.isSerum(state.resultSource.input.method)) {
+        if (!isEarlier(state, visit, cutoff) || state.resultSource.input == null) {
             return null;
         }
         Measurement result = PrEPCreatinineRestrictionEvidence.verifiedSpecimenResult(db, state, day);
@@ -200,7 +198,7 @@ public final class PrEPCreatinineReuse {
     }
 
     public static String captureTested(boolean recent, String request, String tested) {
-        return recent ? "yes".equals(request) ? "yes" : "" : tested;
+        return recent && !"yes".equals(request) ? "" : tested;
     }
 
     /** Returns whether the prepared and reverified recent result was selected and is below 60. */

@@ -615,7 +615,7 @@ public final class PrEPCreatinineRestrictionEvidence {
             verifyScreeningResult(db, state, previous, recorded);
         }
         return new Measurement(day, source.input, source.visitId, source.submissionId, selected.revision, false,
-                PrEPCreatinineRegistration.recordedResultDay(db, state));
+                day == null ? recorded : day);
     }
 
     private static void verifyOrigin(SQLiteDatabase db, State state) throws JSONException {

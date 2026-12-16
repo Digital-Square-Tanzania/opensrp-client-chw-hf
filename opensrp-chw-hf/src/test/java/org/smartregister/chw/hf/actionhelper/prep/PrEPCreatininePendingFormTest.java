@@ -2243,6 +2243,9 @@ public class PrEPCreatininePendingFormTest {
     private static void captureFreshSerum(KvpJsonWizardFormActivity form, String testQuestion,
                                           LocalDate collectionDay, String raw) throws Exception {
         select(form, testQuestion, "yes");
+        if ("prep_crcl_clinician_requested".equals(testQuestion)) {
+            select(form, "tested_crcl", "yes");
+        }
         select(form, "prep_crcl_collection_documented", "yes");
         PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY, java.time.LocalDate.parse(collectionDay.toString()));
         select(form, GIVEN, "yes");
@@ -2713,12 +2716,13 @@ public class PrEPCreatininePendingFormTest {
             var form = screening.form();
             widget(form, EditText.class, "client_weight", null).setText("35.0");
             select(form, "nephrotoxic_drugs", "no");
-            assertFalse(visibleText(form, warning));
+            assertTrue(visibleText(form, warning));
             select(form, "prep_crcl_clinician_requested", "no");
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(visibleText(form, "47 mL/min"));
             assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
             select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             select(form, GIVEN, "no");
             PrEPScreeningPresentationTest.settle(form);
@@ -3212,6 +3216,15 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue349ResultWithoutSeparateDateUsesCollectionDay() throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        savedResult("without-result-date", today.minusMonths(6), today.minusDays(1), false, "umol_l", "150");
+        try (Screening screening = openIssue348Screening("en", "no")) {
+            assertTrue(visibleText(screening.form(), "47 mL/min on " + today.minusMonths(6).toString("dd-MM-yyyy")));
+        }
+    }
+
+    @Test
     public void issue349RecentLowResultSurvivesScreeningSaveAndReopenWithoutCopyingItsInputs() throws Exception {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         savedIssue349Result("older-high", today.minusMonths(3), "mg_dl", "0.8");
@@ -3225,6 +3238,7 @@ public class PrEPCreatininePendingFormTest {
                     + today.minusMonths(2).toString("dd-MM-yyyy")));
             assertFalse(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
             select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             var collectionDate = widget(form, EditText.class, COLLECTION_DAY, null);
             assertTrue(collectionDate.isShown());
@@ -3300,6 +3314,7 @@ public class PrEPCreatininePendingFormTest {
             var form = screening.form();
             select(form, "nephrotoxic_drugs", "no");
             select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day",
                     java.time.LocalDate.parse(today.minusDays(1).toString()));
@@ -3429,6 +3444,11 @@ public class PrEPCreatininePendingFormTest {
 
     private PrEPCreatinineSpecimens.State savedIssue349Result(String id, LocalDate collectionDay, LocalDate resultDay,
                                                               String unit, String raw, Obs... extra) throws Exception {
+        return savedResult(id, collectionDay, resultDay, true, unit, raw, extra);
+    }
+
+    private PrEPCreatinineSpecimens.State savedResult(String id, LocalDate collectionDay, LocalDate resultDay,
+            boolean includeResultDate, String unit, String raw, Obs... extra) throws Exception {
         long recorded = resultDay.toDateTimeAtStartOfDay(org.joda.time.DateTimeZone.forID("Africa/Dar_es_Salaam"))
                 .plusHours(11).getMillis();
         DateTimeUtils.setCurrentMillisFixed(recorded);
@@ -3443,6 +3463,9 @@ public class PrEPCreatininePendingFormTest {
                 obs(RESULT_DATE, resultDay.toString("dd-MM-yyyy")), obs("prep_crcl_method", method), obs("prep_crcl_serum_unit", unit),
                 obs("prep_crcl_serum_" + unit, raw), obs("prep_crcl_result_age", "28"), obs("prep_crcl_result_sex", "Female"),
                 obs("prep_crcl_canonical_ml_min", clearance), obs("prep_crcl_exact_outcome", outcome)));
+        if (!includeResultDate) {
+            answers.removeIf(obs -> RESULT_DATE.equals(obs.getFormSubmissionField()));
+        }
         answers.addAll(List.of(extra));
         Visit original = draft(id, "returning_client", answers.toArray(new Obs[0]));
         String submission = original.getFormSubmissionId();
@@ -4272,7 +4295,7 @@ public class PrEPCreatininePendingFormTest {
         } else if (today.isAfter(resultDay.plusMonths(6))) {
             resultDay = resultDay.plusDays(1);
         }
-        var prior = savedIssue349Result("normal-history", resultDay.minusDays(1), resultDay, "mg_dl", "0.8");
+        var prior = savedIssue349Result("normal-history", resultDay, resultDay, "mg_dl", "0.8");
         String exactPrior = readFixtureEvent(prior.selection.sourceSubmissionId);
         String staleReminder = "sw".equals(language)
                 ? "Mteja ana kisukari na majibu ya mwisho ya creatinine ni ya zamani: pima serum creatinine kabla ya kumpa PrEP ya vidonge."
@@ -4414,21 +4437,21 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void englishReturningPriorLowUsesTheDocumentedResultBoundary() throws Exception {
-        returningPriorLow("en", ISSUE_352_SCREENING_EN, "Last creatinine result: CrCl 47 mL/min on 06-12-2026");
+        returningPriorLow("en", ISSUE_352_SCREENING_EN, "Last creatinine result: CrCl 47 mL/min on 03-12-2026");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void kiswahiliReturningPriorLowUsesTheDocumentedResultBoundary() throws Exception {
-        returningPriorLow("sw", ISSUE_352_SCREENING_SW, "Majibu ya mwisho ya creatinine: CrCl 47 mL/min tarehe 06-12-2026");
+        returningPriorLow("sw", ISSUE_352_SCREENING_SW, "Majibu ya mwisho ya creatinine: CrCl 47 mL/min tarehe 03-12-2026");
     }
 
     private void returningPriorLow(String language, String warning, String resultLabel) throws Exception {
         var prior = savedIssue349Result("prior-low", LocalDate.parse("2026-12-03"), LocalDate.parse("2026-12-06"),
                 "umol_l", "150");
         String exactPrior = readFixtureEvent(prior.selection.sourceSubmissionId);
-        for (int day : List.of(5, 6, 7)) {
-            boolean recent = day <= 6;
+        for (int day : List.of(2, 3, 4)) {
+            boolean recent = day <= 3;
             clock(String.format(java.util.Locale.ROOT, "2027-12-%02dT10:15:00.550Z", day));
             Visit draft = draft("prior-low-return-" + day, "returning_client");
             long unchanged = totalChanges();
@@ -4442,7 +4465,7 @@ public class PrEPCreatininePendingFormTest {
                 assertEquals(recent, widget(form, RadioButton.class, "prep_crcl_clinician_requested", "no").isShown());
                 assertEquals(!recent, widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
                 assertEquals(recent, visibleText(form, resultLabel));
-                assertFalse(visibleText(form, warning));
+                assertEquals(recent, visibleText(form, warning));
                 if (recent) {
                     select(form, "prep_crcl_clinician_requested", "no");
                     assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
