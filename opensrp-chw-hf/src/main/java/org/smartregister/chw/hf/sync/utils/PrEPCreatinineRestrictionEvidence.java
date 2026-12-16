@@ -102,7 +102,7 @@ public final class PrEPCreatinineRestrictionEvidence {
             this.current = current;
         }
 
-        boolean low() {
+        public boolean low() {
             return "below_60".equals(result.outcome);
         }
     }
@@ -169,6 +169,22 @@ public final class PrEPCreatinineRestrictionEvidence {
                                               LocalDate screeningDay, LocalDate clinicDay) {
         require(details != null && serviceDay != null && screeningDay != null && clinicDay != null
                 && !serviceDay.isAfter(screeningDay) && !screeningDay.isAfter(clinicDay));
+    }
+
+    public static boolean hasRecentClearance(Evidence evidence, VisitRepository repository, Visit visit,
+                                             LocalDate day, boolean diabetesTreatment) {
+        Measurement result = evidence.numericKidneyEvidence;
+        if (result == null || result.low()) {
+            return false;
+        }
+        if (result.current && (result.resultDay == null || day.equals(result.resultDay))) {
+            // A result captured on this Screening may not carry a separate result date.
+            return true;
+        }
+        boolean diabetic = diabetesTreatment || evidence.qualifyingDiabetesEvidence != null
+                || PrEPCreatinineReuse.earlierDiabetes(repository, visit.getBaseEntityId(), visit.getVisitId(),
+                        org.joda.time.DateTimeUtils.currentTimeMillis());
+        return PrEPCreatinineReuse.recent(PrEPCreatinineReuse.window(result, day), diabetic);
     }
 
     private static Evidence serumEvidence(VisitRepository repository, Visit selectedDraft, Answers answers,
@@ -343,6 +359,19 @@ public final class PrEPCreatinineRestrictionEvidence {
                 || low && ("single".equals(mode) || "no".equals(answer(fields, DOCUMENTED))));
         Set<Reason> reasons = EnumSet.noneOf(Reason.class);
         unresolved |= !outcome.isEmpty() && !hasCurrent;
+        String treatment = "already_has_diabetes".equals(diabetes) ? "diabetes_treatment_known"
+                : "screened".equals(diabetes) && "positive".equals(PrEPScreeningDiabetes.screenedResult(
+                        glucose, global.optString(PrEPScreeningDiabetes.RECORDED_SCREENED_GLUCOSE)))
+                        ? "diabetes_treatment_new" : null;
+        if (treatment != null && Reason.DIABETES_TREATMENT.matches(answer(fields, treatment))) {
+            reasons.add(Reason.DIABETES_TREATMENT);
+        }
+        boolean reuse = recent && !"yes".equals(request) && !"single".equals(mode);
+        if ((hasCurrent && low) || (reuse && global.optBoolean("prep_crcl_prior_low"))) {
+            reasons.add(Reason.LOW_CLEARANCE);
+        } else if ((hasCurrent && !low) || reuse) {
+            reasons.add(Reason.VALID_CLEARANCE);
+        }
         if (!serumScreening && (PrEPScreeningKidneyTreatment.hasKnownDisease(kidney)
                 || (hasCurrent ? low : !unresolved && history.optBoolean("low")))) {
             reasons.add(Reason.KIDNEY_DISEASE);

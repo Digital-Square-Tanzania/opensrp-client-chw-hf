@@ -36,8 +36,21 @@ public final class PrEPOralSupply {
                 answer(card, ROUTE), answer(card, DRUG), answer(card, PrEPLenStockOut.STOCK));
     }
 
+    public static boolean usesNonOralWindow(Event event) {
+        return event != null && event.getDetails() != null && "v2".equals(event.getDetails().get(VERSION));
+    }
+
     public static boolean usesWindow(Event event) {
-        return event != null && event.getDetails() != null && "v1".equals(event.getDetails().get(VERSION));
+        String version = event == null || event.getDetails() == null ? null : event.getDetails().get(VERSION);
+        return "v1".equals(version) || "v2".equals(version);
+    }
+
+    public static boolean schedulesInInitiation(Event card) {
+        if (!PrEPDispensing.isDispensing(card) || PrEPLenStockOut.claimsNoSupply(card)) {
+            return false;
+        }
+        String drug = PrEPDispensing.clinicalMedicine(answer(card, DRUG));
+        return "tdf_ftc".equals(drug) || PrEPDispensing.LEN.equals(drug) || "other_drugs".equals(drug);
     }
 
     public static boolean continuing(Event card) {
@@ -56,8 +69,15 @@ public final class PrEPOralSupply {
     }
 
     public static PrEPAppointmentWindow window(Event event, LocalDate clinicDay) {
-        return applies(event) ? window(clinicDay, answer(event, DATE), answer(event, DAYS),
-                continuing(event) ? pillsLeft(answer(event, LEFT)) : 0) : null;
+        if (!schedulesInInitiation(event)) {
+            return null;
+        }
+        if (!"tdf_ftc".equals(answer(event, DRUG))) {
+            return PrEPAppointmentWindow.fromNonOralSupply(PrEPScreeningHivHistory.parseFormDate(answer(event, DATE)),
+                    clinicDay, answer(event, DAYS), answer(event, DRUG));
+        }
+        return window(clinicDay, answer(event, DATE), answer(event, DAYS),
+                applies(event) && continuing(event) ? pillsLeft(answer(event, LEFT)) : 0);
     }
 
     public static PrEPAppointmentWindow window(LocalDate clinicDay, String dispensingDate, String days, int left) {
@@ -68,12 +88,12 @@ public final class PrEPOralSupply {
     public static void prepareSave(Event target, Event card, JSONObject prepared, LocalDate clinicDay)
             throws JSONException {
         boolean oral = prepared.getJSONObject("global").optBoolean(ENABLED) && applies(card);
-        if (oral) {
+        if (prepared.getJSONObject("global").optBoolean(ENABLED) && schedulesInInitiation(card)) {
             PrEPAppointmentWindow window = window(card, clinicDay);
             if (window == null || !window.allows(PrEPScreeningHivHistory.parseFormDate(answer(card, DATE_FIELD)))) {
-                throw new IllegalArgumentException("Invalid oral PrEP dispensing date, supply or appointment");
+                throw new IllegalArgumentException("Invalid PrEP dispensing date, supply or appointment");
             }
-            target.addDetails(VERSION, "v1");
+            target.addDetails(VERSION, oral ? "v1" : "v2");
         } else {
             clearWindow(target);
         }

@@ -10,8 +10,8 @@ import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTe
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.select;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPPreferredTypeFormTest.widget;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationRestrictionNotice.SCREENING_NOTICE;
-import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction.Reason.DIABETES_WITHOUT_QUALIFYING_CLEARANCE;
-import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction.Reason.KIDNEY_DISEASE;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction.Reason.DIABETES_TREATMENT;
+import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction.Reason.HYPERTENSION_TREATMENT;
 
 import android.app.Application;
 import android.content.ClipData;
@@ -494,16 +494,16 @@ public class PrEPScreeningPresentationTest {
             assertTrue(PrEPScreeningStiPrefill.addReviewNotice(form, app));
             assertTrue(PrEPScreeningStiPrefill.addReviewNotice(form, app));
             PrEPInitiationRestrictionNotice.appendAcceptedScreening(form,
-                    Set.of(DIABETES_WITHOUT_QUALIFYING_CLEARANCE, KIDNEY_DISEASE), app);
+                    Set.of(DIABETES_TREATMENT, HYPERTENSION_TREATMENT), app);
             boolean sw = "sw".equals(language);
             String prefill = sw
                     ? "Baadhi ya majibu yamejazwa kutoka taarifa zilizokwisha rekodiwa. Yahakiki na ubadilishe kama inahitajika."
                     : "Some answers were filled in from information already recorded. Check them and change if needed.";
             String guidance = sw
-                    ? "PrEP ya sindano tu (si ya vidonge):\nugonjwa wa figo (CrCl chini ya 60 mL/min au ugonjwa unaojulikana)"
-                            + "\nkisukari bila majibu ya Creatinine Clearance ya 60 mL/min au zaidi"
-                    : "Injectable PrEP only (not oral):\nkidney disease (CrCl below 60 mL/min or known)"
-                            + "\ndiabetes without a creatinine clearance result of 60 mL/min or above";
+                    ? "Hayuko kwenye matibabu ya kisukari: pima kreatinini kabla ya PrEP ya vidonge.\n"
+                            + "Hayuko kwenye matibabu ya shinikizo la damu: pima kreatinini kabla ya PrEP ya vidonge."
+                    : "Not on diabetes treatment: check creatinine before oral PrEP.\n"
+                            + "Not on BP treatment: check creatinine before oral PrEP.";
             String generic = sw ? "Mteja huyu hastahili kupewa PrEP." : "This client is ineligible for PrEP";
             String acute = sw ? "Hastahili: dalili za maambukizi mapya ya VVU"
                     : "Not eligible: symptoms of acute HIV infection";
@@ -515,14 +515,14 @@ public class PrEPScreeningPresentationTest {
                 answerOrdinaryEligibility(activity);
                 assertInfoNotice(activity, "prompt_for_prep_eligibility",
                         sw ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
-                assertInfoNotice(activity, guidance);
+                assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 select(activity, "acute_hiv", "yes");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility_acute_hiv", acute);
                 select(activity, "acute_hiv", "no");
                 settle(activity);
-                assertInfoNotice(activity, guidance);
+                assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 enter(activity, "client_weight", "34.9");
                 settle(activity);
@@ -538,7 +538,7 @@ public class PrEPScreeningPresentationTest {
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
                 answerOrdinaryEligibility(activity);
-                assertInfoNotice(activity, guidance);
+                assertWarningNotice(activity, SCREENING_NOTICE, guidance);
             }
         }
     }
@@ -550,7 +550,7 @@ public class PrEPScreeningPresentationTest {
             JSONObject form = screening(language);
             JSONObject global = form.getJSONObject("global");
             global.put("prep_part17_initial_screening", true).put("prep_part17_age_under_15", false);
-            var reasons = Set.of(KIDNEY_DISEASE, DIABETES_WITHOUT_QUALIFYING_CLEARANCE);
+            var reasons = Set.of(HYPERTENSION_TREATMENT, DIABETES_TREATMENT);
             Application app = RuntimeEnvironment.getApplication();
             PrEPInitiationRestrictionNotice.appendAcceptedScreening(form, reasons, app);
             String guidance = PrEPInitiationRestrictionNotice.acceptedScreeningMessage(reasons, app);
@@ -562,7 +562,7 @@ public class PrEPScreeningPresentationTest {
                 enter(activity, "client_weight", "60");
                 select(activity, "acute_hiv", "no");
                 settle(activity);
-                assertInfoNotice(activity, guidance);
+                assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 enter(activity, "client_weight", "34.9");
                 select(activity, "acute_hiv", "yes");
@@ -577,7 +577,7 @@ public class PrEPScreeningPresentationTest {
                         : "Not eligible: symptoms of acute HIV infection");
                 select(activity, "acute_hiv", "no");
                 settle(activity);
-                assertInfoNotice(activity, guidance);
+                assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 select(activity, "prep_hiv_result", "indeterminate");
                 settle(activity);

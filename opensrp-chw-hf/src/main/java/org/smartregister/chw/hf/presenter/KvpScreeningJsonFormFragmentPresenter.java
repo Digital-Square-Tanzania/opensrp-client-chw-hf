@@ -284,10 +284,10 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
 
         JsonFormInteractor formInteractor = getInteractor();
         JSONObject global = formFragment.getJsonApi().getmJSONObject().optJSONObject("global");
-        boolean oralSupplyDetails = isPrEPInitiationChecklistStep() && global != null
+        boolean supplyDetails = "step2".equals(mStepName) && global != null
                 && global.optBoolean(PrEPOralSupply.ENABLED);
         boolean lenHistory = "step2".equals(mStepName) && global != null && global.has(PrEPLenHistoryAppointment.SERVICE_DAY);
-        if (oralSupplyDetails || lenHistory) {
+        if (supplyDetails || lenHistory) {
             Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
             ResourceBundle copy = ResourceBundle.getBundle("prep_initiation", locale);
             formInteractor = new JsonFormInteractor(formInteractor.map);
@@ -304,19 +304,19 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         final JsonFormInteractor stepInteractor = formInteractor;
         try {
             mStepDetails = new JSONObject(step.toString());
-            if (isPrEPInitiationChecklistStep()) {
+            if (isPrEPInitiationChecklistStep() || supplyDetails) {
                 // Keep native required and numeric validation. Apply regimen-specific bounds to the mounted inputs.
                 JSONArray fields = mStepDetails.getJSONArray(FIELDS);
                 JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DAYS).remove("v_regex");
                 JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.PILLS).remove(V_MAX);
-                if (oralSupplyDetails) {
+                if (supplyDetails) {
                     JSONObject date = JsonFormUtils.getFieldJSONObject(fields, PrEPDispensing.DATE);
                     String clinicDay = global.getString(PrEPSuppliedAppointment.CLINIC_DAY);
                     date.put("max_date", clinicDay);
                     if (date.optString(VALUE).isEmpty()) {
                         date.put(VALUE, clinicDay);
                     }
-                    // The oral picker and mounted validator use the same live window as Save.
+                    // The appointment picker and mounted validator use the same live window as Save.
                     JsonFormUtils.getFieldJSONObject(fields, PrEPSuppliedAppointment.DATE_FIELD).remove("constraints");
                 }
             }
@@ -360,7 +360,7 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                                     });
                                 }
                             }
-                            if (isPrEPInitiationChecklistStep() || lenHistory) {
+                            if (isPrEPInitiationChecklistStep() || supplyDetails || lenHistory) {
                                 formFragment.getJsonApi().getAppExecutors().mainThread().execute(() -> {
                                     if (getView() != null && !cleanupAndExit) {
                                         if (lenHistory) {

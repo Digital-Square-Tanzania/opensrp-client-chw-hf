@@ -57,16 +57,25 @@ public class PrEPActualDatePicker extends DatePickerFactory {
         dialog.setContext(context);
         dialog.setOnDateSetListener((view, year, month, day) -> {
             LocalDate selected = new LocalDate(year, month + 1, day);
-            if (selected.isAfter(latestDay())) {
-                validator.rejectedAttempt = true;
-                input.setError(futureError);
-                return;
+            LocalDate today = latestDay();
+            if (selected.isAfter(today)) {
+                if (!PrEPDispensing.DATE.equals(field)) {
+                    validator.rejectedAttempt = true;
+                    input.setError(futureError);
+                    return;
+                }
+                android.widget.Toast.makeText(context, futureError, android.widget.Toast.LENGTH_SHORT).show();
+                selected = today;
             }
             String value = PrEPSuppliedAppointment.format(selected);
             String displayFormat = Form.getDatePickerDisplayFormat();
             input.setTag(R.id.locale_independent_value, value);
-            input.setText(displayFormat == null || displayFormat.isEmpty() ? value
-                    : Utils.formatDateToPattern(value, "dd-MM-yyyy", displayFormat));
+            String display = displayFormat == null || displayFormat.isEmpty() ? value
+                    : Utils.formatDateToPattern(value, "dd-MM-yyyy", displayFormat);
+            validator.rejectedAttempt = false;
+            if (!display.contentEquals(input.getText())) {
+                input.setText(display);
+            }
             input.setError(null);
         });
         return dialog;

@@ -88,6 +88,7 @@ public class PrEPScreeningGlucoseFormTest {
             settle(activity);
             EditText input = widget(activity, EditText.class, SCREENED, null);
             assertTrue(input.isShown() && input.isEnabled());
+            assertEquals(0, ((com.rengwuxian.materialedittext.MaterialEditText) input).getMaxCharacters());
             assertTrue(input.getHint().toString().contains("mmol/L"));
             assertFalse(widget(activity, EditText.class, KNOWN, null).isShown());
 

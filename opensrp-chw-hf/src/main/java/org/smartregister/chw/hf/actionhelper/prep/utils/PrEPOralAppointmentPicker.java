@@ -24,7 +24,7 @@ import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.function.Consumer;
 
-/** Month picker for the ordinary oral PrEP appointment field. Other dates use Native Form. */
+/** Month picker for the ordinary PrEP appointment field. Other dates use Native Form. */
 public final class PrEPOralAppointmentPicker extends PrEPActualDatePicker {
     private final JsonApi api;
     private final Locale locale;

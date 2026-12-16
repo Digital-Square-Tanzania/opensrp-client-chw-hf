@@ -55,8 +55,19 @@ public final class PrEPScreeningPriorSupply {
 
         final LocalDate dueDate;
 
+        private final LocalDate injectionDay;
+
         private Result(LocalDate dueDate) {
+            this(dueDate, null);
+        }
+
+        private Result(LocalDate dueDate, LocalDate injectionDay) {
             this.dueDate = dueDate;
+            this.injectionDay = injectionDay;
+        }
+
+        public boolean requiresLenRestart(LocalDate today) {
+            return injectionDay != null && today.isAfter(injectionDay.plusWeeks(28));
         }
 
         public LocalDate requiredFrom() {
@@ -479,7 +490,7 @@ public final class PrEPScreeningPriorSupply {
             if (!consistentMedicine || (restartStatus != null && !status.equals(restartStatus))) {
                 return Result.UNRESOLVED;
             }
-            return verifiedTiming(values.get(DISPENSING_DATE), values.get(DAYS), submittedOn);
+            return verifiedSupply(drug, values.get(DISPENSING_DATE), values.get(DAYS), submittedOn);
         }
     }
 
@@ -506,6 +517,16 @@ public final class PrEPScreeningPriorSupply {
         return (DRUG.equals(key) || DISPENSING_DATE.equals(key) || DAYS.equals(key) || ROUTE.equals(key)) && obs != null
                 && key.equals(obs.getFormSubmissionField()) && key.equals(obs.getFieldCode())
                 && "concept".equals(obs.getFieldType());
+    }
+
+    // Only the latest confirmed dispensing can trigger a restart. Later bridging replaces this evidence.
+    static Result verifiedSupply(String drug, String date, String days, LocalDate submittedOn) {
+        Result timing = verifiedTiming(date, days, submittedOn);
+        if (timing.dueDate != null && PrEPDispensing.LEN.equals(drug)
+                && timestamp(days) == PrEPDispensing.LEN_INJECTION_DAYS) {
+            return new Result(timing.dueDate, PrEPScreeningHivHistory.parseFormDate(date));
+        }
+        return timing;
     }
 
     static Result verifiedTiming(String actualDate, String daysSupplied, LocalDate submittedOn) {

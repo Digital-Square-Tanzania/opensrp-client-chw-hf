@@ -24,6 +24,7 @@ public final class PrEPDispensing {
     public static final String HISTORY_FORM = "prep_history_dispensing";
     public static final String DRUG = "prep_drug_offered";
     public static final String OTHER_DRUG = "other_prep_drug_offered";
+    public static final int LEN_INJECTION_DAYS = 180;
     public static final String LEN = "len";
     public static final String LEGACY_INJECTABLE = "injectable";
     public static final String DATE = "prep_dispensing_date";

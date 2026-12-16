@@ -101,17 +101,17 @@ description: step2_next_visit_date
 priority: 1
 condition: "step1_prep_status != '' && step1_prep_status != 'discontinued_quit' && step1_prep_status != 'not_initiated'
             && (global_prep_supplied_appointment_day == '' || (global_prep_oral_supply_window == true
-                && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'))
+                && step2_prep_drug_offered != ''))
             && step2_prep_len_stock_out != 'yes'"
 actions:
   - "isRelevant = true "
 ---
 name: step2_prep_oral_appointment_empty_days
-description: Show next-visit help before oral days are entered
+description: Show next-visit help before supply days are entered
 priority: 1
 condition: "global_prep_oral_supply_window == true
             && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')
-            && step2_prep_preferred_type == 'oral_prep' && step2_prep_drug_offered == 'tdf_ftc'
+            && step2_prep_drug_offered != ''
             && step2_prep_len_stock_out != 'yes' && step2_prep_days_supplied == ''"
 actions:
   - "isRelevant = true "
@@ -164,6 +164,14 @@ priority: 1
 condition: "step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start'"
 actions:
   - "isRelevant = true "
+---
+name: step2_prep_treatment_notice
+description: Non-blocking treatment advice for oral PrEP
+priority: 1
+condition: "global_prep_treatment_advice && step2_prep_preferred_type == 'oral_prep'
+            && (step1_prep_status == 'initiated' || step1_prep_status == 'continuing' || step1_prep_status == 're_start')"
+actions:
+  - "isRelevant = true"
 ---
 name: step2_prep_crcl_initiation_low_clearance
 description: Explain the restricted route where PrEP route is asked

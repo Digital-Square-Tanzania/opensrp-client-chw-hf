@@ -19,6 +19,7 @@ import static org.smartregister.chw.hf.utils.JsonFormUtils.getFieldJSONObject;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,6 +27,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
 
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
@@ -419,6 +422,7 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
             return;
         }
         Object address = view.getTag(R.id.address);
+        configurePrEPInput((MaterialEditText) view);
         PrEPBloodPressureInput.bind(this, (MaterialEditText) view);
         if (!isPrEPScreeningSerumForm()) {
             return;
@@ -430,6 +434,39 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         } else if (("step1:" + PrEPScreeningCreatinineResult.rawField("mg_dl")).equals(address)) {
             bindSerumReading((MaterialEditText) view, "mg_dl");
         }
+    }
+
+    private void configurePrEPInput(MaterialEditText input) {
+        String encounter = getmJSONObject().optString(ENCOUNTER_TYPE);
+        if (!"PrEP Screening".equals(encounter) && !"PrEP Initiation".equals(encounter)) {
+            return;
+        }
+        if ((input.getInputType() & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER) {
+            // Length filters and Native Form validators are independent of the visual counter.
+            input.setMaxCharacters(0);
+            input.setMinCharacters(0);
+        }
+        // Keep the full translated question and required marker in the same relevance-controlled row.
+        if (!"PrEP Initiation".equals(encounter) || !String.valueOf(input.getTag(R.id.address)).startsWith("step2:")
+                || android.text.TextUtils.isEmpty(input.getHint()) || !(input.getParent() instanceof RelativeLayout)) {
+            return;
+        }
+        RelativeLayout row = (RelativeLayout) input.getParent();
+        TextView caption = new TextView(this);
+        caption.setId(View.generateViewId());
+        caption.setLabelFor(input.getId());
+        caption.setText(input.getHint());
+        caption.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, input.getTextSize());
+        caption.setTextColor(input.getTextColors());
+        caption.setPaddingRelative(input.getPaddingStart(), 0, input.getPaddingEnd(), 0);
+        row.addView(caption, 0, new RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.WRAP_CONTENT));
+        RelativeLayout.LayoutParams params = (RelativeLayout.LayoutParams) input.getLayoutParams();
+        params.removeRule(RelativeLayout.ALIGN_PARENT_TOP);
+        params.addRule(RelativeLayout.BELOW, caption.getId());
+        input.setLayoutParams(params);
+        input.setFloatingLabel(MaterialEditText.FLOATING_LABEL_NONE);
+        input.setHint("");
     }
 
     private void bindCollectionDay(MaterialEditText date) {

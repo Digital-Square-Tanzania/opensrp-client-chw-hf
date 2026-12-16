@@ -83,7 +83,8 @@ public class PrEPStoppingReasonsFormTest {
                 tap(activity, "others");
                 EditText other = widget(activity, EditText.class, OTHER, null);
                 assertTrue(other.isShown());
-                assertTrue(other.getHint().toString().startsWith("sw".equals(language)
+                var label = (android.widget.TextView) ((android.view.ViewGroup) other.getParent()).getChildAt(0);
+                assertTrue(label.getText().toString().startsWith("sw".equals(language)
                         ? "Andika sababu nyingine ya kuacha" : "Specify the other reason for stopping"));
                 JsonFormFragment fragment = (JsonFormFragment) activity.getSupportFragmentManager()
                         .findFragmentById(R.id.container);
