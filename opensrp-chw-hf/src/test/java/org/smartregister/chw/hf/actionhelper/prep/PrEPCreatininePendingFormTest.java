@@ -227,12 +227,12 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void ucsw452KnownUnverifiedAt11_1() throws Exception {
-        glucoseSubmit("already_has_diabetes", "11.1", "unverified", false, null, "en");
+        glucoseSubmit("already_has_diabetes", "11.1", "unverified", true, "referred", "en");
     }
 
     @Test
     public void ucsw452KnownUnverifiedAt11_0() throws Exception {
-        glucoseSubmit("already_has_diabetes", "11.0", "unverified", false, null, "sw");
+        glucoseSubmit("already_has_diabetes", "11.0", "unverified", true, null, "sw");
     }
 
     @Test
@@ -312,6 +312,10 @@ public class PrEPCreatininePendingFormTest {
             reading.setText(glucose);
             settleGlucoseRules(form);
             assertEquals(scenario, treatmentShown, widget(form, View.class, branch, null).isShown());
+            if (known && "unverified".equals(evidence)) {
+                assertEquals(5, field(form.getmJSONObject(), branch).getJSONArray("options").length());
+                assertNull(field(form.getmJSONObject(), "diabetes_unverified_treatment"));
+            }
             assertEquals(aboveThreshold,
                     widget(form, View.class, "diabetes_high", null).isShown());
             if (treatment != null) {
@@ -352,9 +356,7 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(status, field(returned, "diabetes_screening").getString("value"));
             assertEquals(glucose, field(returned, readingKey).getString("value"));
             var canonical = field(returned, "diabetes_treatment");
-            if ("unverified".equals(evidence)) {
-                assertNull(canonical);
-            } else if (treatment != null) {
+            if (treatment != null) {
                 assertEquals(treatment, canonical.getString("value"));
             }
             screening.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
@@ -377,7 +379,7 @@ public class PrEPCreatininePendingFormTest {
         String key = PrEPDiabetesScreening.HIDDEN_TREATMENT_EVIDENCE;
         JSONObject snapshot = new JSONObject(saved.getJson());
         JSONObject eventDetails = snapshot.getJSONObject("details");
-        boolean intentionallyHidden = "unverified".equals(evidence) && (known || aboveThreshold);
+        boolean intentionallyHidden = "unverified".equals(evidence) && !known && aboveThreshold;
         if (intentionallyHidden) {
             String expected = status + "|" + glucose;
             assertEquals(expected, eventDetails.getString(key));

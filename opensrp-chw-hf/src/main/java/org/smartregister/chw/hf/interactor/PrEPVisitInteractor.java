@@ -1465,7 +1465,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 JSONObject returned = new JSONObject(card.savedForm);
-                diabetesTreatmentHidden = !historyEdit && PrEPScreeningDiabetes.treatmentHiddenByHistory(prepared);
+                diabetesTreatmentHidden = !historyEdit && PrEPScreeningDiabetes.treatmentHiddenByHistory(prepared)
+                        && !"already_has_diabetes".equals(singleAnswer(savedCard, PrEPDiabetesScreening.STATUS));
                 if (!historyEdit && !positiveScreening) {
                     PrEPScreeningDiabetes.verifyLegacyHighSave(prepared, returned, visitRepository(),
                             previous, retained, now.getTime());

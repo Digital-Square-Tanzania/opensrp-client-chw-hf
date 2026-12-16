@@ -95,7 +95,8 @@ public final class PrEPScreeningDiabetes {
                 status, glucose, details, historicalHold, asOf);
         global.put(RECORDED_SCREENED_GLUCOSE, recordedGlucose);
         if (hold != null || historicalHold) {
-            holdTreatment(fields, global, historicalHold ? HOLD_UNVERIFIED : hold);
+            global.put(EVIDENCE, historicalHold ? HOLD_UNVERIFIED : hold);
+            restoreKnownTreatment(fields, details, status);
             return;
         }
 
@@ -290,9 +291,12 @@ public final class PrEPScreeningDiabetes {
         return PrEPScreeningLegacyEvidence.inEvent(json, clientId, visitId, submissionId, rows, LEGACY, LEGACY_CODES);
     }
 
-    private static void holdTreatment(JSONArray fields, JSONObject global, String evidence) throws JSONException {
-        global.put(EVIDENCE, evidence);
-        removeField(fields, TREATMENT);
+    private static void restoreKnownTreatment(JSONArray fields, Map<String, List<VisitDetail>> details,
+                                              String status) throws JSONException {
+        String saved = savedValue(details, TREATMENT);
+        if (KNOWN.equals(status) && CODES.containsKey(saved)) {
+            getFieldJSONObject(fields, TREATMENT + "_known").put(VALUE, saved);
+        }
     }
 
     /** Uses the history decision from the prepared card supplied by the visit activity. */
@@ -300,8 +304,7 @@ public final class PrEPScreeningDiabetes {
         JSONObject global = prepared.getJSONObject("global");
         String evidence = global.optString(EVIDENCE);
         return "ordinary".equals(global.optString(MODE))
-                && (HOLD_UNVERIFIED.equals(evidence) || "legacy".equals(evidence))
-                && getFieldJSONObject(prepared.getJSONObject("step1").getJSONArray("fields"), TREATMENT) == null;
+                && (HOLD_UNVERIFIED.equals(evidence) || "legacy".equals(evidence));
     }
 
     private static String savedValue(Map<String, List<VisitDetail>> details, String key) {

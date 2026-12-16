@@ -153,21 +153,7 @@ actions:
 name: step1_diabetes_treatment_known
 description: offer verified treatment choices for known diabetes
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && ((global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && step1_diabetes_screening == 'already_has_diabetes')"
-actions:
-  - "isRelevant = true"
----
-name: step1_diabetes_legacy_treatment
-description: explain why a legacy answer holds treatment choices
-priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_prep_diabetes_evidence == 'legacy' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive')))"
-actions:
-  - "isRelevant = true"
----
-name: step1_diabetes_unverified_treatment
-description: explain why unverified evidence holds treatment choices
-priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_prep_diabetes_evidence == 'unverified' && (step1_diabetes_screening == 'already_has_diabetes' || (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive')))"
+condition: "step1_prep_hiv_result != 'positive' && (step1_diabetes_screening == 'already_has_diabetes')"
 actions:
   - "isRelevant = true"
 ---
@@ -242,21 +228,7 @@ actions:
 name: step1_hypertension_treatment_known
 description: offer the verified treatment choices for known hypertension
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && ((global_prep_hypertension_evidence == 'no_history' || global_prep_hypertension_evidence == 'verified') && step1_hypertension_screening == 'already_has_hypertension')"
-actions:
-  - "isRelevant = true"
----
-name: step1_hypertension_legacy_treatment
-description: hold the treatment transition for an ambiguous legacy answer
-priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_prep_hypertension_evidence == 'legacy' && (step1_hypertension_screening == 'already_has_hypertension' || (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHypertension.screenedResult(step1_hypertension_systolic_screened, step1_hypertension_diastolic_screened) == 'high')))"
-actions:
-  - "isRelevant = true"
----
-name: step1_hypertension_unverified_treatment
-description: hold the treatment transition for unverified evidence
-priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_prep_hypertension_evidence == 'unverified' && (step1_hypertension_screening == 'already_has_hypertension' || (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHypertension.screenedResult(step1_hypertension_systolic_screened, step1_hypertension_diastolic_screened) == 'high')))"
+condition: "step1_prep_hiv_result != 'positive' && (step1_hypertension_screening == 'already_has_hypertension')"
 actions:
   - "isRelevant = true"
 ---

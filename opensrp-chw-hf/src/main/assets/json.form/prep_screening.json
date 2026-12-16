@@ -762,38 +762,6 @@
         }
       },
       {
-        "key": "diabetes_legacy_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_diabetes_legacy_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
-        "key": "diabetes_unverified_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_diabetes_unverified_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
         "key": "diabetes_treatment",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1159,38 +1127,6 @@
           "value": "true",
           "err": "{{prep_hypertension_answer_required}}"
         }
-      },
-      {
-        "key": "hypertension_legacy_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_hypertension_legacy_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
-        "key": "hypertension_unverified_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_hypertension_unverified_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
       },
       {
         "key": "hypertension_systolic",

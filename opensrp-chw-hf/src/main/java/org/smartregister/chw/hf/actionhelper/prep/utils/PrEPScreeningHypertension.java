@@ -66,18 +66,14 @@ public final class PrEPScreeningHypertension {
         restoreReading(fields, details, status, DIASTOLIC);
         String hold = PrEPScreeningLegacyEvidence.currentHold(visits, clientId, visitId, submissionId,
                 details == null ? null : details.get(LEGACY), LEGACY, LEGACY_CODES);
-        if (hold != null) {
-            global.put(EVIDENCE, hold);
-            removeField(fields, TREATMENT);
-            return;
-        }
-
-        Result result = PrEPScreeningTreatmentHistory.select(visits, clientId, visitId, submissionId, asOf,
-                ConditionContext.NEWLY_DETECTED, TREATMENT_FIELD);
-        if (result.evidence == EvidenceState.UNVERIFIED) {
-            global.put(EVIDENCE, "unverified");
-            // A withheld transition cannot replace a previously saved treatment observation.
-            removeField(fields, TREATMENT);
+        Result result = hold == null ? PrEPScreeningTreatmentHistory.select(visits, clientId, visitId, submissionId,
+                asOf, ConditionContext.NEWLY_DETECTED, TREATMENT_FIELD) : null;
+        if (hold != null || result.evidence == EvidenceState.UNVERIFIED) {
+            global.put(EVIDENCE, hold == null ? "unverified" : hold);
+            String saved = savedValue(details, TREATMENT);
+            if ("already_has_hypertension".equals(status) && CODES.containsKey(saved)) {
+                getFieldJSONObject(fields, KNOWN_TREATMENT).put("value", saved);
+            }
             return;
         }
 
@@ -130,10 +126,11 @@ public final class PrEPScreeningHypertension {
             return null;
         }
         String evidence = global.optString(EVIDENCE);
-        if (!"no_history".equals(evidence) && !"verified".equals(evidence)) {
+        JSONArray fields = form.optJSONObject("step1").optJSONArray("fields");
+        if (!"already_has_hypertension".equals(formValue(fields, STATUS))
+                && !"no_history".equals(evidence) && !"verified".equals(evidence)) {
             return null;
         }
-        JSONArray fields = form.optJSONObject("step1").optJSONArray("fields");
         String key = treatmentBranch(formValue(fields, STATUS), formValue(fields, SYSTOLIC + "_screened"),
                 formValue(fields, DIASTOLIC + "_screened"));
         JSONObject branch = key == null ? null : getFieldJSONObject(fields, key);
