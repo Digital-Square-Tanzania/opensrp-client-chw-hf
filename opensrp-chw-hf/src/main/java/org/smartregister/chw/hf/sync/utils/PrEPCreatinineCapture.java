@@ -275,6 +275,13 @@ public final class PrEPCreatinineCapture {
                     || ("no_disease".equals(kidney) || "treated".equals(kidney)) && "no".equals(nephrotoxicDrugs));
     }
 
+    public static void clearScreeningFields(Set<String> changed) {
+        changed.addAll(RESULT_INPUTS);
+        changed.addAll(List.of(CAPTURE, TARGET, OUTCOME, CLEARANCE, RESULT_AGE, RESULT_SEX, RESULT_WEIGHT,
+                RESULT_DATE, PrEPCreatinineReuse.REUSED, PrEPCreatinineLoss.LOST, PrEPCreatinineLoss.REPLACE,
+                PrEPCreatinineLoss.DAY, "crcl_results"));
+    }
+
     public static void prepareSave(Event card, JSONObject prepared, Set<String> changed, LocalDate clinicDay,
                                    SQLiteDatabase db) throws JSONException {
         JSONObject global = prepared.getJSONObject("global");

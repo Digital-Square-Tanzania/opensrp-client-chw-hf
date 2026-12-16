@@ -1419,11 +1419,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (savedCard == null) {
                 throw new IllegalArgumentException("The PrEP card could not be converted");
             }
+            boolean positiveScreening = !historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
+                    && confirmedHivPositive(savedCard);
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 JSONObject returned = new JSONObject(card.savedForm);
                 diabetesTreatmentHidden = !historyEdit && PrEPScreeningDiabetes.treatmentHiddenByHistory(prepared);
-                if (!historyEdit) {
+                if (!historyEdit && !positiveScreening) {
                     PrEPScreeningDiabetes.verifyLegacyHighSave(prepared, returned, visitRepository(),
                             previous, retained, now.getTime());
                 }
@@ -1433,7 +1435,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
                 PrEPScreeningWeightCriterion.Result weight = PrEPScreeningWeightCriterion.evaluate(
                         singleAnswer(savedCard, PrEPScreeningWeightCriterion.FIELD));
-                if (weight == PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID) {
+                if (!positiveScreening && weight == PrEPScreeningWeightCriterion.Result.UNAVAILABLE_OR_INVALID) {
                     throw new IllegalArgumentException("PrEP Screening requires a valid measured weight");
                 }
                 if (weight == PrEPScreeningWeightCriterion.Result.FAILS_WEIGHT) {
@@ -1461,9 +1463,13 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             repository, facilityDay, clinicDay, completed);
                 }
                 Event destination = event == null ? savedCard : event;
-                PrEPScreeningHepatitis.retainLinks(destination, savedCard, prepared, returned);
-                if (!historyEdit) {
-                    PrEPScreeningHepatitis.retainCarriedAnswers(destination, savedCard, prepared);
+                if (positiveScreening) {
+                    PrEPScreeningHepatitis.clearScreeningLinks(destination);
+                } else {
+                    PrEPScreeningHepatitis.retainLinks(destination, savedCard, prepared, returned);
+                    if (!historyEdit) {
+                        PrEPScreeningHepatitis.retainCarriedAnswers(destination, savedCard, prepared);
+                    }
                 }
                 if (!historyEdit && action == PrEPVisitWrite.SAVE_DRAFT && previous != null && condomRule) {
                     PrEPScreeningInjectableRestriction.enforceHivEligibility(savedCard, prepared);
@@ -1495,7 +1501,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     cardFields.add(PrEPScreeningWeightCriterion.LEGACY_FIELD);
                 }
             }
-            if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
+            if (positiveScreening) {
+                PrEPCreatinineCapture.clearScreeningFields(cardFields);
+            } else if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
                 JSONObject prepared = new JSONObject(card.preparedForm);
                 PrEPScreeningHypertension.discardInactiveTreatment(savedCard, prepared, cardFields);
                 JSONObject global = prepared.getJSONObject("global");
@@ -2491,6 +2499,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
 
         @Override
         public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+            if (rebuilding && savedHivPositive) {
+                return BaseKvpVisitAction.Status.COMPLETED;
+            }
             if (Boolean.FALSE.equals(followUpEligible) && StringUtils.isNotBlank(should_initiate)) {
                 return BaseKvpVisitAction.Status.PARTIALLY_COMPLETED;
             }

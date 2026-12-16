@@ -180,6 +180,9 @@ public final class PrEPInitialScreeningReasons {
             return null;
         }
 
+        if ("positive".equals(answer(fields, RESULT))) {
+            return null; // The CTC branch owns the visible prompts.
+        }
         return reasons(form.optJSONObject("global").optBoolean(UNDER_15), answer(fields, TESTING),
                 answer(fields, RESULT), PrEPScreeningWeightCriterion.evaluate(answer(fields, WEIGHT)),
                 answer(fields, ACUTE_HIV));
@@ -351,9 +354,36 @@ public final class PrEPInitialScreeningReasons {
         return savedDisposition(draft, details, Evidence.DRAFT) == Disposition.ELIGIBLE;
     }
 
+    /** A positive Screening ends before the usual diabetes and weight completion fields. */
+    public static boolean completedPositiveScreening(Visit visit) {
+        if (visit == null || StringUtils.isBlank(visit.getPreProcessedJson())) {
+            return false;
+        }
+        try {
+            Map<String, String> answers = codedAnswers(selectedEvent(visit), true, TESTING, RESULT,
+                    PrEPScreeningHivHistory.TEST_DATE, "prep_ctc_enrolled", "prep_ctc_id", DECISION, "place",
+                    WEIGHT, "diabetes", "diabetes_screening");
+            if (answers == null || !"tested_received_results".equals(answers.get(TESTING))
+                    || !"positive".equals(answers.get(RESULT)) || !"no".equals(answers.get(DECISION))
+                    || answers.containsKey(WEIGHT) || answers.containsKey("diabetes") || answers.containsKey("diabetes_screening")
+                    || StringUtils.isBlank(answers.get("place"))
+                    || PrEPScreeningHivHistory.parseFormDate(answers.get(PrEPScreeningHivHistory.TEST_DATE)) == null) {
+                return false;
+            }
+            String ctc = answers.get("prep_ctc_enrolled");
+            return ("no".equals(ctc) || "yes".equals(ctc) && StringUtils.isNotBlank(answers.get("prep_ctc_id")))
+                    && matchesStagedEvent(visit);
+        } catch (JsonParseException invalid) {
+            return false;
+        }
+    }
+
     /** Checks that the draft has persisted Screening answers, irrespective of PrEP eligibility. */
     public static boolean hasSavedDraftScreening(Visit draft, Map<String, List<VisitDetail>> details) {
         try {
+            if (completedPositiveScreening(draft)) {
+                return true;
+            }
             Map<String, String> answers = codedAnswers(selectedEvent(draft), true, WEIGHT, DECISION);
             if (answers == null) {
                 return false;

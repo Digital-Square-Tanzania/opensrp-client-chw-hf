@@ -39,6 +39,7 @@ import timber.log.Timber;
 public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitActionHelper {
 
     protected String should_initiate;
+    private boolean positiveScreening;
     private boolean firstHivTestRequired = true;
     private boolean hivAllowsInitiation;
     private String jsonPayload;
@@ -288,15 +289,19 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
 
     @Override
     public void onPayloadReceived(String jsonPayload) {
+        positiveScreening = false;
         should_initiate = "";
         hivAllowsInitiation = false;
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            positiveScreening = "tested_received_results".equals(CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.TESTING))
+                    && "positive".equals(CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.RESULT));
             should_initiate = CoreJsonFormUtils.getValue(jsonObject, "should_initiate");
             if (ordinaryScreening && "yes".equals(should_initiate)
                     && !PrEPScreeningWeightCriterion.passes(
                             CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningWeightCriterion.FIELD))) {
-                should_initiate = "";
+                positiveScreening = false;
+        should_initiate = "";
             }
             hivAllowsInitiation = hivAllowsInitiation(
                     CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.TESTING),
@@ -344,6 +349,9 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
 
     @Override
     public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+        if (positiveScreening) {
+            return BaseKvpVisitAction.Status.COMPLETED;
+        }
         if (StringUtils.isBlank(should_initiate)) {
             return BaseKvpVisitAction.Status.PENDING;
         } else if (should_initiate.equalsIgnoreCase("no") || !hivAllowsInitiation()) {
