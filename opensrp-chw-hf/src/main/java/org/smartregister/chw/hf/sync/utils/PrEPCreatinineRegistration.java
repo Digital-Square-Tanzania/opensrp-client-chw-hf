@@ -346,7 +346,34 @@ public final class PrEPCreatinineRegistration {
             }
             break;
         }
+        // A History edit can precede the very first Process. Only a matching local
+        // chain with no prior registration may use the normal new-capture checks.
+        if (isUnprocessedCapture(db, visit, source, ancestors, serviceTime)) {
+            return null;
+        }
         throw new IllegalStateException("The original dated creatinine result cannot be verified for this replacement");
+    }
+
+    private static boolean isUnprocessedCapture(SQLiteDatabase db, Visit visit, JSONObject source,
+                                                List<String> ancestors, long serviceTime) throws JSONException {
+        String client = visit.getBaseEntityId();
+        String visitId = visit.getVisitId();
+        String specimen = visitId + "-crcl";
+        if (!Boolean.FALSE.equals(visit.getProcessed())
+                || PrEPCreatinineSpecimens.forProjection(db, client, specimen) != null
+                || PrepTestResults.find(db, client, specimen, PrepTestResults.CRCL) != null) {
+            return false;
+        }
+        for (String ancestor : ancestors) {
+            JSONObject original = PrEPVisitRevisions.unqueuedSnapshot(db, client, ancestor);
+            if (original == null || !matches(original, client, ancestor)
+                    || !visitId.equals(original.getJSONObject("details").opt(LINK_VISIT))
+                    || DateTime.parse(original.getString("eventDate")).getMillis() != serviceTime
+                    || retainedCollectionDay(db, visit, source, original, serviceTime) == null) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static PrEPCreatinineSpecimens.State verifyRetainedCapture(SQLiteDatabase db, Visit visit, JSONObject source,

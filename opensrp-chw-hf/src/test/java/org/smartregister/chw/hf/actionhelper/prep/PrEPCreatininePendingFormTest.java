@@ -73,6 +73,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCrite
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
+import org.smartregister.chw.hf.activity.PrEPProfileActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.dao.PrEPOverdueQuery;
 import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
@@ -4333,7 +4334,7 @@ public class PrEPCreatininePendingFormTest {
         assertNull(visits.getLatestPrEPVisitOutsideDrafts(CLIENT));
         assertNull(PrEPSavedFollowUp.read(db, CLIENT, today).status);
 
-        Visit complete = resumeAndSaveOtherServices(pending.visit);
+        Visit complete = resumeAndSaveOtherServices(pending.visit, false);
         assertEquals("no", answer(complete, "condoms_given"));
         assertEquals(PrEPProfileVisitState.Action.OPEN_SUBMIT, profileState().action);
         assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(complete));
@@ -4345,8 +4346,145 @@ public class PrEPCreatininePendingFormTest {
         assertEquals(PrEPProfileVisitState.Action.PROCESSED_TODAY, profileState().action);
     }
 
-    private Visit resumeAndSaveOtherServices(Visit draft) throws Exception {
-        try (Screening resumed = launch(draft, "new_client", "en")) {
+    @Test
+    public void earlierIncompleteSubmissionCorrectedInHistoryCanBeProcessedMonthsLater() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        addSavedFollowUpColumns();
+        checkDelayedProcessing(correctBeforeFirstProcess(saveInitialOralDraft("en", false)));
+        assertFalse(PrepTestResults.hasCreatinine(CLIENT));
+    }
+
+    @Test
+    public void historyServicesBeforeFirstProcessKeepsUnregisteredCreatinine() throws Exception {
+        Visit corrected = correctedInitialSpecimen(true);
+        LocalDate day = PrEPScreeningHivHistory.clinicDay(corrected.getDate().getTime());
+        checkDelayedProcessing(corrected);
+        assertTrue(PrepTestResults.hasCreatinine(CLIENT));
+        var row = PrepTestResults.find(db, CLIENT, corrected.getVisitId() + "-crcl", PrepTestResults.CRCL);
+        var selected = PrepCreatinineResults.readSelected(new PrEPCreatinineProfileStore(db), row);
+        assertEquals(corrected.getFormSubmissionId(), selected.source);
+        assertEquals(day, selected.collectionDay);
+        assertEquals("0.9", selected.result.raw);
+        assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
+    }
+
+    @Test
+    public void historyServicesBeforeFirstProcessRejectsChangedArchivedSerum() throws Exception {
+        Visit corrected = correctedInitialSpecimen(true);
+        db.execSQL("UPDATE prep_superseded_submission SET visit_json = replace(visit_json, ?, ?)"
+                + " WHERE client_id = ?", new Object[]{"\"0.9\"", "\"1.2\"", CLIENT});
+        bindLocalProcessProjection();
+        var failure = assertThrows(IllegalStateException.class,
+                () -> PrEPProcessingReceipt.processSelectedVisit(corrected));
+        assertTrue(failure.getMessage().contains("differs from the selected visit"));
+        assertEquals(0, count("event"));
+        assertFalse(PrepTestResults.hasCreatinine(CLIENT));
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, profileState().action);
+    }
+
+    @Test
+    public void historyServicesBeforeFirstProcessRejectsConflictingEvidenceAndCanRetry() throws Exception {
+        Visit corrected = correctedInitialSpecimen(false);
+        String archived = "SELECT submission_id FROM prep_superseded_submission WHERE client_id = ?";
+        String prior;
+        try (var row = db.rawQuery(archived, new String[]{CLIENT})) {
+            assertTrue(row.moveToFirst());
+            prior = row.getString(0);
+        }
+        db.execSQL("INSERT INTO event (formSubmissionId, baseEntityId, eventType) VALUES (?,?,?)",
+                new Object[]{prior, CLIENT, PrEP_FOLLOWUP_VISIT});
+        bindLocalProcessProjection();
+        var conflict = assertThrows(IllegalStateException.class,
+                () -> PrEPProcessingReceipt.processSelectedVisit(corrected));
+        assertTrue(conflict.getMessage().contains("queued event"));
+        var profile = Robolectric.buildActivity(ProcessProfile.class).get();
+        profile.pressProcess();
+        assertEquals(profile.getString(R.string.prep_process_unconfirmed), profile.message);
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, profileState().action);
+        assertFalse(PrepTestResults.hasCreatinine(CLIENT));
+        assertEquals(0, count("ec_prep_followup"));
+
+        // Remove the artificial conflict in this isolated fixture only.
+        db.execSQL("DELETE FROM event WHERE formSubmissionId = ?", new Object[]{prior});
+        processWithBoundProjection(corrected);
+        assertEquals(PrEPProfileVisitState.Action.PROCESSED_TODAY, profileState().action);
+        assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
+        assertEquals(1, PrEPCreatinineSpecimens.pending(db, CLIENT).size());
+    }
+
+    public static class ProcessProfile extends PrEPProfileActivity {
+        private String message;
+
+        void pressProcess() {
+            memberObject = mock(MemberObject.class);
+            when(memberObject.getBaseEntityId()).thenReturn(CLIENT);
+            profileType = Constants.PROFILE_TYPES.PrEP_PROFILE;
+            textViewRecordKvp = new TextView(this);
+            textViewContinue = new TextView(this);
+            manualProcessVisit = new TextView(this);
+            textViewVisitDone = new TextView(this);
+            textViewVisitDoneEdit = new TextView(this);
+            prep_status = new TextView(this);
+            visitInProgress = new android.widget.RelativeLayout(this);
+            visitDone = new android.widget.RelativeLayout(this);
+            rlTestResults = new android.widget.RelativeLayout(this);
+            viewSeparator1 = new View(this);
+            setupButtons();
+            assertEquals(View.VISIBLE, manualProcessVisit.getVisibility());
+            assertTrue(manualProcessVisit.performClick());
+        }
+
+        @Override public void refreshMedicalHistory(boolean hasHistory) { }
+        @Override public void displayToast(int text) { message = getString(text); }
+    }
+
+    private Visit correctedInitialSpecimen(boolean resultAvailable) throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        addSavedFollowUpColumns();
+        Visit screened;
+        try (Screening visit = launch(draft("first-specimen", "new_client", false), "new_client", "en")) {
+            var form = visit.form();
+            answerRenalPrerequisites(form);
+            finishEligibleAnswers(form);
+            if (resultAvailable) {
+                captureFreshSerum(form, "tested_crcl", PrEPScreeningHivHistory.clinicDay(), "0.9");
+            } else {
+                select(form, "tested_crcl", "yes");
+                select(form, "prep_crcl_collection_documented", "yes");
+                PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY,
+                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+                select(form, GIVEN, "no");
+            }
+            screened = visit.save();
+        }
+        assertEquals("yes", answer(screened, PrEPCreatinineCapture.CAPTURE));
+        return correctBeforeFirstProcess(saveInitialOralDraft(screened, "en", false));
+    }
+
+    private Visit correctBeforeFirstProcess(Visit original) throws Exception {
+        // Older builds allowed Submit without Other Services. Keep that row unprocessed.
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{original.getVisitId()});
+        assertEquals(PrEPProfileVisitState.Action.NONE, profileState().action);
+        Visit corrected = resumeAndSaveOtherServices(original, true);
+        assertNotEquals(original.getFormSubmissionId(), corrected.getFormSubmissionId());
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, profileState().action);
+        return corrected;
+    }
+
+    private void checkDelayedProcessing(Visit corrected) throws Exception {
+        clock(new DateTime(corrected.getDate()).plusMonths(7).toDate().toInstant().toString());
+        var later = profileState();
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, later.action);
+        assertEquals(corrected.getFormSubmissionId(), later.visit.getFormSubmissionId());
+        processWithLocalReceipt(later.visit);
+        assertEquals(PrEPProfileVisitState.Action.PROVIDE, profileState().action);
+        assertEquals(1, count("ec_prep_followup"));
+    }
+
+    private Visit resumeAndSaveOtherServices(Visit draft, boolean history) throws Exception {
+        try (Screening resumed = launch(draft, "new_client", "en", history)) {
             var host = resumed.host;
             var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, host, "visitInteractor");
             redrawActivityActions(resumed, interactor);
@@ -4363,6 +4501,11 @@ public class PrEPCreatininePendingFormTest {
                 idle();
                 assertNull(host.error);
             }
+            if (history) {
+                host.submitVisit();
+                idle();
+                assertTrue(host.error, host.closedAfterSubmit);
+            }
             return visits.getPrEPVisit(CLIENT, resumed.visitId, resumed.submission());
         }
     }
@@ -4376,6 +4519,10 @@ public class PrEPCreatininePendingFormTest {
         Visit draft = draft("oral-dispensing-" + language, "new_client", obs("client_weight", "60"),
                 obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
                 obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"));
+        return saveInitialOralDraft(draft, language, manual);
+    }
+
+    private Visit saveInitialOralDraft(Visit draft, String language, boolean manual) throws Exception {
         Visit saved;
         String pills = manual ? "190" : "185";
         try (Screening visit = launch(draft, "new_client", language)) {
@@ -6366,6 +6513,10 @@ public class PrEPCreatininePendingFormTest {
 
     private void processWithLocalReceipt(Visit submitted) throws Exception {
         bindLocalProcessProjection();
+        processWithBoundProjection(submitted);
+    }
+
+    private void processWithBoundProjection(Visit submitted) throws Exception {
         PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
                 PrEPVisitsUtil.class, "processingReceipt");
         try {

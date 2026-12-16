@@ -603,6 +603,16 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         void run() throws Exception;
     }
 
+    static boolean hasReceipt(SQLiteDatabase db, String client, String submission) {
+        if (!hasTable(db)) {
+            return false;
+        }
+        try (Cursor row = db.rawQuery("SELECT 1 FROM " + TABLE + " WHERE client_id = ? AND primary_id = ? LIMIT 1",
+                new String[]{client, submission})) {
+            return row.moveToFirst();
+        }
+    }
+
     private static boolean hasTable(SQLiteDatabase db) {
         try (Cursor row = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
                 new String[]{TABLE})) {

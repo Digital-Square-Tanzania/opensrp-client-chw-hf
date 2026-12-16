@@ -169,6 +169,7 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
                 displayToast(refusal.message());
             } catch (Exception e) {
                 Timber.e(e);
+                displayToast(R.string.prep_process_unconfirmed);
             } finally {
                 setupButtons();
                 refreshMedicalHistory(true);
