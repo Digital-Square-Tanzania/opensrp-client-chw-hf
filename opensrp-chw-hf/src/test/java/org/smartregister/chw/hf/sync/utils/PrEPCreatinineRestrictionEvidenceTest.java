@@ -403,7 +403,11 @@ public class PrEPCreatinineRestrictionEvidenceTest {
         }
         JSONObject global = new JSONObject().put("prep_crcl_numeric", true);
         if (pending != null) {
-            global.put("prep_crcl_opened_pending_revision", pending);
+            // Reopen the selected specimen instead of trying to collect a second one.
+            global.put("prep_crcl_pending_mode", "single")
+                    .put("prep_crcl_known_collection", true)
+                    .put("prep_crcl_opened_pending_revision", pending);
+            concept(screening, PrEPCreatinineCapture.DISPOSITION, result == null ? "waiting" : "returned");
         }
         PrEPCreatinineCapture.prepareSave(screening, new JSONObject().put("global", global), new HashSet<>(),
                 new LocalDate(screening.getEventDate().getTime(), CLINIC), db);

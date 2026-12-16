@@ -556,6 +556,7 @@
     <string name="prep_initiation_wizard_title">PrEP Initiation</string>
     <string name="prep_save_screening_before_submit">Save PrEP Screening before submitting this visit.</string>
     <string name="prep_save_initiation_before_submit">Save PrEP Initiation before submitting this visit.</string>
+    <string name="prep_process_unconfirmed">Visit processing could not be confirmed. Check the visit status before trying again.</string>
     <string name="prep_save_other_services_before_submit">Save Other Services before submitting this visit.</string>
     <string name="prep_save_initiation_and_other_services_before_submit">Save PrEP Initiation and Other Services before submitting this visit.</string>
     <string name="prep_dispensing_details">PrEP dispensing details</string>

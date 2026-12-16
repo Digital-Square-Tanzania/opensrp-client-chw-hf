@@ -33,6 +33,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPActualDatePicker;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPLenHistoryAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralAppointmentPicker;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensingInputs;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply;
@@ -100,8 +101,30 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         clearNotScreenedCreatinineDate(api);
         PrEPDispensing.preserveSelectedDate(api.getFormDataViews());
         super.validateAndWriteValues();
+        if (isPrEPScreening(api.getmJSONObject())) {
+            validateHivSource(api);
+        }
         if (oralDispensingInputs != null) {
             oralDispensingInputs.validate(formFragment, getInvalidFields(), Utils.getFieldKeyPrefix(mStepName, getStepTitle()));
+        }
+    }
+
+    private void validateHivSource(JsonApi api) {
+        JSONObject global = api.getmJSONObject().optJSONObject("global");
+        if (global == null || !(global.optBoolean("prep_hiv_marp_suggestion") || global.optBoolean("prep_hiv_saved_source"))) {
+            return;
+        }
+        JSONArray fields = api.getStep(STEP1).optJSONArray(FIELDS);
+        String key = PrEPScreeningHivHistory.RESULT_SOURCE;
+        View source = api.getFormDataView(STEP1 + ":" + key);
+        if (source != null && source.isShown() && PrEPScreeningHivHistory.conflictsWithMarp(
+                Utils.getValueAfterTranslation(JsonFormUtils.getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING)),
+                Utils.getValueAfterTranslation(JsonFormUtils.getFieldJSONObject(fields, key)),
+                Utils.getValueAfterTranslation(JsonFormUtils.getFieldJSONObject(fields, PrEPScreeningHivHistory.RESULT)),
+                global.optString("prep_hiv_marp_suggested_result"))) {
+            String message = JsonFormUtils.getFieldJSONObject(fields, "prep_hiv_source_conflict").optString("text");
+            getInvalidFields().put(Utils.getFieldKeyPrefix(mStepName, getStepTitle()) + key,
+                    new ValidationStatus(false, message, formFragment, source));
         }
     }
 
@@ -116,6 +139,13 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
             return;
         }
         String prefix = Utils.getFieldKeyPrefix(mStepName, getStepTitle());
+        if (isPrEPScreening(formFragment.getJsonApi().getmJSONObject())
+                && getInvalidFields().containsKey(prefix + PrEPScreeningHivHistory.RESULT_SOURCE)) {
+            View source = formFragment.getJsonApi().getFormDataView(STEP1 + ":" + PrEPScreeningHivHistory.RESULT_SOURCE);
+            if (source != null && source.isShown()) {
+                formFragment.scrollToView(source);
+            }
+        }
         scrollToInvalidVisitTypeField(prefix);
         if (!isPrEPInitiationChecklistStep()) {
             return;
@@ -256,12 +286,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         JSONObject global = formFragment.getJsonApi().getmJSONObject().optJSONObject("global");
         boolean oralSupplyDetails = isPrEPInitiationChecklistStep() && global != null
                 && global.optBoolean(PrEPOralSupply.ENABLED);
-        if (oralSupplyDetails) {
+        boolean lenHistory = "step2".equals(mStepName) && global != null && global.has(PrEPLenHistoryAppointment.SERVICE_DAY);
+        if (oralSupplyDetails || lenHistory) {
             Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
             ResourceBundle copy = ResourceBundle.getBundle("prep_initiation", locale);
             formInteractor = new JsonFormInteractor(formInteractor.map);
             formInteractor.map.put(JsonFormConstants.DATE_PICKER,
-                    new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
+                    lenHistory ? new PrEPLenHistoryAppointment(formFragment.getJsonApi(), copy)
+                            : new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
         } else if (isPrEPScreening(formFragment.getJsonApi().getmJSONObject())) {
             formInteractor = new JsonFormInteractor(formInteractor.map);
             formInteractor.map.put(JsonFormConstants.DATE_PICKER,
@@ -328,10 +360,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                                     });
                                 }
                             }
-                            if (isPrEPInitiationChecklistStep()) {
+                            if (isPrEPInitiationChecklistStep() || lenHistory) {
                                 formFragment.getJsonApi().getAppExecutors().mainThread().execute(() -> {
                                     if (getView() != null && !cleanupAndExit) {
-                                        bindPrEPOralDispensingInputs();
+                                        if (lenHistory) {
+                                            PrEPLenHistoryAppointment.bind(formFragment.getJsonApi());
+                                        } else {
+                                            bindPrEPOralDispensingInputs();
+                                        }
                                     }
                                 });
                             }

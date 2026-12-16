@@ -5,6 +5,8 @@ import com.google.gson.Gson;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
 import org.joda.time.LocalDate;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
@@ -43,14 +45,39 @@ public final class PrEPDirectHivStop {
     public static String admission(SQLiteDatabase database, Visit visit, Map<String, List<VisitDetail>> details,
                                    LocalDate clinicDay) {
         String screening = PrEPScreeningInjectableRestriction.positiveReturningScreening(visit, details, clinicDay, true);
-        return screening != null && PrEPScreeningPriorSupply.hasPriorUse(database,
-                visit.getBaseEntityId(), visit.getVisitId(), visit.getDate().getTime()) ? screening : null;
+        return screening != null && hasEarlierSupply(database, visit) ? screening : null;
     }
 
     public static void record(Event event, String admission) {
+        recordStopAnswers(event);
+        event.addDetails(PROOF, admission);
+    }
+
+    public static void recordStopAnswers(Event event) {
         event.addObs(observation(STATUS, QUIT));
         event.addObs(observation(REASON, HIV_POSITIVE));
-        event.addDetails(PROOF, admission);
+    }
+
+    public static boolean hasEarlierSupply(SQLiteDatabase db, Visit visit) {
+        return PrEPScreeningPriorSupply.hasPriorUse(db, visit.getBaseEntityId(), visit.getVisitId(),
+                visit.getDate().getTime());
+    }
+
+    /** An edit has no intermediate draft. Bind the stop to the new detail IDs once they exist. */
+    public static void bindCorrectedStop(SQLiteDatabase db, Visit replacement, LocalDate day) throws JSONException {
+        String proof = admission(db, replacement, replacement.getVisitDetails(), day);
+        if (proof == null) {
+            throw new IllegalStateException("Cannot verify the corrected positive Screening");
+        }
+        JSONObject saved = new JSONObject(replacement.getJson());
+        JSONObject staged = new JSONObject(replacement.getPreProcessedJson());
+        saved.getJSONObject("details").put(PROOF, proof);
+        staged.getJSONObject("details").put(PROOF, proof);
+        replacement.setJson(saved.toString());
+        replacement.setPreProcessedJson(staged.toString());
+        if (!matchesSaved(replacement, replacement.getVisitDetails(), day)) {
+            throw new IllegalStateException("The corrected Screening and PrEP stop disagree");
+        }
     }
 
     public static void recordFirstScreeningOutcome(Event event) {

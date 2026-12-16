@@ -218,9 +218,9 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
                 });
             } else if (screening) {
                 startPreparedScreening(action, jsonForm);
-            } else if (!getIntent().getBooleanExtra(HISTORY_EDIT, false)
-                    && (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
-                        || Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName))) {
+            } else if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
+                    || (!getIntent().getBooleanExtra(HISTORY_EDIT, false)
+                        && Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName))) {
                 pendingPreparedForm = jsonForm;
                 Consumer<JSONObject> onReady = launchForm -> {
                     if (pendingPreparedForm != jsonForm || saving || isFinishing() || isDestroyed()) {

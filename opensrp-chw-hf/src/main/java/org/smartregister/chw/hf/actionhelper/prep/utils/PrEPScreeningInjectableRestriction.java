@@ -389,9 +389,9 @@ public final class PrEPScreeningInjectableRestriction {
     }
 
     public static boolean hasInvalidLowClearanceRoute(Event event) {
-        return hasInitiationChoice(event, "prep_preferred_type", "oral_prep")
-                || PrEPDispensing.isDispensing(event)
-                    && !"len_injection".equals(singleCodedAnswer(event, "prep_preferred_type"));
+        String preference = singleCodedAnswer(event, "prep_preferred_type");
+        return hasInitiationChoice(event, "prep_preferred_type", "oral_prep") || PrEPDispensing.isDispensing(event)
+                && !"len_injection".equals(preference) && !"other".equals(preference);
     }
 
     private static boolean hasInitiationChoice(Event event, String field, String code) {

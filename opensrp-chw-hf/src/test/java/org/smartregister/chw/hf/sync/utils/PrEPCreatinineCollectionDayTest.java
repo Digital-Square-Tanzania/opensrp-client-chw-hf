@@ -17,6 +17,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
+import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.repository.VisitDetailsRepository;
@@ -415,6 +418,57 @@ public class PrEPCreatinineCollectionDayTest {
         assertEquals(2, count("SELECT count(*) FROM event"));
         assertEquals(1, count("SELECT count(*) FROM prep_processing_receipt WHERE succeeded = 0"));
         assertEquals(1, count("SELECT count(*) FROM prep_creatinine_specimen_revision"));
+    }
+
+    @Test
+    public void correctedSerumIsReusableOnlyWithTheOriginalSpecimenAndVerifiedCorrection() throws Exception {
+        String id = "screening";
+        Event source = capture("new_client", "03-12-2026");
+        source.addDetails(PrEPCreatinineRegistration.LINK_VISIT, id);
+        source.getObs().removeIf(obs -> "crcl_result_given".equals(obs.getFormSubmissionField()));
+        add(source, "crcl_result_given", "yes");
+        add(source, "prep_crcl_method", "serum_cg");
+        add(source, "prep_crcl_serum_unit", "umol_l");
+        add(source, "prep_crcl_serum_umol_l", "150");
+        add(source, "client_weight", "61");
+        add(source, "prep_crcl_result_age", "28");
+        add(source, "prep_crcl_result_sex", "Female");
+        String initial = PrEPScreeningCreatinineResult.canonicalClearance("serum_cg", null,
+                "28", "Female", "61", "umol_l", "150", null);
+        String corrected = PrEPScreeningCreatinineResult.canonicalClearance("serum_cg", null,
+                "28", "Female", "61", "umol_l", "80", null);
+        add(source, PrEPCreatinineCapture.CLEARANCE, initial);
+        add(source, PrEPCreatinineCapture.OUTCOME, "below_60");
+        createCreatinineProjectionTable();
+        processOriginalSpecimen(seedVisit(id, source, false));
+        var store = new PrEPCreatinineProfileStore(db, event -> storeEvent(event, "Synced"),
+                () -> NOW.toEpochMilli() + 1000);
+        var selected = store.read(PrepTestResults.find(db, CLIENT, id + "-crcl", PrepTestResults.CRCL));
+        var result = new PrepCreatinineResults.Result("serum_cg", "umol_l", "80", "61", "28", "Female",
+                corrected, "at_least_60");
+        store.complete(PrepCreatinineResults.Submission.correction(selected, result));
+
+        PrEPVisitRevisions.linkReplacement(source, source.getFormSubmissionId());
+        source.setFormSubmissionId("amended");
+        source.getObs().removeIf(obs -> List.of("prep_crcl_serum_umol_l", PrEPCreatinineCapture.CLEARANCE,
+                PrEPCreatinineCapture.OUTCOME).contains(obs.getFormSubmissionField()));
+        add(source, "prep_crcl_serum_umol_l", "80");
+        add(source, PrEPCreatinineCapture.CLEARANCE, corrected);
+        add(source, PrEPCreatinineCapture.OUTCOME, "at_least_60");
+        for (String table : List.of("visits", "visit_details", "prep_visit_state")) {
+            sqlite.delete(table, "visit_id = ?", new String[]{id});
+        }
+        seedVisit(id, source, true);
+        VisitRepository repository = new VisitRepository() {
+            @Override public SQLiteDatabase getReadableDatabase() { return db; }
+        };
+        long cutoff = NOW.plusSeconds(86400).toEpochMilli();
+        var latest = PrEPCreatinineReuse.latest(repository, CLIENT, "follow-up", cutoff, TODAY.plusDays(1));
+        assertNotNull("Corrected result must survive a History amendment", latest);
+        assertEquals(corrected, latest.clearanceMlMin);
+        assertEquals(TODAY, latest.resultDay);
+        sqlite.delete("event", "formSubmissionId = ?", new String[]{latest.specimenRevision});
+        assertNull(PrEPCreatinineReuse.latest(repository, CLIENT, "follow-up", cutoff, TODAY.plusDays(1)));
     }
 
     @Test

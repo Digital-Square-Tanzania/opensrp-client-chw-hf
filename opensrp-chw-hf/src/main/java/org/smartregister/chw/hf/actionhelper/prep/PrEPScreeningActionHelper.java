@@ -39,6 +39,7 @@ import timber.log.Timber;
 public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitActionHelper {
 
     protected String should_initiate;
+    private boolean positiveScreening;
     private boolean firstHivTestRequired = true;
     private boolean hivAllowsInitiation;
     private String jsonPayload;
@@ -198,24 +199,15 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         boolean required = requiredFrom == null || !today.isBefore(requiredFrom);
         firstHivTestRequired = false;
         form.getJSONObject("global").put("prep_hiv_first_test_required", false);
-        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-        JSONObject testing = getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING);
-        if (testing != null) {
-            // Native Form supplies the same localized required feedback throughout the window and later.
-            testing.getJSONObject("v_required").put("value", required);
-        }
         form.getJSONObject("global").put("prep_hiv_follow_up_timing", required ? "required" : "optional");
         if (!required) {
-            JSONObject note = getFieldJSONObject(fields, "prep_hiv_follow_up_optional");
-            if (note != null) {
-                note.put("text", note.getString("text").replace("{date}", requiredFrom.toString("dd-MM-yyyy")));
-            }
+            PrEPScreeningHivHistory.limitToCompletedTests(form);
         }
     }
 
     static LocalDate nextHivTestDay(LocalDate started, LocalDate lastTest) {
         if (started != null && (lastTest == null || !lastTest.isAfter(started))) {
-            return started.plusDays(30);
+            return started.plusDays(28);
         }
         return lastTest == null ? null : lastTest.plusDays(90);
     }
@@ -288,15 +280,19 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
 
     @Override
     public void onPayloadReceived(String jsonPayload) {
+        positiveScreening = false;
         should_initiate = "";
         hivAllowsInitiation = false;
         try {
             JSONObject jsonObject = new JSONObject(jsonPayload);
+            positiveScreening = "tested_received_results".equals(CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.TESTING))
+                    && "positive".equals(CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.RESULT));
             should_initiate = CoreJsonFormUtils.getValue(jsonObject, "should_initiate");
             if (ordinaryScreening && "yes".equals(should_initiate)
                     && !PrEPScreeningWeightCriterion.passes(
                             CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningWeightCriterion.FIELD))) {
-                should_initiate = "";
+                positiveScreening = false;
+        should_initiate = "";
             }
             hivAllowsInitiation = hivAllowsInitiation(
                     CoreJsonFormUtils.getValue(jsonObject, PrEPScreeningHivHistory.TESTING),
@@ -344,6 +340,9 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
 
     @Override
     public BaseKvpVisitAction.Status evaluateStatusOnPayload() {
+        if (positiveScreening) {
+            return BaseKvpVisitAction.Status.COMPLETED;
+        }
         if (StringUtils.isBlank(should_initiate)) {
             return BaseKvpVisitAction.Status.PENDING;
         } else if (should_initiate.equalsIgnoreCase("no") || !hivAllowsInitiation()) {

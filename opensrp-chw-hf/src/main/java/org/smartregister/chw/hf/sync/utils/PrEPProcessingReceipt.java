@@ -3,7 +3,14 @@ package org.smartregister.chw.hf.sync.utils;
 import android.content.ContentValues;
 import android.database.Cursor;
 
+import com.google.gson.Gson;
 import org.joda.time.LocalDate;
+import org.joda.time.DateTime;
+import org.joda.time.DateTimeZone;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitialScreeningReasons;
+import org.smartregister.chw.kvp.util.KvpJsonFormUtils;
+import org.smartregister.clientandeventmodel.Event;
+import org.smartregister.util.JsonFormUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -79,6 +86,19 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     }
 
     private static void processVisit(VisitRepository repository, Visit visit) throws Exception {
+        if (Boolean.TRUE.equals(visit.getProcessed())
+                && "positive".equals(PrEPCreatinineRegistration.answer(new JSONObject(visit.getJson()), "prep_hiv_result"))
+                && !createsSpecimen(visit.getJson()) && unfinishedPrEPVisits(repository.getReadableDatabase(),
+                        visit.getBaseEntityId()).contains(visit.getFormSubmissionId())) {
+            synchronized (NCUtil.getClientProcessorForJava()) {
+                recoverQueuedVisit(repository.getReadableDatabase(), visit);
+            }
+            return;
+        }
+        if (PrEPInitialScreeningReasons.completedPositiveScreening(visit)) {
+            processPositiveScreening(repository, visit);
+            return;
+        }
         if (!createsSpecimen(visit.getJson())) {
             PrEPVisitsUtil.manualProcessVisit(visit);
             return;
@@ -93,7 +113,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                 // Hold the same write transaction through KVP enqueue, all projections and their receipts.
                 processCollection(db, current, () -> {
                     if (current.getProcessed()) {
-                        recoverQueuedCollection(db, current);
+                        recoverQueuedVisit(db, current);
                     } else {
                         PrEPVisitsUtil.manualProcessVisit(current);
                     }
@@ -104,6 +124,48 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                 }
                 throw refusal;
             }
+        }
+    }
+
+    // The shared KVP completion check requires a diabetes answer. This shorter path has
+    // only a primary event and, for an existing client, its linked HIV closure.
+    private static void processPositiveScreening(VisitRepository repository, Visit visit) throws Exception {
+        SQLiteDatabase db = repository.getWritableDatabase();
+        List<String> ids = new ArrayList<>();
+        boolean consumed = repository.processPrEPVisit(visit, current -> {
+            if (!PrEPInitialScreeningReasons.completedPositiveScreening(current) || createsSpecimen(current.getJson())) {
+                throw new IllegalStateException("The selected positive Screening changed");
+            }
+            Gson gson = new Gson();
+            Event primary = gson.fromJson(current.getPreProcessedJson(), Event.class);
+            primary.setEventDate(current.getDate());
+            primary.addDetails(Constants.KVP_VISIT_GROUP, UUID.randomUUID().toString());
+            List<Event> events = new ArrayList<>();
+            events.add(primary);
+            if (PrEPDirectHivStop.isRecorded(current)) {
+                Event closure = gson.fromJson(current.getJson(), Event.class);
+                closure.setFormSubmissionId(UUID.nameUUIDFromBytes(("prep:closure:" + current.getFormSubmissionId())
+                        .getBytes(StandardCharsets.UTF_8)).toString());
+                closure.setEventId(null);
+                closure.setEventType(PrEP_CLIENT_NOT_ELIGIBLE);
+                events.add(closure);
+            }
+            for (Event item : events) {
+                KvpJsonFormUtils.tagEvent(KvpLibrary.getInstance().context().allSharedPreferences(), item);
+                JSONObject json = new JSONObject(JsonFormUtils.gson.toJson(item));
+                json.put("eventDate", new DateTime(current.getDate().getTime(), DateTimeZone.UTC).toString());
+                NCUtil.getSyncHelper().addEvent(item.getBaseEntityId(), json);
+                PrEPCreatinineRegistration.storedEvent(db, item.getFormSubmissionId(), item.getBaseEntityId(), item.getEventType());
+                ids.add(item.getFormSubmissionId());
+            }
+            new PrEPProcessingReceipt().record(db, current, events);
+        });
+        if (!consumed) {
+            throw new IllegalStateException("The positive PrEP Screening is no longer available");
+        }
+        ClientProcessorForJava processor = NCUtil.getClientProcessorForJava();
+        synchronized (processor) {
+            processItems(processor, ids);
         }
     }
 
@@ -123,7 +185,7 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         }
     }
 
-    private static void recoverQueuedCollection(SQLiteDatabase db, Visit visit) throws Exception {
+    private static void recoverQueuedVisit(SQLiteDatabase db, Visit visit) throws Exception {
         List<String> pending = new ArrayList<>();
         String[] scope = scope(visit);
         try (Cursor rows = db.rawQuery(PENDING_SCOPE, scope)) {
@@ -135,12 +197,12 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
             if (completed(db, scope)) {
                 return;
             }
-            throw new IllegalStateException("The selected creatinine visit has no pending events");
+            throw new IllegalStateException("The selected visit has no pending events");
         }
         processItems(NCUtil.getClientProcessorForJava(), pending);
         try (Cursor rows = db.rawQuery(PENDING_SCOPE, scope)) {
             if (rows.moveToFirst()) {
-                throw new IllegalStateException("The selected creatinine visit still has unfinished processing");
+                throw new IllegalStateException("The selected visit still has unfinished processing");
             }
         }
     }
@@ -235,7 +297,8 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
                     requiresIndividualProcessing = true;
                 } else {
                     overdue.add(visit);
-                    requiresIndividualProcessing |= createsSpecimen(visit.getJson());
+                    requiresIndividualProcessing |= createsSpecimen(visit.getJson())
+                            || PrEPInitialScreeningReasons.completedPositiveScreening(visit);
                 }
             }
         }
@@ -247,7 +310,8 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
         // Keep scheduled processing and recovery available to ordinary visits while an
         // overdue direct stop waits for the provider to press Process.
         for (Visit visit : overdue) {
-            if (PrEPVisitsUtil.Complete.equals(PrEPVisitsUtil.getPrEPVisitStatus(visit, repository))) {
+            if (PrEPInitialScreeningReasons.completedPositiveScreening(visit)
+                    || PrEPVisitsUtil.Complete.equals(PrEPVisitsUtil.getPrEPVisitStatus(visit, repository))) {
                 try {
                     processVisit(repository, visit);
                 } catch (Exception retryLater) {
@@ -537,6 +601,16 @@ public final class PrEPProcessingReceipt implements PrEPVisitsUtil.ProcessingRec
     @FunctionalInterface
     public interface Projection {
         void run() throws Exception;
+    }
+
+    static boolean hasReceipt(SQLiteDatabase db, String client, String submission) {
+        if (!hasTable(db)) {
+            return false;
+        }
+        try (Cursor row = db.rawQuery("SELECT 1 FROM " + TABLE + " WHERE client_id = ? AND primary_id = ? LIMIT 1",
+                new String[]{client, submission})) {
+            return row.moveToFirst();
+        }
     }
 
     private static boolean hasTable(SQLiteDatabase db) {

@@ -4,10 +4,11 @@ description: check if client is eligible to initiate for prep
 priority: 1
 condition: "true"
 actions:
-  - "calculation= ((global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
+  - "calculation= ((step1_prep_hiv_testing == 'tested_received_results' && step1_prep_hiv_result == 'positive')
+                    || (global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
                     || (global_prep_hypertension_mode == 'legacy' && step1_blood_pressure == 'not_treated')
-                    || (!global_prep_part18_ordinary_screening && ((!global_prep_crcl_serum_screening && step1_kidney_disease == 'not_treated')
-                        || step1_nephrotoxic_drugs == 'yes'))
+                    || (!global_prep_part18_ordinary_screening && !global_prep_crcl_serum_screening
+                        && (step1_kidney_disease == 'not_treated' || step1_nephrotoxic_drugs == 'yes'))
                     || (!global_prep_crcl_numeric && step1_crcl_results == 'less_than_60')
                     || (global_prep_part18_ordinary_screening && step1_prep_hiv_testing != ''
                         && (step1_prep_hiv_testing == 'tested_received_results'
@@ -70,7 +71,7 @@ condition: "true"
 actions:
   - "calculation = (step1_prep_hiv_testing == 'tested_received_results'
         && (step1_prep_hiv_result == 'positive' || step1_prep_hiv_result == 'negative' || step1_prep_hiv_result == 'indeterminate'))
-        ? ((global_prep_hiv_marp_suggestion && step1_prep_hiv_result_source == 'new_test')
+        ? (((global_prep_hiv_marp_suggestion || global_prep_hiv_marp_suggested_result != '') && step1_prep_hiv_result_source == 'new_test')
             ? org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory.clinicDay().toString('dd-MM-yyyy')
             : ((global_prep_hiv_editable_actual_date || global_prep_hiv_historical_edit || global_prep_hiv_marp_suggestion)
                 ? step1_prep_hiv_actual_test_date

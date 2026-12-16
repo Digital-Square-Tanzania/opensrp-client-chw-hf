@@ -46,7 +46,7 @@ public final class PrEPScreeningCreatinineResult {
         global.put(PREFIX + "ordinary", ordinary);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         JSONObject legacy = getFieldJSONObject(fields, LEGACY_RESULT);
-        boolean numeric = ordinary && (legacy == null || legacy.optString("value").isEmpty());
+        boolean numeric = (ordinary || savedKnownKidneyDisease) && (legacy == null || legacy.optString("value").isEmpty());
         global.put(PREFIX + "numeric", numeric);
         if (savedKnownKidneyDisease) {
             // Keep the question and medication relevance used by this saved Screening.

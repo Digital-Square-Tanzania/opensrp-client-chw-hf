@@ -73,6 +73,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCrite
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningPriorSupply;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.activity.KvpJsonWizardFormActivity;
+import org.smartregister.chw.hf.activity.PrEPProfileActivity;
 import org.smartregister.chw.hf.activity.PrEPVisitActivity;
 import org.smartregister.chw.hf.dao.PrEPOverdueQuery;
 import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
@@ -188,6 +189,7 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("CREATE TABLE ec_anc_register(base_entity_id TEXT, is_closed INTEGER)");
         db.execSQL("CREATE TABLE ec_pregnancy_outcome(base_entity_id TEXT, is_closed INTEGER)");
         db.execSQL("CREATE TABLE ec_prep_followup(base_entity_id TEXT PRIMARY KEY, entity_id TEXT)");
+        addSavedFollowUpColumns();
 
         FormUtils forms = mock(FormUtils.class);
         when(forms.getFormJson(anyString())).thenAnswer(call -> {
@@ -435,6 +437,12 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private List<Object> processPrEPFixture(Visit visit) throws Exception {
+        if (PrEPInitialScreeningReasons.completedPositiveScreening(visit)) {
+            List<Object> ids = new ArrayList<>();
+            bindLocalProcessProjection(ids);
+            PrEPProcessingReceipt.processSelectedVisit(visit);
+            return ids;
+        }
         // Use the local manual-Process path with a SQLite queue and a projection boundary recorder.
         Class<?> writerType = Class.forName(PrEPVisitsUtil.class.getName() + "$EventWriter");
         Class<?> processorType = Class.forName(PrEPVisitsUtil.class.getName() + "$PendingProcessor");
@@ -517,7 +525,7 @@ public class PrEPCreatininePendingFormTest {
                         + " pre_processed, processed, visit_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 1, ?, ?, ?)",
                 new Object[]{marpVisit, CLIENT, type, marpSubmission, GSON.toJson(marp), marp.getEventDate().getTime(),
                         marp.getEventDate().getTime(), marp.getEventDate().getTime()});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{marpSubmission, CLIENT, type, GSON.toJson(marp)});
         for (String companion : List.of(Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
                 Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)) {
@@ -541,7 +549,7 @@ public class PrEPCreatininePendingFormTest {
             marp.addObs(obs("hep_c_result", result));
             db.execSQL("UPDATE visits SET form_submission_id = ?, visit_json = ? WHERE visit_id = ?",
                     new Object[]{revision, GSON.toJson(marp), marpVisit});
-            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                     new Object[]{revision, CLIENT, type, GSON.toJson(marp)});
             String virus = "hep_c";
             String row = marpVisit + "-" + virus;
@@ -559,7 +567,7 @@ public class PrEPCreatininePendingFormTest {
             registration.addObs(obs("test_type", virus));
             registration.addObs(obs("test_date", storedDay));
             registration.addObs(obs("test_results", result));
-            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                     new Object[]{registrationId, CLIENT, registration.getEventType(), GSON.toJson(registration)});
             db.execSQL("INSERT OR REPLACE INTO ec_kvp_hepatitis_test_results VALUES (?, ?, ?, ?, ?, ?, 0)",
                     new Object[]{row, CLIENT, virus, registrationId, storedDay, result});
@@ -1210,7 +1218,6 @@ public class PrEPCreatininePendingFormTest {
         String authoritative = "pregnancy_breastfeeding_status";
         String historical = "pregnancy_breast_feeding_status";
         String binding = "prep_visit_type_pregnancy";
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         db.execSQL("UPDATE ec_family_member SET gender = 'Female' WHERE base_entity_id = ?", new Object[]{CLIENT});
@@ -1302,7 +1309,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void assertIssue363HivDate(String language, boolean override) throws Exception {
-        addSavedFollowUpColumns();
         String label = override ? "Tarehe halisi ya kupima VVU" : "Actual HIV test date";
         String error = override ? "Tarehe ya kupima VVU haiwezi kuwa ya baadaye"
                 : "The HIV test date cannot be in the future";
@@ -1360,8 +1366,8 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(today, date.getText().toString());
             assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
             assertTrue(widget(form, RadioButton.class, "prep_hiv_result", "positive").isChecked());
-            fillScreeningForHivTest(form);
-            select(form, "prep_hiv_result", "positive");
+            // A positive suggestion ends Screening at CTC and the actual test date (#394).
+            assertFalse(widget(form, RadioButton.class, "diabetes_screening", "not_screened").isShown());
             select(form, "prep_ctc_enrolled", "no");
 
             long changes = totalChanges();
@@ -1435,7 +1441,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void requiredHivDeclineSavesWithoutOpeningRefillCards() throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         Visit selected = draft("required-hiv-decline", "returning_client",
@@ -1493,7 +1498,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void requiredHivButtonSubmits(String language, String choice) throws Exception {
-        addSavedFollowUpColumns();
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(100), today.minusDays(5));
         clock(Instant.now().toString());
@@ -1576,35 +1580,214 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void optionalDeclineStillAllowsOrdinaryStop() throws Exception {
-        addSavedFollowUpColumns();
+    public void issue395OptionalNegativeSavesNewTestDateAndReopensThisVisitOnly() throws Exception {
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(1), today.plusDays(29));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("optional-negative", "returning_client"), "returning_client", "en")) {
+            fillScreeningForHivTest(screening.form());
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "prep_hiv_test_done_today"));
+            assertEquals("negative", answer(saved, "prep_hiv_result"));
+            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, "prep_hiv_test_date"));
+            try (Screening reopened = launch(saved, "returning_client", "en")) {
+                assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_test_done_today", "yes").isChecked());
+                assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            }
+        }
+    }
+
+    @Test
+    public void issue395OptionalPositiveEndsAfterCtc() throws Exception {
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(1), today.plusDays(29));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("optional-positive", "returning_client"), "returning_client", "en")) {
+            var form = screening.form();
+            select(form, "prep_hiv_test_done_today", "yes");
+            select(form, "prep_hiv_testing", "tested_received_results");
+            select(form, "prep_hiv_result", "positive");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date", java.time.LocalDate.parse(today.toString()));
+            select(form, "prep_ctc_enrolled", "no");
+            assertFalse(widget(form, RadioButton.class, "diabetes_screening", "not_screened").isShown());
+            Visit saved = screening.save();
+            assertEquals("positive", answer(saved, "prep_hiv_result"));
+            assertEquals("no", answer(saved, "prep_ctc_enrolled"));
+            assertScreeningOnlyActions(screening, false);
+        }
+    }
+
+    @Test
+    public void issue395DayNinetyRequiresAllFourTestingChoices() throws Exception {
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(90), today.minusDays(60));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("required-ninety", "returning_client"), "returning_client", "en")) {
+            var form = screening.form();
+            assertTrue(visibleText(form, "HIV testing is required today."));
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_test_done_today", "yes").isShown());
+            assertEquals(4, field(form.getmJSONObject(), "prep_hiv_testing").getJSONArray("options").length());
+        }
+    }
+
+    @Test
+    public void issue395OptionalTestStartsBlankAndCanRecordRefusedResults() throws Exception {
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("optional-refused", "returning_client"), "returning_client", "sw")) {
+            var form = screening.form();
+            assertTrue(visibleText(form, "Je, kipimo cha VVU kimefanyika leo?"));
+            assertFalse(visibleText(form, "Kitahitajika kuanzia"));
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_test_done_today", "yes").isChecked());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_test_done_today", "no").isChecked());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            select(form, "prep_hiv_test_done_today", "yes");
+            var choices = field(form.getmJSONObject(), "prep_hiv_testing").getJSONArray("options");
+            assertEquals(2, choices.length());
+            assertNotNull(getFieldJSONObject(choices, "tested_received_results"));
+            assertNotNull(getFieldJSONObject(choices, "refused_results"));
+            fillScreeningForHivTest(form);
+            select(form, "prep_hiv_testing", "refused_results");
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "should_initiate"));
+            assertEquals("refused_results", answer(saved, "prep_hiv_testing"));
+            assertNull(answer(saved, "prep_hiv_result"));
+            assertNull(answer(saved, "prep_hiv_test_date"));
+            assertNull(answer(saved, "prep_ctc_enrolled"));
+        }
+    }
+
+    @Test
+    public void historyEditOptionalNoReopensAndSavesWithoutRetesting() throws Exception {
+        editOptionalFollowUp(false);
+    }
+
+    @Test
+    public void historyEditOptionalNoCorrectedToPositiveSubmitsWithoutWeight() throws Exception {
+        editOptionalFollowUp(true);
+    }
+
+    private void editOptionalFollowUp(boolean positive) throws Exception {
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit saved;
+        try (Screening screening = launch(draft("optional-history", "returning_client"), "returning_client", "en")) {
+            select(screening.form(), "prep_hiv_test_done_today", "yes");
+            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_test_done_today", "no");
+            saved = screening.save();
+        }
+        assertEquals("no", answer(saved, "prep_hiv_test_done_today"));
+        markProcessed(saved);
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, ?)",
+                new Object[]{saved.getFormSubmissionId(), CLIENT, PrEP_FOLLOWUP_VISIT, saved.getJson(),
+                        saved.getDate().toInstant().toString()});
+        Visit selected = visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId());
+        try (Screening history = launch(selected, "returning_client", "en", true)) {
+            var form = history.form();
+            var no = widget(form, RadioButton.class, "prep_hiv_test_done_today", "no");
+            assertTrue("Gate visible", no.isShown());
+            assertTrue("No restored", no.isChecked());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown());
+            if (positive) {
+                select(form, "prep_hiv_test_done_today", "yes");
+                select(form, "prep_hiv_testing", "tested_received_results");
+                select(form, "prep_hiv_result", "positive");
+                PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date",
+                        java.time.LocalDate.parse(today.toString()));
+                select(form, "prep_ctc_enrolled", "no");
+                assertFalse(widget(form, EditText.class, "client_weight", null).isShown());
+            }
+            Visit corrected = submitScreeningEdit(history, selected);
+            assertEquals(answer(saved, "client_weight"), answer(corrected, "client_weight"));
+            assertEquals(positive ? "no" : "yes", answer(corrected, "should_initiate"));
+            assertEquals(positive ? "yes" : "no", answer(corrected, "prep_hiv_test_done_today"));
+            assertEquals(positive ? "positive" : null, answer(corrected, "prep_hiv_result"));
+            assertEquals(positive ? "no" : null, answer(corrected, "prep_ctc_enrolled"));
+            assertEquals(positive ? today.toString("dd-MM-yyyy") : null, answer(corrected, "prep_hiv_test_date"));
+            if (positive) {
+                assertEquals("discontinued_quit", answer(corrected, "prep_status"));
+                assertEquals("hiv_positive", answer(corrected, "reasons_stopping_prep"));
+                assertNull(answer(corrected, "next_visit_date"));
+                assertTrue(PrEPDirectHivStop.matchesSaved(corrected,
+                        VisitUtils.getVisitGroups(details.getPrEPVisitDetails(corrected.getVisitId())), today));
+                List<Object> projected = new ArrayList<>();
+                bindLocalProcessProjection(projected, true);
+                PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
+                        PrEPVisitsUtil.class, "processingReceipt");
+                try {
+                    PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+                    PrEPProcessingReceipt.processSelectedVisit(corrected);
+                } finally {
+                    PrEPVisitsUtil.setProcessingReceipt(prior);
+                }
+                String primary = corrected.getFormSubmissionId();
+                String closure = UUID.nameUUIDFromBytes(("prep:closure:" + primary)
+                        .getBytes(StandardCharsets.UTF_8)).toString();
+                assertEquals(List.of(primary, closure), projected);
+                assertTrue(visits.getPrEPVisit(CLIENT, corrected.getVisitId(), primary).getProcessed());
+                assertEquals("discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, today).status);
+            }
+        }
+    }
+
+    private Visit submitScreeningEdit(Screening history, Visit selected) throws Exception {
+        PrEPPreferredTypeFormTest.save(history.form());
+        history.host.deliver(Shadow.<ShadowActivity>extract(history.form()).getResultIntent());
+        idle();
+        assertNull(history.host.error);
+        var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, history.host, "visitInteractor");
+        var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
+        var revision = new AtomicReference<String>();
+        interactor.submitSelectedVisit((result, visitId, successor) -> {
+            outcome.set(result);
+            revision.set(successor);
+        });
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, outcome.get());
+        return visits.getPrEPVisit(CLIENT, selected.getVisitId(), revision.get());
+    }
+
+    @Test
+    public void issue395OptionalNoClearsTestAndStillAllowsOrdinaryStop() throws Exception {
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         try (Screening screening = launch(draft("optional-hiv-ui", "returning_client"), "returning_client", "en")) {
+            assertTrue(visibleText(screening.form(), "Was an HIV test done today?"));
+            select(screening.form(), "prep_hiv_test_done_today", "yes");
             fillScreeningForHivTest(screening.form());
-            select(screening.form(), "prep_hiv_testing", "not_tested");
+            select(screening.form(), "prep_hiv_test_done_today", "no");
+            assertFalse(widget(screening.form(), RadioButton.class, "prep_hiv_result", "negative").isShown());
             assertFalse(visibleText(screening.form(), "Not eligible: HIV test is required at this visit"));
             Visit saved = screening.save();
             assertNull(GSON.fromJson(saved.getJson(), Event.class).getDetails()
                     .get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
             Visit stopped = saveOrdinaryStop(screening);
-            assertEquals("not_tested", answer(stopped, "prep_hiv_testing"));
+            assertNull(answer(stopped, "prep_hiv_testing"));
+            assertNull(answer(stopped, "prep_hiv_result"));
+            assertNull(answer(stopped, "prep_hiv_test_date"));
+            assertEquals("yes", answer(saved, "should_initiate"));
             assertEquals("discontinued_quit", answer(stopped, "prep_status"));
         }
     }
 
     private void correctRequiredDeclineAndStop(String language) throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(100), today.minusDays(5));
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         Visit decline;
         try (Screening screening = launch(draft("correct-decline-ui", "returning_client"), "returning_client", language)) {
+            assertTrue(visibleText(screening.form(), "Was an HIV test done today?"));
+            select(screening.form(), "prep_hiv_test_done_today", "yes");
             fillScreeningForHivTest(screening.form());
-            select(screening.form(), "prep_hiv_testing", "not_tested");
+            select(screening.form(), "prep_hiv_test_done_today", "no");
+            assertFalse(widget(screening.form(), RadioButton.class, "prep_hiv_result", "negative").isShown());
             decline = screening.save();
             assertScreeningOnlyActions(screening, true);
         }
@@ -1809,7 +1992,7 @@ public class PrEPCreatininePendingFormTest {
         Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
         assertEquals(draft.getVisitId(), submitted.getVisitId());
         assertFalse(visits.isPrEPVisitDraft(submitted.getVisitId()));
-        assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+        assertTrue(PrEPInitialScreeningReasons.completedPositiveScreening(submitted));
         processGlucoseFixture(submitted);
         Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
         assertTrue(processed.getProcessed());
@@ -1826,7 +2009,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private ScreeningHostActivity openFirstFacilityDraft(String language) throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         var context = RuntimeEnvironment.getApplication();
@@ -1883,28 +2065,79 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue394PositiveClearsPriorResponsesBeforeReturningToNegative() throws Exception {
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("positive-toggle", "new_client"), "new_client", "en")) {
+            var form = screening.form();
+            fillScreeningForHivTest(form);
+            select(form, "prep_hiv_result", "positive");
+            PrEPScreeningPresentationTest.settle(form);
+            var weight = widget(form, EditText.class, "client_weight", null);
+            var diabetes = widget(form, RadioButton.class, "diabetes_screening", "not_screened");
+            assertFalse("Weight", weight.isShown());
+            assertFalse("Diabetes", diabetes.isShown());
+            assertFalse(widget(form, RadioButton.class, "acute_hiv", "no").isShown());
+            assertFalse(widget(form, RadioButton.class, "tested_hbv", "no").isShown());
+            assertFalse(widget(form, RadioButton.class, "health_edu_sti_provided", "no").isShown());
+            assertTrue(widget(form, RadioButton.class, "prep_ctc_enrolled", "no").isShown());
+            select(form, "prep_hiv_result", "negative");
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(weight.isShown());
+            assertTrue(diabetes.isShown());
+            assertFalse(diabetes.isChecked());
+            assertEquals("", weight.getText().toString());
+        }
+    }
+
+    @Test
     public void firstConfirmedHivPositiveSavesCtcAndNoAppointment() throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         try (Screening screening = launch(draft("positive-first", "new_client"), "new_client", "sw")) {
-            fillScreeningForHivTest(screening.form());
+            select(screening.form(), "prep_hiv_testing", "tested_received_results");
             select(screening.form(), "prep_hiv_result", "positive");
+            PrEPPreferredTypeFormTest.chooseDate(screening.form(), "prep_hiv_actual_test_date",
+                    java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
             select(screening.form(), "prep_ctc_enrolled", "no");
             Visit saved = screening.save();
             assertEquals("not_initiated", answer(saved, "prep_status"));
             assertEquals("positive", answer(saved, "prep_hiv_result"));
             assertEquals("no", answer(saved, "prep_ctc_enrolled"));
             assertNull(answer(saved, "next_visit_date"));
+            assertNull(answer(saved, "client_weight"));
+            assertNull(answer(saved, "diabetes_screening"));
+            assertNull(answer(saved, "tested_crcl"));
+            assertNull(answer(saved, "acute_hiv"));
+            assertEquals("no", answer(saved, "should_initiate"));
             assertScreeningOnlyActions(screening, false);
             assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(saved));
             Visit submitted = visits.getLatestPrEPVisitOutsideDrafts(CLIENT);
-            assertEquals(PrEPVisitsUtil.Complete, PrEPVisitsUtil.getPrEPVisitStatus(submitted, visits));
+            assertTrue(PrEPInitialScreeningReasons.completedPositiveScreening(submitted));
             processGlucoseFixture(submitted);
             Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
             assertTrue(processed.getProcessed());
             assertEquals("positive", answer(processed, "prep_hiv_result"));
         }
+    }
+
+    @Test
+    public void issue394StaleRestartDraftCannotResumeOrSubmitAfterSyncedHivStop() throws Exception {
+        clock("2026-12-16T08:00:00Z");
+        Visit restart = draft("stale-restart", "returning_client", obs("prep_status", "re_start"));
+        var interactor = draftInteractor(restart);
+        var select = PrEPVisitInteractor.class.getDeclaredMethod("resolveSelection", Date.class, TimeZone.class);
+        select.setAccessible(true);
+        Date now = new Date(DateTimeUtils.currentTimeMillis());
+        assertNotNull(select.invoke(interactor, now, TimeZone.getDefault()));
+        db.execSQL("INSERT INTO ec_prep_followup(base_entity_id,entity_id,kvp_visit_date,prep_status,reasons_stopping_prep)"
+                + " VALUES ('stop', ?, '20-04-2027', 'discontinued_quit', 'hiv_positive')", new Object[]{CLIENT});
+        assertEquals("discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, PrEPScreeningHivHistory.clinicDay()).status);
+        var blocked = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                () -> select.invoke(interactor, now, TimeZone.getDefault()));
+        assertTrue(blocked.getCause() instanceof IllegalStateException);
+        assertEquals(PrEPVisitInteractor.SaveOutcome.FAILED, submitDraft(restart));
+        assertTrue(visits.isPrEPVisitDraft(restart.getVisitId()));
+        assertEquals(restart.getJson(), visits.getPrEPVisit(CLIENT, restart.getVisitId(), restart.getFormSubmissionId()).getJson());
     }
 
     @Test
@@ -1923,7 +2156,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void activePositiveCloseOut(String language, boolean ctcEnrolled, boolean explicitStop) throws Exception {
-        addSavedFollowUpColumns();
         Instant now = Instant.now();
         Instant previousDay = now.minusSeconds(86400);
         clock(previousDay.toString());
@@ -1990,6 +2222,9 @@ public class PrEPCreatininePendingFormTest {
             assertTrue(processed.getProcessed());
             assertEquals("Ordinary Process must leave the active Positive client discontinued",
                     "discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, clinicDay).status);
+            PrEPSavedFollowUp.Snapshot rollback = PrEPSavedFollowUp.read(db, CLIENT, clinicDay.minusDays(1));
+            assertEquals("discontinued_quit", rollback.status);
+            assertTrue(rollback.hivPositive);
             assertEquals("hiv_positive", answer(processed, "reasons_stopping_prep"));
             assertEquals("positive", answer(processed, "prep_hiv_result"));
             assertEquals(clinicDay.toString("dd-MM-yyyy"), answer(processed, "prep_hiv_test_date"));
@@ -2243,6 +2478,9 @@ public class PrEPCreatininePendingFormTest {
     private static void captureFreshSerum(KvpJsonWizardFormActivity form, String testQuestion,
                                           LocalDate collectionDay, String raw) throws Exception {
         select(form, testQuestion, "yes");
+        if ("prep_crcl_clinician_requested".equals(testQuestion)) {
+            select(form, "tested_crcl", "yes");
+        }
         select(form, "prep_crcl_collection_documented", "yes");
         PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY, java.time.LocalDate.parse(collectionDay.toString()));
         select(form, GIVEN, "yes");
@@ -2274,7 +2512,7 @@ public class PrEPCreatininePendingFormTest {
                 var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
                 draftInteractor(saved).saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION,
                         prepared.toString(), stale.toString(), (result, visit, revision) -> outcome.set(result));
-                assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
+                assertEquals("Stale oral selection", PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
             }
             Event oldOral = GSON.fromJson(saved.getJson(), Event.class);
             oldOral.addObs(obs("prep_preferred_type", "oral_prep"));
@@ -2559,15 +2797,7 @@ public class PrEPCreatininePendingFormTest {
                     VisitUtils.getVisitGroups(details.getPrEPVisitDetails(submitted.getVisitId())));
             assertNotNull(admission);
             assertFalse(admission.injectableOnly);
-            bindLocalProcessProjection();
-            PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
-                    PrEPVisitsUtil.class, "processingReceipt");
-            try {
-                PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
-                PrEPProcessingReceipt.processSelectedVisit(submitted);
-            } finally {
-                PrEPVisitsUtil.setProcessingReceipt(prior);
-            }
+            processWithLocalReceipt(submitted);
             Visit processed = visits.getPrEPVisit(CLIENT, submitted.getVisitId(), submitted.getFormSubmissionId());
             assertTrue(processed.getProcessed());
             assertEquals("oral_prep", answer(processed, "prep_preferred_type"));
@@ -2713,12 +2943,13 @@ public class PrEPCreatininePendingFormTest {
             var form = screening.form();
             widget(form, EditText.class, "client_weight", null).setText("35.0");
             select(form, "nephrotoxic_drugs", "no");
-            assertFalse(visibleText(form, warning));
+            assertTrue(visibleText(form, warning));
             select(form, "prep_crcl_clinician_requested", "no");
             PrEPScreeningPresentationTest.settle(form);
             assertTrue(visibleText(form, "47 mL/min"));
             assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
             select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             select(form, GIVEN, "no");
             PrEPScreeningPresentationTest.settle(form);
@@ -2823,8 +3054,8 @@ public class PrEPCreatininePendingFormTest {
             AtomicReference<PrEPVisitInteractor.SaveOutcome> outcome = new AtomicReference<>();
             draftInteractor(low).saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION, candidate.toString(), stale.toString(),
                     (result, visit, submission) -> outcome.set(result));
-            assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
-            assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, submitDraft(low));
+            assertEquals("Stale oral selection", PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
+            assertEquals("Incomplete route", PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, submitDraft(low));
             assertTrue(visits.isPrEPVisitDraft(low.getVisitId()));
             try (var initiation = openIssue352RestrictedRoute(request, note)) {
                 var step = initiation.get();
@@ -2898,7 +3129,6 @@ public class PrEPCreatininePendingFormTest {
             PrEPScreeningPresentationTest.settle(form);
             assertFalse(visibleText(form, warning));
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, reading, null).setText("1.7");
             PrEPScreeningPresentationTest.settle(form);
@@ -2963,7 +3193,7 @@ public class PrEPCreatininePendingFormTest {
                     recovered.getVisitId(), recovered.getFormSubmissionId(), recovered.getDate().getTime());
             assertNotNull(measurement);
             assertEquals("0.9 mg/dL", measurement.result.serumReading());
-            assertEquals(today, measurement.resultDay);
+            assertEquals(today.minusDays(30), measurement.resultDay);
             assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
         }
     }
@@ -2985,6 +3215,8 @@ public class PrEPCreatininePendingFormTest {
             var step2 = form.getmJSONObject().getJSONObject("step2").getJSONArray("fields");
             var routeOptions = getFieldJSONObject(step2, "prep_preferred_type").getJSONArray("options");
             var drugOptions = getFieldJSONObject(step2, "prep_drug_offered").getJSONArray("options");
+            assertNotNull(getFieldJSONObject(routeOptions, "other"));
+            assertNotNull(getFieldJSONObject(drugOptions, "other_drugs"));
             assertEquals("Continuing Oral option", oral, getFieldJSONObject(routeOptions, "oral_prep") != null);
             assertEquals("Continuing TDF/FTC option", oral, getFieldJSONObject(drugOptions, "tdf_ftc") != null);
             assertTrue(widget(form, RadioButton.class, "prep_preferred_type", "len_injection").isShown());
@@ -3021,7 +3253,6 @@ public class PrEPCreatininePendingFormTest {
         PrEPVisitRevisions.replace(visits, prior, replacement);
         db.execSQL("UPDATE visits SET processed = 1, pre_processed = '' WHERE visit_id = ?",
                 new Object[]{selected.sourceVisitId});
-        addSavedFollowUpColumns();
         db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id, prep_status, kvp_visit_date)"
                         + " VALUES (?, ?, 'initiated', ?)",
                 new Object[]{replacement.getFormSubmissionId(), CLIENT, day.toString("dd-MM-yyyy")});
@@ -3060,8 +3291,9 @@ public class PrEPCreatininePendingFormTest {
         var fields = opened.getJSONObject("step2").getJSONArray("fields");
         var route = getFieldJSONObject(fields, "prep_preferred_type");
         var options = route.getJSONArray("options");
-        assertEquals(1, options.length());
+        assertEquals(2, options.length());
         assertEquals("len_injection", options.getJSONObject(0).getString("key"));
+        assertEquals("other", options.getJSONObject(1).getString("key"));
         var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, request.intent);
         controller.get().setTheme(R.style.HFTheme_NoActionBar);
         controller.setup();
@@ -3167,16 +3399,14 @@ public class PrEPCreatininePendingFormTest {
 
             PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY,
                     java.time.LocalDate.parse(collectionDay.toString()));
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             saved = screening.save();
             assertEquals(collectionDay.toString("dd-MM-yyyy"), answer(saved, COLLECTION_DAY));
-            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, RESULT_DATE));
+            assertNull(answer(saved, RESULT_DATE));
         }
         try (Screening reopened = launch(saved, "returning_client", language)) {
             assertEquals(collectionDay.toString("dd-MM-yyyy"),
                     widget(reopened.form(), EditText.class, COLLECTION_DAY, null).getText().toString());
-            assertEquals(today.toString("dd-MM-yyyy"),
-                    widget(reopened.form(), EditText.class, RESULT_DATE, null).getText().toString());
+            assertNull(getFieldJSONObject(reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
         }
     }
 
@@ -3203,12 +3433,234 @@ public class PrEPCreatininePendingFormTest {
 
     private static void enterIssue351Capture(KvpJsonWizardFormActivity form, boolean recent) throws Exception {
         select(form, "nephrotoxic_drugs", "no");
-        select(form, recent ? "prep_crcl_clinician_requested" : "tested_crcl", "yes");
+        if (recent) {
+            select(form, "prep_crcl_clinician_requested", "yes");
+        }
+        select(form, "tested_crcl", "yes");
         select(form, "prep_crcl_collection_documented", "yes");
         select(form, GIVEN, "yes");
         select(form, "prep_crcl_serum_unit", "mg_dl");
         widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("0.9");
         PrEPScreeningPresentationTest.settle(form);
+    }
+
+    @Test
+    public void issue392UnchangedFollowUpWithMedicinesAndWaitingSpecimenKeepsAllTiles() throws Exception {
+        checkHistoryTiles("returning_client", true, "yes", false);
+    }
+
+    @Test
+    public void issue392UnchangedInitialWithMedicinesKeepsAllTiles() throws Exception {
+        checkHistoryTiles("new_client", false, "yes", false);
+    }
+
+    @Test
+    public void issue392WaitingRestoresDocumentedDateWithoutMedicines() throws Exception {
+        checkHistoryTiles("returning_client", true, "no", false);
+    }
+
+    @Test
+    public void issue392ActualSymptomChangeStillRemovesInitiation() throws Exception {
+        checkHistoryTiles("returning_client", false, "yes", true);
+    }
+
+    private void checkHistoryTiles(String type, boolean waiting, String medicines, boolean editSymptoms) throws Exception {
+        if (waiting) {
+            pending("original-pending", "2026-12-02");
+        }
+        Visit saved;
+        try (Screening screening = launch(draft("saved-" + type, type, obs("prep_status", "initiated"),
+                obs("condoms_given", "no"), obs("services_and_referral", "none")), type, "en")) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            finishEligibleAnswers(form);
+            select(form, "prep_known_kidney_disease", "no");
+            select(form, "nephrotoxic_drugs", medicines);
+            if (waiting) {
+                select(form, DISPOSITION, "waiting");
+            } else {
+                select(form, "tested_crcl", "no");
+            }
+            PrEPScreeningPresentationTest.settle(form);
+            select(form, "acute_hiv", "no");
+            saved = screening.save();
+        }
+        markProcessed(saved);
+        try (Screening history = launch(saved, type, "en", true, true)) {
+            var host = history.host;
+            var actions = host.tiles();
+            assertCompletedTiles(host);
+            if (waiting) {
+                assertTrue(widget(history.form(), RadioButton.class, "tested_crcl", "yes").isChecked());
+                assertTrue(widget(history.form(), RadioButton.class, GIVEN, "no").isChecked());
+                assertTrue(widget(history.form(), RadioButton.class, "prep_crcl_collection_documented", "yes").isChecked());
+                assertEquals("02-12-2026", widget(history.form(), EditText.class, COLLECTION_DAY, null).getText().toString());
+            }
+            if (editSymptoms) {
+                select(history.form(), "acute_hiv", "yes");
+                PrEPScreeningPresentationTest.settle(history.form());
+            }
+            history.returnResult();
+            assertNull(host.error);
+            var screening = actions.get(host.getString(R.string.prep_screening));
+            assertEquals(editSymptoms ? "no" : "yes",
+                    field(new JSONObject(screening.getJsonPayload()), "should_initiate").getString("value"));
+            if (editSymptoms) {
+                assertEquals(BaseKvpVisitAction.Status.PARTIALLY_COMPLETED, screening.getActionStatus());
+                assertFalse(actions.containsKey(host.getString(R.string.prep_initiation)));
+            } else {
+                assertCompletedTiles(host);
+            }
+            assertEquals(saved.getJson(),
+                    visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId()).getJson());
+        }
+    }
+
+    private static void assertCompletedTiles(ScreeningHostActivity host) {
+        for (int title : List.of(R.string.prep_visit_type, R.string.prep_screening,
+                R.string.prep_initiation, R.string.other_services)) {
+            var tile = host.tiles().get(host.getString(title));
+            assertNotNull(host.getString(title), tile);
+            assertEquals(host.getString(title), BaseKvpVisitAction.Status.COMPLETED, tile.getActionStatus());
+        }
+    }
+
+    @Test
+    public void issue392ExistingProfileWaitDoesNotRequireAnotherKidneyScreening() throws Exception {
+        existingWaitWithOlderResult(false);
+    }
+
+    @Test
+    public void issue392ExistingLinkedWaitDoesNotRequestAnotherSpecimen() throws Exception {
+        existingWaitWithOlderResult(true);
+    }
+
+    private void existingWaitWithOlderResult(boolean linked) throws Exception {
+        savedIssue349Result("prior-low", LocalDate.parse("2026-10-17"), "mg_dl", "1.65");
+        var prior = pending("earlier-wait", "2028-06-12", "2028-06-12T10:15:00Z");
+        if (!linked) {
+            // Imported Profile rows can occupy the pending slot without a local revision.
+            db.execSQL("DELETE FROM prep_creatinine_specimen_revision WHERE revision = ?",
+                    new Object[]{prior.selection.revision});
+        }
+        clock("2028-06-15T10:15:00Z");
+        Visit saved;
+        try (Screening screening = launch(draft("existing-wait", "returning_client", obs("prep_status", "continuing"),
+                obs("condoms_given", "no"), obs("services_and_referral", "none")), "returning_client", "en")) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            finishEligibleAnswers(form);
+            select(form, "prep_known_kidney_disease", "no");
+            select(form, "nephrotoxic_drugs", "no");
+            assertTrue(visibleText(form, "A creatinine specimen is awaiting results."));
+            if (linked) {
+                select(form, DISPOSITION, "waiting");
+            }
+            select(form, "acute_hiv", "no");
+            saved = screening.save();
+        }
+        markProcessed(saved);
+        int revisions = count("prep_creatinine_specimen_revision");
+        try (Screening history = launch(saved, "returning_client", "en", true, true)) {
+            var form = history.form();
+            if (!linked) {
+                assertFalse("Unexpected Kidney screening", widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+                assertTrue(visibleText(form, "A creatinine specimen is awaiting results."));
+            }
+            assertFalse("Stale reminder", visibleText(form, "The last creatinine result is too old."));
+            history.returnResult();
+            assertNull(history.host.error);
+            assertCompletedTiles(history.host);
+            assertEquals(saved.getJson(), visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId()).getJson());
+            assertEquals(revisions, count("prep_creatinine_specimen_revision"));
+        }
+    }
+
+    @Test
+    public void issue392LaterProfileWaitDoesNotHideEarlierKidneyQuestion() throws Exception {
+        savedIssue349Result("prior-low", LocalDate.parse("2026-10-17"), "mg_dl", "1.65");
+        clock("2028-06-15T10:15:00Z");
+        Visit original = draft("before-wait", "returning_client", obs("prep_known_kidney_disease", "no"),
+                obs("nephrotoxic_drugs", "no"), obs("client_weight", "60"),
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"));
+        markProcessed(original);
+        pending("later-wait", "2028-06-16", "2028-06-16T10:15:00Z");
+        clock("2028-06-17T10:15:00Z");
+        try (Screening history = launch(original, "returning_client", "en", true)) {
+            var form = history.form();
+            assertTrue(visibleText(form, "The last creatinine result is too old."));
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+            assertFalse(visibleText(form, "A creatinine specimen is awaiting results."));
+        }
+    }
+
+    @Test
+    public void issue392WaitingNeverBorrowsAnotherSpecimensDate() throws Exception {
+        pending("unrelated", "2026-12-02");
+        Visit original = draft("missing-link", "returning_client", obs("prep_known_kidney_disease", "no"),
+                obs("nephrotoxic_drugs", "no"), obs("tested_crcl", "yes"), obs(GIVEN, "no"),
+                obs(DISPOSITION, "waiting"), obs(TARGET, "missing-revision"), obs(COLLECTION_DAY, "02-12-2026"),
+                obs("client_weight", "61"), obs("diabetes_screening", "not_screened"),
+                obs("hypertension_screening", "not_screened"));
+        markProcessed(original);
+        try (Screening history = launch(original, "returning_client", "en", true)) {
+            var form = history.form();
+            assertFalse(widget(form, RadioButton.class, "prep_crcl_collection_documented", "yes").isChecked());
+            assertFalse(widget(form, EditText.class, COLLECTION_DAY, null).isShown());
+        }
+    }
+
+    @Test
+    public void issue392NotScreenedWithKidneyMedicines() throws Exception {
+        Visit original = draft("history-medicines", "returning_client", obs("prep_known_kidney_disease", "no"),
+                obs("nephrotoxic_drugs", "yes"), obs("tested_crcl", "no"), obs("client_weight", "61"),
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"));
+        markProcessed(original);
+        try (Screening screening = launch(original, "returning_client", "en", true)) {
+            var form = screening.form();
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "no").isChecked());
+            assertTrue(widget(form, RadioButton.class, "nephrotoxic_drugs", "yes").isChecked());
+            assertTrue(visibleText(form, "medicines that affect the kidneys"));
+        }
+    }
+
+    @Test
+    public void issue392HistoryRestoresAndRecalculatesSerum() throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        var state = savedIssue349Result("history-low", today.minusDays(2), "umol_l", "150",
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
+                obs("prep_known_kidney_disease", "yes"), obs("nephrotoxic_drugs", "no"));
+        clock(Instant.now().toString());
+        Visit visit = visits.getPrEPVisit(CLIENT, "history-low", state.selection.sourceSubmissionId);
+        try (Screening screening = launch(visit, "returning_client", "en", true)) {
+            var form = screening.form();
+            var reading = widget(form, EditText.class, "prep_crcl_serum_umol_l", null);
+            PrEPScreeningPresentationTest.settle(form);
+            for (String key : List.of("prep_known_kidney_disease", "tested_crcl", GIVEN, "prep_crcl_serum_unit")) {
+                var option = widget(form, RadioButton.class, key, key.endsWith("unit") ? "umol_l" : "yes");
+                assertTrue(key + " visible", option.isShown());
+                assertTrue(key + " selected", option.isChecked());
+            }
+            assertTrue("Serum reading", reading.isShown());
+            assertEquals("150", reading.getText().toString());
+            assertTrue("Original CrCl", visibleText(form, "47 mL/min"));
+            assertTrue("Low warning", visibleText(form, "reduced kidney function"));
+            reading.setText("80");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse("Cleared warning", visibleText(form, "reduced kidney function"));
+            assertTrue("Corrected CrCl", visibleText(form, "89 mL/min"));
+        }
+    }
+
+    @Test
+    public void issue349ResultWithoutSeparateDateUsesCollectionDay() throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        savedResult("without-result-date", today.minusMonths(6), today.minusDays(1), false, "umol_l", "150");
+        try (Screening screening = openIssue348Screening("en", "no")) {
+            assertTrue(visibleText(screening.form(), "47 mL/min on " + today.minusMonths(6).toString("dd-MM-yyyy")));
+        }
     }
 
     @Test
@@ -3225,6 +3677,7 @@ public class PrEPCreatininePendingFormTest {
                     + today.minusMonths(2).toString("dd-MM-yyyy")));
             assertFalse(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
             select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             var collectionDate = widget(form, EditText.class, COLLECTION_DAY, null);
             assertTrue(collectionDate.isShown());
@@ -3293,18 +3746,18 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void issue349ClinicianYesSavesAndReopensTheNewSpecimenWithBothDocumentedDates() throws Exception {
+    public void issue349ClinicianYesSavesAndReopensTheNewSpecimenWithCollectionDate() throws Exception {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         savedIssue349Result("prior-for-new-capture", today.minusMonths(2), "umol_l", "110");
         try (Screening screening = openIssue348Screening("en", "no")) {
             var form = screening.form();
             select(form, "nephrotoxic_drugs", "no");
             select(form, "prep_crcl_clinician_requested", "yes");
+            select(form, "tested_crcl", "yes");
             select(form, "prep_crcl_collection_documented", "yes");
             PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day",
                     java.time.LocalDate.parse(today.minusDays(1).toString()));
             select(form, GIVEN, "yes");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("0.9");
             PrEPScreeningPresentationTest.settle(form);
@@ -3313,14 +3766,13 @@ public class PrEPCreatininePendingFormTest {
             assertEquals("yes", answer(saved, "tested_crcl"));
             assertEquals("mg_dl", answer(saved, "prep_crcl_serum_unit"));
             assertEquals("0.9", answer(saved, "prep_crcl_serum_mg_dl"));
-            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, RESULT_DATE));
+            assertNull(answer(saved, RESULT_DATE));
             assertEquals(today.minusDays(1).toString("dd-MM-yyyy"), answer(saved, "prep_crcl_collection_day"));
             assertNull(answer(saved, "prep_crcl_reused_result_revision"));
             try (Screening reopened = launch(saved, "returning_client", "sw")) {
                 PrEPScreeningPresentationTest.settle(reopened.form());
                 assertTrue(widget(reopened.form(), RadioButton.class, "prep_crcl_clinician_requested", "yes").isChecked());
-                assertEquals(today.toString("dd-MM-yyyy"),
-                        widget(reopened.form(), EditText.class, RESULT_DATE, null).getText().toString());
+                assertNull(getFieldJSONObject(reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
             }
         }
     }
@@ -3429,20 +3881,33 @@ public class PrEPCreatininePendingFormTest {
 
     private PrEPCreatinineSpecimens.State savedIssue349Result(String id, LocalDate collectionDay, LocalDate resultDay,
                                                               String unit, String raw, Obs... extra) throws Exception {
+        return savedResult(id, collectionDay, resultDay, true, unit, raw, extra);
+    }
+
+    private PrEPCreatinineSpecimens.State savedResult(String id, LocalDate collectionDay, LocalDate resultDay,
+            boolean includeResultDate, String unit, String raw, Obs... extra) throws Exception {
+        return savedResultWithWeight(id, collectionDay, resultDay, includeResultDate, unit, raw, "61", extra);
+    }
+
+    private PrEPCreatinineSpecimens.State savedResultWithWeight(String id, LocalDate collectionDay, LocalDate resultDay,
+            boolean includeResultDate, String unit, String raw, String weight, Obs... extra) throws Exception {
         long recorded = resultDay.toDateTimeAtStartOfDay(org.joda.time.DateTimeZone.forID("Africa/Dar_es_Salaam"))
                 .plusHours(11).getMillis();
         DateTimeUtils.setCurrentMillisFixed(recorded);
         String method = "serum_cg";
         String clearance = org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult
-                .canonicalClearance(method, null, "28", "Female", "61", unit, raw, raw);
+                .canonicalClearance(method, null, "28", "Female", weight, unit, raw, raw);
         String outcome = org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult
-                .outcome(method, null, "28", "Female", "61", unit, raw, raw);
-        var answers = new ArrayList<>(List.of(obs("client_weight", "61"), obs("tested_crcl", "yes"),
+                .outcome(method, null, "28", "Female", weight, unit, raw, raw);
+        var answers = new ArrayList<>(List.of(obs("client_weight", weight), obs("tested_crcl", "yes"),
                 obs(GIVEN, "yes"), obs("prep_crcl_documented_specimen", "yes"),
                 obs("prep_crcl_collection_documented", "yes"), obs(COLLECTION_DAY, collectionDay.toString("dd-MM-yyyy")),
                 obs(RESULT_DATE, resultDay.toString("dd-MM-yyyy")), obs("prep_crcl_method", method), obs("prep_crcl_serum_unit", unit),
                 obs("prep_crcl_serum_" + unit, raw), obs("prep_crcl_result_age", "28"), obs("prep_crcl_result_sex", "Female"),
                 obs("prep_crcl_canonical_ml_min", clearance), obs("prep_crcl_exact_outcome", outcome)));
+        if (!includeResultDate) {
+            answers.removeIf(obs -> RESULT_DATE.equals(obs.getFormSubmissionField()));
+        }
         answers.addAll(List.of(extra));
         Visit original = draft(id, "returning_client", answers.toArray(new Obs[0]));
         String submission = original.getFormSubmissionId();
@@ -3452,7 +3917,7 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
                 new Object[]{saved, id});
         db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{id});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{submission, CLIENT, PrEP_FOLLOWUP_VISIT, saved});
         String companionId = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + submission)
                 .getBytes(StandardCharsets.UTF_8)).toString();
@@ -3464,7 +3929,7 @@ public class PrEPCreatininePendingFormTest {
         for (Obs observation : List.of(obs("visit_id", id + "-crcl"), obs("test_type", "crcl"))) {
             companion.addObs(GSON.fromJson(GSON.toJson(observation), org.smartregister.domain.Obs.class));
         }
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{companionId, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
                 org.smartregister.domain.Event.class,
@@ -3485,10 +3950,15 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private Screening openIssue348ScreeningAtCurrentClock(String language, String kidneyDisease) throws Exception {
+        return openIssue348ScreeningAtCurrentClock(language, kidneyDisease, obs("condoms_given", "no"));
+    }
+
+    private Screening openIssue348ScreeningAtCurrentClock(String language, String kidneyDisease, Obs... answers)
+            throws Exception {
         db.execSQL("UPDATE ec_family_member SET dob = ? WHERE base_entity_id = ?",
                 new Object[]{PrEPScreeningHivHistory.clinicDay().minusYears(26).toString(), CLIENT});
         savePriorStop();
-        Screening screening = launch(draft("issue-348", "returning_client", obs("condoms_given", "no")),
+        Screening screening = launch(draft("issue-348", "returning_client", answers),
                 "returning_client", language);
         var form = screening.form();
         select(form, "diabetes_screening", "not_screened");
@@ -3511,7 +3981,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void savePriorStop() {
-        addSavedFollowUpColumns();
         db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id, prep_status, kvp_visit_date)"
                 + " VALUES ('prior-stop', ?, 'discontinued_quit', ?)",
                 new Object[]{CLIENT, PrEPScreeningHivHistory.clinicDay().minusDays(1).toString("dd-MM-yyyy")});
@@ -3588,7 +4057,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void assertIssue371SavedSupply(String language) throws Exception {
-        addSavedFollowUpColumns();
         Instant now = Instant.now();
         Instant last = now.minusSeconds(29 * 86400L);
         DateTimeUtils.setCurrentMillisFixed(last.toEpochMilli());
@@ -3710,6 +4178,133 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void historyLenRestoresAndSavesOriginalAppointment() throws Exception {
+        checkLenEdit("en", "13-05-2027", "13-05-2027", 28, false);
+    }
+
+    @Test
+    public void historyLenAdjustsAppointmentWhenDispensingChanges() throws Exception {
+        checkLenEdit("sw", "13-05-2027", "14-05-2027", 28, true);
+    }
+
+    @Test
+    public void historyLenPreservesManuallyChosenAppointment() throws Exception {
+        checkLenEdit("en", "11-05-2027", "11-05-2027", 28, false);
+    }
+
+    @Test
+    public void historyLenUpdatesWhenDaysSuppliedChange() throws Exception {
+        checkLenEdit("en", "13-05-2027", "10-06-2027", 56, false);
+    }
+
+    private void checkLenEdit(String language, String saved, String expected, int days, boolean editDate) throws Exception {
+        clock("2027-04-15T10:15:00.550Z");
+        Visit visit = draft("len-history", "returning_client", obs("client_weight", "60"),
+                obs("prep_status", "continuing"), obs("prep_status_not_discontinued", "continuing"),
+                obs("original_prep_initiation_date_for_continuing_clients", "15-01-2026"),
+                obs("prep_preferred_type", "len_injection"), obs("prep_drug_offered", "len"),
+                obs("prep_medicine_allergy", "no"), obs("prep_adherence", "good"),
+                obs("prep_side_effects", "no_side_effects"), obs("prep_days_supplied", "28"),
+                obs("prep_dispensing_date", "15-04-2027"), obs("next_visit_date", saved));
+        markProcessed(visit);
+        clock("2028-06-17T10:15:00.550Z");
+        try (Screening history = launch(visit, "returning_client", language, true, true)) {
+            var host = history.host;
+            host.startForm(host.tiles().get(host.getString(R.string.prep_initiation)));
+            idle();
+            try (var card = mountScreening(history.host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertEquals("28", PrEPOralDispensingFormTest.input(form, "prep_days_supplied").getText().toString());
+                assertEquals("15-04-2027", PrEPOralDispensingFormTest.input(form, "prep_dispensing_date").getText().toString());
+                assertEquals(saved, appointment.getText().toString());
+                assertNull(appointment.getError());
+                if (editDate) {
+                    PrEPPreferredTypeFormTest.chooseDate(form, "prep_dispensing_date", java.time.LocalDate.parse("2027-04-16"));
+                    PrEPScreeningPresentationTest.settle(form);
+                    assertEquals("16-04-2027", PrEPOralDispensingFormTest.input(form, "prep_dispensing_date").getText().toString());
+                } else if (days != 28) {
+                    PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "");
+                    assertEquals("", appointment.getText().toString());
+                    PrEPOralDispensingFormTest.change(form, "prep_days_supplied", Integer.toString(days));
+                }
+                assertEquals(expected, appointment.getText().toString());
+                assertNull(appointment.getError());
+                assertEquals(expected, PrEPPreferredTypeFormTest.field(
+                        PrEPPreferredTypeFormTest.save(form), "next_visit_date").getString("value"));
+                host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(host.error);
+            }
+            host.startForm(host.tiles().get(host.getString(R.string.prep_initiation)));
+            idle();
+            try (var card = mountScreening(host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertEquals("Reopened local edit", expected, appointment.getText().toString());
+                assertNull(appointment.getError());
+                if (days != 28) {
+                    // Exercise both endpoints after moving the entire picker window into June.
+                    for (String boundary : List.of("2027-06-07", "2027-06-13")) {
+                        java.time.LocalDate day = java.time.LocalDate.parse(boundary);
+                        PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date", day);
+                        PrEPScreeningPresentationTest.settle(form);
+                        assertEquals(day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")),
+                                appointment.getText().toString());
+                        assertNull(appointment.getError());
+                    }
+                }
+                assertEquals("Unsubmitted edit must leave the processed visit alone", saved,
+                        answer(visits.getPrEPVisit(CLIENT, visit.getVisitId(), visit.getFormSubmissionId()), "next_visit_date"));
+            }
+        }
+    }
+
+    @Test
+    public void historyEditRestoresFirstOralAppointmentFromDispensingDay() throws Exception {
+        var day = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString());
+        Visit first = draft("first-appointment", "new_client", obs("client_weight", "60"),
+                obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
+                obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"));
+        Visit saved;
+        try (Screening visit = launch(first, "new_client", "en")) {
+            openInitiation(visit, "new_client");
+            try (var card = mountScreening(visit.host)) {
+                var form = card.get();
+                PrEPOralDispensingFormTest.startOral(form, "initiated", day);
+                PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "30");
+                PrEPOralDispensingFormTest.chooseAppointment(form, day.plusDays(27));
+                PrEPPreferredTypeFormTest.save(form);
+                visit.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(visit.host.error);
+                saved = visits.getPrEPVisit(CLIENT, visit.visitId, visit.submission());
+            }
+        }
+        String date = day.plusDays(27).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        assertEquals(date, answer(saved, "next_visit_date"));
+        markProcessed(saved);
+        Visit selected = visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId());
+        try (Screening history = launch(selected, "new_client", "en", true)) {
+            openInitiation(history, "new_client");
+            try (var card = mountScreening(history.host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertTrue("Saved appointment visible", appointment.getText().toString().endsWith(date));
+                assertNull(appointment.getError());
+                assertEquals(date, PrEPPreferredTypeFormTest.field(
+                        PrEPPreferredTypeFormTest.save(form), "next_visit_date").getString("value"));
+            }
+        }
+    }
+
+    @Test
     public void issue369SavesAndReopensAnOralExtensionAndManualCountInEnglish() throws Exception {
         assertOralDispensingDraft("en", true);
     }
@@ -3719,10 +4314,218 @@ public class PrEPCreatininePendingFormTest {
         assertOralDispensingDraft("sw", false);
     }
 
-    private void assertOralDispensingDraft(String language, boolean manual) throws Exception {
+    @Test
+    public void initiatedInitialVisitRemainsContinuableUntilOtherServicesAreSaved() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        var today = PrEPScreeningHivHistory.clinicDay();
+        Visit started = saveInitialOralDraft("en", false);
+        assertEquals("initiated", answer(started, "prep_status"));
+        assertNull(answer(started, "condoms_given"));
+        assertEquals(PrEPProfileVisitState.Action.CONTINUE, profileState().action);
+        try (Screening visit = launch(started, "new_client", "en", false, true)) {
+            var host = visit.host;
+            host.mountSubmitControl();
+            assertTrue(host.tvSubmitForTest().performClick());
+            idle();
+            assertEquals(host.getString(R.string.prep_save_other_services_before_submit), host.error);
+            assertFalse(host.closedAfterSubmit);
+        }
+
+        PrEPProfileVisitState pending = profileState();
+        assertEquals(PrEPProfileVisitState.Action.CONTINUE, pending.action);
+        assertEquals(started.getVisitId(), pending.visit.getVisitId());
+        assertEquals(started.getFormSubmissionId(), pending.visit.getFormSubmissionId());
+        assertNull(visits.getLatestPrEPVisitOutsideDrafts(CLIENT));
+        assertNull(PrEPSavedFollowUp.read(db, CLIENT, today).status);
+
+        Visit complete = resumeAndSaveOtherServices(pending.visit, false);
+        assertEquals("no", answer(complete, "condoms_given"));
+        assertEquals(PrEPProfileVisitState.Action.OPEN_SUBMIT, profileState().action);
+        assertEquals(PrEPVisitInteractor.SaveOutcome.SAVED, submitDraft(complete));
+        PrEPProfileVisitState submitted = profileState();
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, submitted.action);
+        assertEquals(started.getVisitId(), submitted.visit.getVisitId());
+        assertEquals("initiated", PrEPSavedFollowUp.read(db, CLIENT, today).status);
+        processWithLocalReceipt(submitted.visit);
+        assertEquals(PrEPProfileVisitState.Action.PROCESSED_TODAY, profileState().action);
+    }
+
+    @Test
+    public void earlierIncompleteSubmissionCorrectedInHistoryCanBeProcessedMonthsLater() throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        checkDelayedProcessing(correctBeforeFirstProcess(saveInitialOralDraft("en", false)));
+        assertFalse(PrepTestResults.hasCreatinine(CLIENT));
+    }
+
+    @Test
+    public void historyServicesBeforeFirstProcessKeepsUnregisteredCreatinine() throws Exception {
+        Visit corrected = correctedInitialSpecimen(true);
+        LocalDate day = PrEPScreeningHivHistory.clinicDay(corrected.getDate().getTime());
+        checkDelayedProcessing(corrected);
+        assertTrue(PrepTestResults.hasCreatinine(CLIENT));
+        var row = PrepTestResults.find(db, CLIENT, corrected.getVisitId() + "-crcl", PrepTestResults.CRCL);
+        var selected = PrepCreatinineResults.readSelected(new PrEPCreatinineProfileStore(db), row);
+        assertEquals(corrected.getFormSubmissionId(), selected.source);
+        assertEquals(day, selected.collectionDay);
+        assertEquals("0.9", selected.result.raw);
+        assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
+    }
+
+    @Test
+    public void historyServicesBeforeFirstProcessRejectsChangedArchivedSerum() throws Exception {
+        Visit corrected = correctedInitialSpecimen(true);
+        db.execSQL("UPDATE prep_superseded_submission SET visit_json = replace(visit_json, ?, ?)"
+                + " WHERE client_id = ?", new Object[]{"\"0.9\"", "\"1.2\"", CLIENT});
+        bindLocalProcessProjection();
+        var failure = assertThrows(IllegalStateException.class,
+                () -> PrEPProcessingReceipt.processSelectedVisit(corrected));
+        assertTrue(failure.getMessage().contains("differs from the selected visit"));
+        assertEquals(0, count("event"));
+        assertFalse(PrepTestResults.hasCreatinine(CLIENT));
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, profileState().action);
+    }
+
+    @Test
+    public void historyServicesBeforeFirstProcessRejectsConflictingEvidenceAndCanRetry() throws Exception {
+        Visit corrected = correctedInitialSpecimen(false);
+        String archived = "SELECT submission_id FROM prep_superseded_submission WHERE client_id = ?";
+        String prior;
+        try (var row = db.rawQuery(archived, new String[]{CLIENT})) {
+            assertTrue(row.moveToFirst());
+            prior = row.getString(0);
+        }
+        db.execSQL("INSERT INTO event (formSubmissionId, baseEntityId, eventType) VALUES (?,?,?)",
+                new Object[]{prior, CLIENT, PrEP_FOLLOWUP_VISIT});
+        bindLocalProcessProjection();
+        var conflict = assertThrows(IllegalStateException.class,
+                () -> PrEPProcessingReceipt.processSelectedVisit(corrected));
+        assertTrue(conflict.getMessage().contains("queued event"));
+        var profile = Robolectric.buildActivity(ProcessProfile.class).get();
+        profile.pressProcess();
+        assertEquals(profile.getString(R.string.prep_process_unconfirmed), profile.message);
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, profileState().action);
+        assertFalse(PrepTestResults.hasCreatinine(CLIENT));
+        assertEquals(0, count("ec_prep_followup"));
+
+        // Remove the artificial conflict in this isolated fixture only.
+        db.execSQL("DELETE FROM event WHERE formSubmissionId = ?", new Object[]{prior});
+        processWithBoundProjection(corrected);
+        assertEquals(PrEPProfileVisitState.Action.PROCESSED_TODAY, profileState().action);
+        assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
+        assertEquals(1, PrEPCreatinineSpecimens.pending(db, CLIENT).size());
+    }
+
+    public static class ProcessProfile extends PrEPProfileActivity {
+        private String message;
+
+        void pressProcess() {
+            memberObject = mock(MemberObject.class);
+            when(memberObject.getBaseEntityId()).thenReturn(CLIENT);
+            profileType = Constants.PROFILE_TYPES.PrEP_PROFILE;
+            textViewRecordKvp = new TextView(this);
+            textViewContinue = new TextView(this);
+            manualProcessVisit = new TextView(this);
+            textViewVisitDone = new TextView(this);
+            textViewVisitDoneEdit = new TextView(this);
+            prep_status = new TextView(this);
+            visitInProgress = new android.widget.RelativeLayout(this);
+            visitDone = new android.widget.RelativeLayout(this);
+            rlTestResults = new android.widget.RelativeLayout(this);
+            viewSeparator1 = new View(this);
+            setupButtons();
+            assertEquals(View.VISIBLE, manualProcessVisit.getVisibility());
+            assertTrue(manualProcessVisit.performClick());
+        }
+
+        @Override public void refreshMedicalHistory(boolean hasHistory) { }
+        @Override public void displayToast(int text) { message = getString(text); }
+    }
+
+    private Visit correctedInitialSpecimen(boolean resultAvailable) throws Exception {
+        clock(Instant.now().toString());
+        DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        Visit screened;
+        try (Screening visit = launch(draft("first-specimen", "new_client", false), "new_client", "en")) {
+            var form = visit.form();
+            answerRenalPrerequisites(form);
+            finishEligibleAnswers(form);
+            if (resultAvailable) {
+                captureFreshSerum(form, "tested_crcl", PrEPScreeningHivHistory.clinicDay(), "0.9");
+            } else {
+                select(form, "tested_crcl", "yes");
+                select(form, "prep_crcl_collection_documented", "yes");
+                PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY,
+                        java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString()));
+                select(form, GIVEN, "no");
+            }
+            screened = visit.save();
+        }
+        assertEquals("yes", answer(screened, PrEPCreatinineCapture.CAPTURE));
+        return correctBeforeFirstProcess(saveInitialOralDraft(screened, "en", false));
+    }
+
+    private Visit correctBeforeFirstProcess(Visit original) throws Exception {
+        // Older builds allowed Submit without Other Services. Keep that row unprocessed.
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{original.getVisitId()});
+        assertEquals(PrEPProfileVisitState.Action.NONE, profileState().action);
+        Visit corrected = resumeAndSaveOtherServices(original, true);
+        assertNotEquals(original.getFormSubmissionId(), corrected.getFormSubmissionId());
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, profileState().action);
+        return corrected;
+    }
+
+    private void checkDelayedProcessing(Visit corrected) throws Exception {
+        clock(new DateTime(corrected.getDate()).plusMonths(7).toDate().toInstant().toString());
+        var later = profileState();
+        assertEquals(PrEPProfileVisitState.Action.PROCESS, later.action);
+        assertEquals(corrected.getFormSubmissionId(), later.visit.getFormSubmissionId());
+        processWithLocalReceipt(later.visit);
+        assertEquals(PrEPProfileVisitState.Action.PROVIDE, profileState().action);
+        assertEquals(1, count("ec_prep_followup"));
+    }
+
+    private Visit resumeAndSaveOtherServices(Visit draft, boolean history) throws Exception {
+        try (Screening resumed = launch(draft, "new_client", "en", history)) {
+            var host = resumed.host;
+            var interactor = (PrEPVisitInteractor) read(PrEPVisitActivity.class, host, "visitInteractor");
+            redrawActivityActions(resumed, interactor);
+            var services = host.getKvpVisitActions().get(host.getString(R.string.other_services));
+            assertNotNull(services);
+            host.open(interactor, services);
+            try (var card = mountScreening(host)) {
+                var form = card.get();
+                select(form, "condoms_given", "no");
+                PrEPOtherServicesRequiredFormTest.choose(form, "services", "none");
+                PrEPOtherServicesRequiredFormTest.choose(form, "services_and_referral", "none");
+                PrEPPreferredTypeFormTest.save(form);
+                host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(host.error);
+            }
+            if (history) {
+                host.submitVisit();
+                idle();
+                assertTrue(host.error, host.closedAfterSubmit);
+            }
+            return visits.getPrEPVisit(CLIENT, resumed.visitId, resumed.submission());
+        }
+    }
+
+    private PrEPProfileVisitState profileState() {
+        return PrEPProfileVisitState.read(visits, CLIENT, new Date(DateTimeUtils.currentTimeMillis()),
+                TimeZone.getDefault(), true);
+    }
+
+    private Visit saveInitialOralDraft(String language, boolean manual) throws Exception {
         Visit draft = draft("oral-dispensing-" + language, "new_client", obs("client_weight", "60"),
                 obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
                 obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"));
+        return saveInitialOralDraft(draft, language, manual);
+    }
+
+    private Visit saveInitialOralDraft(Visit draft, String language, boolean manual) throws Exception {
         Visit saved;
         String pills = manual ? "190" : "185";
         try (Screening visit = launch(draft, "new_client", language)) {
@@ -3756,7 +4559,12 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(Boolean.toString(manual), GSON.fromJson(saved.getJson(), Event.class).getDetails()
                     .get("kituoniPrepOralPillsOverridden"));
         }
+        return saved;
+    }
 
+    private void assertOralDispensingDraft(String language, boolean manual) throws Exception {
+        Visit saved = saveInitialOralDraft(language, manual);
+        String pills = answer(saved, "prep_pills_number");
         try (Screening reopened = launch(saved, "new_client", language)) {
             openInitiation(reopened, "new_client");
             try (var card = mountScreening(reopened.host)) {
@@ -3964,7 +4772,7 @@ public class PrEPCreatininePendingFormTest {
             select(form, "prep_known_kidney_disease", "no");
             select(form, "nephrotoxic_drugs", "no");
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_result_day", java.time.LocalDate.parse("2026-12-03"));
+            assertNull(getFieldJSONObject(form.getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
             select(form, unitField, "mg_dl");
             var reading = widget(form, EditText.class, rawField, null);
             reading.setText("22.6001");
@@ -3995,6 +4803,7 @@ public class PrEPCreatininePendingFormTest {
             assertNull(screening.host.error, screening.host.error);
             Visit saved = visits.getPrEPVisit(CLIENT, "issue-347-returned", screening.submission());
             assertNotNull(saved);
+            assertEquals("02-12-2026", answer(saved, RESULT_DATE));
             assertEquals(original.selection.revision, answer(saved, TARGET));
             assertEquals("serum_cg", answer(saved, "prep_crcl_method"));
             assertEquals("mg_dl", answer(saved, unitField));
@@ -4204,7 +5013,6 @@ public class PrEPCreatininePendingFormTest {
             PrEPScreeningPresentationTest.settle(form);
             assertRenalNoticeHidden(form);
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             var reading = widget(form, EditText.class, "prep_crcl_serum_mg_dl", null);
             reading.setText("0.8");
@@ -4227,7 +5035,6 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(visibleText(form, warning));
             select(form, "prep_known_kidney_disease", "no");
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("1.8");
             PrEPScreeningPresentationTest.settle(form);
@@ -4272,7 +5079,7 @@ public class PrEPCreatininePendingFormTest {
         } else if (today.isAfter(resultDay.plusMonths(6))) {
             resultDay = resultDay.plusDays(1);
         }
-        var prior = savedIssue349Result("normal-history", resultDay.minusDays(1), resultDay, "mg_dl", "0.8");
+        var prior = savedIssue349Result("normal-history", resultDay, resultDay, "mg_dl", "0.8");
         String exactPrior = readFixtureEvent(prior.selection.sourceSubmissionId);
         String staleReminder = "sw".equals(language)
                 ? "Mteja ana kisukari na majibu ya mwisho ya creatinine ni ya zamani: pima serum creatinine kabla ya kumpa PrEP ya vidonge."
@@ -4349,18 +5156,10 @@ public class PrEPCreatininePendingFormTest {
             select(form, unitField, "mg_dl");
             EditText result = widget(form, EditText.class, resultField, null);
             result.setText("1.0");
-            PrEPPreferredTypeFormTest.assertRejected(form, RESULT_DATE,
-                    field(form.getmJSONObject(), RESULT_DATE).getJSONObject("v_required").getString("err"));
             result.setText("");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse("2026-12-02"));
             PrEPPreferredTypeFormTest.assertRejected(form, resultField,
                     field(form.getmJSONObject(), resultField).getJSONObject("v_required").getString("err"));
             result.setText("1.0");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse("2026-11-30"));
-            screening.returnResult();
-            assertNotNull(screening.host.error);
-            screening.host.error = null;
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse("2026-12-02"));
             saved = screening.save();
         }
         assertEquals("yes", answer(saved, "tested_crcl"));
@@ -4377,33 +5176,33 @@ public class PrEPCreatininePendingFormTest {
         assertEquals(original.selection.revision, target.getString("expected"));
         assertEquals(original.selection.sourceSubmissionId, target.getString("source"));
         assertEquals("2026-12-01", target.getString("collection"));
-        assertEquals("02-12-2026", answer(saved, RESULT_DATE));
+        assertEquals("01-12-2026", answer(saved, RESULT_DATE));
         assertSamePending(original);
         try (Screening reopened = launch(saved, "returning_client", "en")) {
             assertTrue(widget(reopened.form(), RadioButton.class, DISPOSITION, "returned").isChecked());
-            assertEquals("02-12-2026", field(reopened.form().getmJSONObject(), RESULT_DATE).getString("value"));
+            assertNull(getFieldJSONObject(reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
         }
         applyAndReplay(saved);
         markProcessed(saved);
         var testResults = profileStore().read(PrepTestResults.find(db, CLIENT, original.selection.specimenId,
                 PrepTestResults.CRCL));
         assertEquals("60", testResults.result.clearanceMlMin);
-        assertEquals("02-12-2026", testResults.resultDateLabel());
+        assertEquals("01-12-2026", testResults.resultDateLabel());
         assertEquals("01-12-2026", testResults.collectionLabel("unknown"));
         var measured = PrEPCreatinineRestrictionEvidence.selectedHistory(visits, CLIENT,
                 saved.getVisitId(), saved.getFormSubmissionId(), saved.getDate().getTime());
         assertNotNull(measured);
-        assertEquals(LocalDate.parse("2026-12-02"), measured.resultDay);
+        assertEquals(LocalDate.parse("2026-12-01"), measured.resultDay);
         assertHistoryPreservesDisposition(saved);
         var revised = correctProfileResult(original, Map.of(unitField, "mg_dl", resultField, "1.2",
                 "prep_crcl_weight_kg", "60"));
         assertEquals("50", revised.result.clearanceMlMin);
-        assertEquals("02-12-2026", revised.resultDateLabel());
+        assertEquals("01-12-2026", revised.resultDateLabel());
         clock("2026-12-04T10:15:00.550Z");
         try (Screening next = launch(draft("completed-next", "returning_client"), "returning_client", "en")) {
             assertFalse(widget(next.form(), RadioButton.class, DISPOSITION, "returned").isShown());
         }
-        PrEPCreatinineSpecimens.State replacement = pending("different", "2026-12-02");
+        PrEPCreatinineSpecimens.State replacement = pending("different", "2026-12-01");
         try (Screening reopened = launch(visits.getPrEPVisit(CLIENT, "completed-next", "completed-next-submission"),
                 "returning_client", "en")) {
             assertEquals(replacement.selection.revision, reopened.openedRevision());
@@ -4414,21 +5213,21 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void englishReturningPriorLowUsesTheDocumentedResultBoundary() throws Exception {
-        returningPriorLow("en", ISSUE_352_SCREENING_EN, "Last creatinine result: CrCl 47 mL/min on 06-12-2026");
+        returningPriorLow("en", ISSUE_352_SCREENING_EN, "Last creatinine result: CrCl 47 mL/min on 03-12-2026");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void kiswahiliReturningPriorLowUsesTheDocumentedResultBoundary() throws Exception {
-        returningPriorLow("sw", ISSUE_352_SCREENING_SW, "Majibu ya mwisho ya creatinine: CrCl 47 mL/min tarehe 06-12-2026");
+        returningPriorLow("sw", ISSUE_352_SCREENING_SW, "Majibu ya mwisho ya creatinine: CrCl 47 mL/min tarehe 03-12-2026");
     }
 
     private void returningPriorLow(String language, String warning, String resultLabel) throws Exception {
         var prior = savedIssue349Result("prior-low", LocalDate.parse("2026-12-03"), LocalDate.parse("2026-12-06"),
                 "umol_l", "150");
         String exactPrior = readFixtureEvent(prior.selection.sourceSubmissionId);
-        for (int day : List.of(5, 6, 7)) {
-            boolean recent = day <= 6;
+        for (int day : List.of(2, 3, 4)) {
+            boolean recent = day <= 3;
             clock(String.format(java.util.Locale.ROOT, "2027-12-%02dT10:15:00.550Z", day));
             Visit draft = draft("prior-low-return-" + day, "returning_client");
             long unchanged = totalChanges();
@@ -4442,7 +5241,7 @@ public class PrEPCreatininePendingFormTest {
                 assertEquals(recent, widget(form, RadioButton.class, "prep_crcl_clinician_requested", "no").isShown());
                 assertEquals(!recent, widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
                 assertEquals(recent, visibleText(form, resultLabel));
-                assertFalse(visibleText(form, warning));
+                assertEquals(recent, visibleText(form, warning));
                 if (recent) {
                     select(form, "prep_crcl_clinician_requested", "no");
                     assertIssue352Warning(form, "prep_crcl_last_result", "prep_crcl_reused_low_clearance", warning);
@@ -4457,6 +5256,92 @@ public class PrEPCreatininePendingFormTest {
         assertEquals(prior.selection.revision, retained.selection.revision);
         assertEquals("2026-12-03", retained.collectionDay);
         assertEquals(prior.clearance, retained.clearance);
+    }
+
+    @Test
+    public void historyAddsFirstSerumSpecimenToVisitThatReusedPriorResult() throws Exception {
+        checkNewHistorySpecimen(LocalDate.parse("2027-01-14"), LocalDate.parse("2026-10-17"), false);
+    }
+
+    @Test
+    public void processRegistersFirstHistorySpecimenWithBothProfileResults() throws Exception {
+        // KVP checks detail update times against the host clock at Process.
+        LocalDate day = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        checkNewHistorySpecimen(day, day.minusDays(89), true);
+    }
+
+    private void checkNewHistorySpecimen(LocalDate day, LocalDate earlier, boolean local) throws Exception {
+        var prior = savedResultWithWeight("older-serum", earlier, earlier, false, "mg_dl", "1.65", "59");
+        String original = readFixtureEvent(prior.selection.sourceSubmissionId);
+        String priorProjection = UUID.nameUUIDFromBytes(("prep:crcl:" + prior.selection.sourceSubmissionId)
+                .getBytes(StandardCharsets.UTF_8)).toString();
+        db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results"
+                        + " (entity_id, base_entity_id, form_submission_id, test_type) VALUES (?, ?, ?, 'crcl')",
+                new Object[]{CLIENT, prior.selection.specimenId, priorProjection});
+        if (local) {
+            clock(Instant.now().toString());
+            DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
+        } else {
+            clock(day + "T08:00:00Z");
+        }
+        Visit saved;
+        try (Screening screening = openIssue348ScreeningAtCurrentClock("en", "no",
+                obs("condoms_given", "no"), obs("prep_status", "not_initiated"),
+                obs("reasons_not_initiating_prep", "not_ready_to_start"))) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            widget(form, EditText.class, "client_weight", null).setText("49");
+            select(form, "prep_crcl_clinician_requested", "no");
+            saved = screening.save();
+        }
+        assertNotNull(answer(saved, "prep_crcl_reused_result_revision"));
+        markProcessed(saved);
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, ?)",
+                new Object[]{saved.getFormSubmissionId(), CLIENT, PrEP_FOLLOWUP_VISIT, saved.getJson(),
+                        saved.getDate().toInstant().toString()});
+        Visit selected = visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId());
+        Visit corrected;
+        try (Screening history = launch(selected, "returning_client", "en", true)) {
+            captureFreshSerum(history.form(), "prep_crcl_clinician_requested", day, "0.8");
+            corrected = submitScreeningEdit(history, selected);
+        }
+        assertEquals("0.8", answer(corrected, "prep_crcl_serum_mg_dl"));
+        assertEquals("yes", answer(corrected, "prep_crcl_documented_specimen"));
+        assertNull(answer(corrected, "prep_crcl_reused_result_revision"));
+        if (local) {
+            bindLocalProcessProjection();
+            PrEPVisitsUtil.ProcessingReceipt previous = org.robolectric.util.ReflectionHelpers.getStaticField(
+                    PrEPVisitsUtil.class, "processingReceipt");
+            try {
+                PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+                PrEPProcessingReceipt.processSelectedVisit(corrected);
+            } finally {
+                PrEPVisitsUtil.setProcessingReceipt(previous);
+            }
+        } else {
+            markProcessed(corrected);
+            applyAndReplay(corrected, null, false);
+        }
+        var store = new PrEPCreatinineProfileStore(db);
+        var row = PrepTestResults.find(db, CLIENT, corrected.getVisitId() + "-crcl", PrepTestResults.CRCL);
+        var result = PrepCreatinineResults.readSelected(store, row);
+        assertNotNull(result);
+        assertEquals(PrepCreatinineResults.SpecimenStatus.COMPLETED, result.status);
+        assertEquals(corrected.getFormSubmissionId(), result.source);
+        assertEquals(day, result.collectionDay);
+        assertEquals("mg_dl", result.result.unit);
+        assertEquals("0.8", result.result.raw);
+        assertEquals("97", result.result.displayedClearance());
+        var older = PrepCreatinineResults.readSelected(store,
+                PrepTestResults.find(db, CLIENT, prior.selection.specimenId, PrepTestResults.CRCL));
+        assertNotNull(older);
+        assertEquals(earlier, older.collectionDay);
+        assertEquals("47", older.result.displayedClearance());
+        assertEquals("1.65", older.result.raw);
+        assertEquals(2, count("ec_prep_hepatitis_and_crcl_test_results"));
+        assertEquals(2, PrEPCreatinineSpecimens.results(db, CLIENT).size());
+        assertTrue(PrEPCreatinineSpecimens.pending(db, CLIENT).isEmpty());
+        assertEquals(original, readFixtureEvent(prior.selection.sourceSubmissionId));
     }
 
     @Test
@@ -4478,10 +5363,9 @@ public class PrEPCreatininePendingFormTest {
         try (Screening screening = launch(continued, "returning_client", "en")) {
             var form = screening.form();
             captureFreshSerum(form, "prep_crcl_clinician_requested", today.minusDays(1), "0.9");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             Visit early = screening.save();
             assertEquals(today.minusDays(1).toString("dd-MM-yyyy"), answer(early, COLLECTION_DAY));
-            assertEquals(today.toString("dd-MM-yyyy"), answer(early, RESULT_DATE));
+            assertNull(answer(early, RESULT_DATE));
             assertEquals("0.9", answer(early, "prep_crcl_serum_mg_dl"));
             assertEquals("at_least_60", answer(early, "prep_crcl_exact_outcome"));
             assertNull(answer(early, "prep_crcl_reused_result_revision"));
@@ -4537,10 +5421,11 @@ public class PrEPCreatininePendingFormTest {
 
     private static void fillDocumentedCollection(KvpJsonWizardFormActivity form, String day) throws Exception {
         answerRenalPrerequisites(form);
+        select(form, "prep_crcl_clinician_requested", "yes");
         select(form, "tested_crcl", "yes");
-        select(form, GIVEN, "no");
         select(form, "prep_crcl_collection_documented", "yes");
         PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day", java.time.LocalDate.parse(day));
+        select(form, GIVEN, "no");
         finishEligibleAnswers(form);
     }
 
@@ -4704,7 +5589,7 @@ public class PrEPCreatininePendingFormTest {
                     Event event = (Event) args[0];
                     String snapshot = new JSONObject(GSON.toJson(event))
                             .put("eventDate", event.getEventDate().toInstant().toString()).toString();
-                    db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                    db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                             new Object[]{event.getFormSubmissionId(), CLIENT, event.getEventType(), snapshot});
                     return null;
                 });
@@ -4771,6 +5656,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private static void answerNegativeHivTest(KvpJsonWizardFormActivity form) {
+        RadioButton tested = widget(form, RadioButton.class, "prep_hiv_test_done_today", "yes");
+        if (tested.isShown() && !tested.isChecked()) {
+            select(form, "prep_hiv_test_done_today", "yes");
+        }
         if (widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown()) {
             select(form, "prep_hiv_testing", "tested_received_results");
         }
@@ -4861,7 +5750,7 @@ public class PrEPCreatininePendingFormTest {
                         service.getTime(), service.getTime(), service.getTime()});
         db.execSQL("CREATE TABLE IF NOT EXISTS prep_visit_state(visit_id TEXT PRIMARY KEY, saved_at INTEGER, submitted INTEGER)");
         db.execSQL("INSERT INTO prep_visit_state VALUES (?, ?, 1)", new Object[]{id, service.getTime()});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)", new Object[]{
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)", new Object[]{
                 submission, CLIENT, PrEP_FOLLOWUP_VISIT, snapshot});
         var companionId = PrEPCreatinineRegistration.class.getDeclaredMethod("derivedCompanion", String.class);
         companionId.setAccessible(true);
@@ -4876,7 +5765,7 @@ public class PrEPCreatininePendingFormTest {
         companion.addDetails("prep_crcl_capture_submission_v1", submission);
         companion.addObs(obs("visit_id", state.selection.specimenId));
         companion.addObs(obs("test_type", "crcl"));
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)", new Object[]{
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)", new Object[]{
                 linkedCompanion, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results (entity_id, base_entity_id, form_submission_id, test_results, test_date, test_type) VALUES (?, ?, ?, NULL, ?, 'crcl')",
                 new Object[]{CLIENT, state.selection.specimenId, linkedCompanion, serviceDay});
@@ -4914,6 +5803,112 @@ public class PrEPCreatininePendingFormTest {
         visits.savePrEPVisit(visit, false, null, VisitRepository.PrEPVisitWrite.SAVE_DRAFT, instant,
                 TimeZone.getDefault(), () -> true);
         return visit;
+    }
+
+    @Test
+    public void historyHivSourceRejectsChangedMarpResultInsideScreening() throws Exception {
+        Visit original = processedScreeningWithSource("marp");
+        try (Screening history = launch(original, "new_client", "en", true, true)) {
+            var form = history.form();
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "marp").isChecked());
+            select(form, "prep_hiv_result", "indeterminate");
+            String message = "The HIV result differs from MARP. Restore the MARP result or record a new test "
+                    + "if one was performed today.";
+            PrEPPreferredTypeFormTest.assertRejected(form, "prep_hiv_result_source", message);
+            assertTrue(visibleText(form, message));
+            select(form, "prep_hiv_result", "negative");
+            assertFalse(visibleText(form, message));
+            history.returnResult();
+            assertNull(history.host.error);
+        }
+    }
+
+    @Test
+    public void historyHivSourceReopensStagedNewTestWithoutWritingTheVisit() throws Exception {
+        Visit original = processedScreeningWithSource("marp");
+        try (Screening history = launch(original, "new_client", "en", true, true)) {
+            var form = history.form();
+            select(form, "prep_hiv_result", "indeterminate");
+            select(form, "prep_hiv_result_source", "new_test");
+            history.returnResult();
+            assertNull(history.host.error);
+            try (var reopened = history.reopen()) {
+                assertTrue("Staged result", widget(reopened.get(), RadioButton.class, "prep_hiv_result", "indeterminate").isChecked());
+                assertTrue("Staged source", widget(reopened.get(), RadioButton.class, "prep_hiv_result_source", "new_test").isChecked());
+                JSONObject saved = PrEPPreferredTypeFormTest.save(reopened.get());
+                assertEquals("new_test", field(saved, "prep_hiv_result_source").getString("value"));
+                assertEquals("16-12-2026", field(saved, "prep_hiv_test_date").getString("value"));
+
+                // Even a payload that bypassed the widget must match the original MARP result.
+                String prepared = (String) read(PrEPVisitActivity.class, history.host, "preparedCard");
+                field(saved, "prep_hiv_result_source").put("value", "marp");
+                field(saved, "prep_hiv_actual_test_date").put("value", "16-12-2026");
+                var error = assertThrows(org.json.JSONException.class, () -> PrEPScreeningHivHistory.prepareSave(
+                        prepared, saved.toString(), PrEPScreeningHivHistory.clinicDay()));
+                assertEquals("Invalid PrEP HIV result source", error.getMessage());
+            }
+            assertEquals(original.getJson(),
+                    visits.getPrEPVisit(CLIENT, original.getVisitId(), original.getFormSubmissionId()).getJson());
+        }
+    }
+
+    @Test
+    public void historyHivSourceChecksOriginalMarpResultAfterStagingAndUsesTodayForNewTest() throws Exception {
+        Visit original = processedScreeningWithSource("marp");
+        clock("2026-12-17T10:00:00Z");
+        try (Screening history = launch(original, "new_client", "sw", true, true)) {
+            var form = history.form();
+            assertEquals("16-12-2026", widget(form, EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+            select(form, "prep_hiv_result", "indeterminate");
+            assertTrue(visibleText(form, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+            select(form, "prep_hiv_result_source", "new_test");
+            assertFalse(visibleText(form, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+            history.returnResult();
+            assertNull(history.host.error);
+            try (var reopened = history.reopen()) {
+                var staged = reopened.get();
+                assertTrue(widget(staged, RadioButton.class, "prep_hiv_result_source", "new_test").isChecked());
+                assertEquals("17-12-2026", field(staged.getmJSONObject(), "prep_hiv_test_date").getString("value"));
+                select(staged, "prep_hiv_result_source", "marp");
+                assertTrue(visibleText(staged, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+                select(staged, "prep_hiv_result", "negative");
+                assertFalse(visibleText(staged, "Majibu ya kipimo cha VVU yanatofautiana na yale ya MARP."));
+            }
+            assertEquals(original.getJson(),
+                    visits.getPrEPVisit(CLIENT, original.getVisitId(), original.getFormSubmissionId()).getJson());
+        }
+    }
+
+    @Test
+    public void historyHivSourceKeepsTheOriginalDateOfAPreviouslyRecordedNewTest() throws Exception {
+        Visit original = processedScreeningWithSource("new_test");
+        clock("2026-12-17T10:00:00Z");
+        try (Screening history = launch(original, "new_client", "en", true, true)) {
+            var form = history.form();
+            assertTrue(widget(form, RadioButton.class, "prep_hiv_result_source", "new_test").isChecked());
+            assertEquals("16-12-2026", widget(form, EditText.class, "prep_hiv_actual_test_date", null).getText().toString());
+            history.returnResult();
+            assertNull(history.host.error);
+            try (var reopened = history.reopen()) {
+                JSONObject saved = PrEPPreferredTypeFormTest.save(reopened.get());
+                assertEquals("16-12-2026", field(saved, "prep_hiv_test_date").getString("value"));
+            }
+        }
+    }
+
+    private Visit processedScreeningWithSource(String source) throws Exception {
+        clock("2026-12-16T10:00:00Z");
+        Visit original = draft("marp-hiv-source", "new_client", obs("kvp_visit_date", "16-12-2026"),
+                obs("prep_hiv_testing", "tested_received_results"), obs("prep_hiv_result", "negative"),
+                obs("prep_hiv_result_source", source), obs("prep_hiv_test_date", "16-12-2026"),
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
+                obs("prep_known_kidney_disease", "no"), obs("nephrotoxic_drugs", "no"),
+                obs("tested_crcl", "no"), obs("tested_hbv", "no"), obs("tested_hcv", "no"),
+                obs("client_weight", "60"), obs("health_edu_sti_provided", "no"),
+                obs("sti_rti_screening", "not_screened"), obs("acute_hiv", "no"));
+        markProcessed(original);
+        return original;
     }
 
     @Test
@@ -5015,7 +6010,7 @@ public class PrEPCreatininePendingFormTest {
         predecessor.getVisitDetails().values().forEach(rows -> rows.forEach(details::addVisitDetails));
         db.execSQL("CREATE TABLE prep_visit_state(visit_id TEXT PRIMARY KEY, saved_at INTEGER, submitted INTEGER)");
         db.execSQL("INSERT INTO prep_visit_state VALUES (?, ?, 1)", new Object[]{id, service.getTime()});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{submission, CLIENT, PrEP_FOLLOWUP_VISIT, originalJson});
         assertEquals(PrEPInitialScreeningReasons.Disposition.INELIGIBLE,
                 PrEPInitialScreeningReasons.savedDisposition(predecessor, predecessor.getVisitDetails()));
@@ -5129,16 +6124,12 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private Screening launch(Visit draft, String visitType, String language, boolean history) throws Exception {
+        return launch(draft, visitType, language, history, false);
+    }
+
+    private Screening launch(Visit draft, String visitType, String language, boolean history, boolean rebuild) throws Exception {
         var context = RuntimeEnvironment.getApplication();
         new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)).saveLanguagePreference(language);
-        var helper = new PrEPScreeningActionHelper(CLIENT, !history, true);
-        if (!history) {
-            helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
-        }
-        var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(draft.getVisitId()));
-        var action = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_screening))
-                .withFormName(SCREENING).withDetails(savedDetails).withHelper(helper).build();
-
         Activity launcher = Robolectric.buildActivity(Activity.class).get();
         if (history) {
             PrEPVisitActivity.editHistoryVisit(launcher, CLIENT, draft.getVisitId(), draft.getFormSubmissionId());
@@ -5160,7 +6151,23 @@ public class PrEPCreatininePendingFormTest {
         inject(PrEPVisitInteractor.class, interactor, "clientVisitType", visitType);
         inject(PrEPVisitInteractor.class, interactor, "callBack", mock(BaseKvpVisitContract.InteractorCallBack.class));
         inject(PrEPVisitActivity.class, host, "visitInteractor", interactor);
-        host.open(interactor, action);
+        if (rebuild) {
+            // Use the visit's real action helpers and callbacks so a form save updates every tile.
+            redrawActivityActions(host, interactor);
+            host.reopenScreening();
+        } else {
+            var helper = new PrEPScreeningActionHelper(CLIENT, !history, true);
+            if (!history) {
+                helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
+            }
+            var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(draft.getVisitId()));
+            if (history && savedDetails.containsKey("prep_known_kidney_disease")) {
+                helper.setHistorySelection(draft.getVisitId(), draft.getFormSubmissionId(), true, true, true);
+            }
+            var action = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_screening))
+                    .withFormName(SCREENING).withDetails(savedDetails).withHelper(helper).build();
+            host.open(interactor, action);
+        }
         return new Screening(host, mountScreening(host), draft.getVisitId());
     }
 
@@ -5252,6 +6259,10 @@ public class PrEPCreatininePendingFormTest {
             actionList.put(action.getTitle(), action);
             startForm(action);
             idle();
+        }
+
+        Map<String, BaseKvpVisitAction> tiles() {
+            return actionList;
         }
 
         void reopenScreening() {
@@ -5503,7 +6514,31 @@ public class PrEPCreatininePendingFormTest {
         }
     }
 
+    private void processWithLocalReceipt(Visit submitted) throws Exception {
+        bindLocalProcessProjection();
+        processWithBoundProjection(submitted);
+    }
+
+    private void processWithBoundProjection(Visit submitted) throws Exception {
+        PrEPVisitsUtil.ProcessingReceipt prior = org.robolectric.util.ReflectionHelpers.getStaticField(
+                PrEPVisitsUtil.class, "processingReceipt");
+        try {
+            PrEPVisitsUtil.setProcessingReceipt(new PrEPProcessingReceipt());
+            PrEPProcessingReceipt.processSelectedVisit(submitted);
+        } finally {
+            PrEPVisitsUtil.setProcessingReceipt(prior);
+        }
+    }
+
     private void bindLocalProcessProjection() throws Exception {
+        bindLocalProcessProjection(null);
+    }
+
+    private void bindLocalProcessProjection(List<Object> projected) throws Exception {
+        bindLocalProcessProjection(projected, projected == null);
+    }
+
+    private void bindLocalProcessProjection(List<Object> projected, boolean recordReceipts) throws Exception {
         db.execSQL("ALTER TABLE ec_family_member ADD COLUMN sync_location_id TEXT");
         var helper = mock(org.smartregister.sync.helper.ECSyncHelper.class);
         org.mockito.Mockito.doAnswer(call -> {
@@ -5535,11 +6570,33 @@ public class PrEPCreatininePendingFormTest {
         org.mockito.Mockito.doAnswer(call -> {
             for (var item : call.<List<org.smartregister.domain.db.EventClient>>getArgument(0)) {
                 var event = item.getEvent();
-                assertEquals(PrEP_FOLLOWUP_VISIT, event.getEventType());
+                if (!recordReceipts) {
+                    projected.add(event.getFormSubmissionId());
+                    continue;
+                }
                 var project = Proxy.newProxyInstance(projectionType.getClassLoader(), new Class<?>[]{projectionType},
                         (proxy, method, args) -> {
-                            db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id) VALUES (?, ?)",
-                                    new Object[]{event.getFormSubmissionId(), CLIENT});
+                            if (projected != null) {
+                                projected.add(event.getFormSubmissionId());
+                            }
+                            if (PrEP_FOLLOWUP_VISIT.equals(event.getEventType())) {
+                                db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id) VALUES (?, ?)",
+                                        new Object[]{event.getFormSubmissionId(), CLIENT});
+                            } else if (PrEPVisitsUtil.TEST_RESULTS_EVENT.equals(event.getEventType())) {
+                                JSONObject wire = new JSONObject(readFixtureEvent(event.getFormSubmissionId()));
+                                wire.remove("eventDate");
+                                var companion = GSON.fromJson(wire.toString(), org.smartregister.domain.Event.class);
+                                assertTrue(PrEPCreatinineRegistration.isCreatinine(companion));
+                                assertFalse(PrEPCreatinineRegistration.apply(db, companion));
+                                // Numeric results are read from the specimen ledger, even with a blank legacy category.
+                                String specimen = companion.getDetails().get(PrEPCreatinineRegistration.LINK_VISIT) + "-crcl";
+                                db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results"
+                                                + " (entity_id, base_entity_id, form_submission_id, test_type)"
+                                                + " VALUES (?, ?, ?, 'crcl')",
+                                        new Object[]{CLIENT, specimen, companion.getFormSubmissionId()});
+                            } else {
+                                assertEquals(Constants.EVENT_TYPE.PrEP_CLIENT_NOT_ELIGIBLE, event.getEventType());
+                            }
                             db.execSQL("UPDATE event SET syncStatus = 'Unsynced' WHERE formSubmissionId = ?",
                                     new Object[]{event.getFormSubmissionId()});
                             return null;
@@ -5607,7 +6664,7 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
                 new Object[]{sourceJson, visit});
         db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{visit});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{primary, CLIENT, PrEP_FOLLOWUP_VISIT, sourceJson});
         String companionId = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + primary)
                 .getBytes(StandardCharsets.UTF_8)).toString();
@@ -5619,7 +6676,7 @@ public class PrEPCreatininePendingFormTest {
         for (Obs observation : List.of(obs("visit_id", specimen), obs("test_type", "crcl"))) {
             companion.addObs(GSON.fromJson(GSON.toJson(observation), org.smartregister.domain.Obs.class));
         }
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{companionId, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
                 org.smartregister.domain.Event.class,

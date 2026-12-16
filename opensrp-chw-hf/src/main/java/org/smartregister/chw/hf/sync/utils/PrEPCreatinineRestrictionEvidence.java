@@ -615,12 +615,12 @@ public final class PrEPCreatinineRestrictionEvidence {
             verifyScreeningResult(db, state, previous, recorded);
         }
         return new Measurement(day, source.input, source.visitId, source.submissionId, selected.revision, false,
-                PrEPCreatinineRegistration.recordedResultDay(db, state));
+                day == null ? recorded : day);
     }
 
     private static void verifyOrigin(SQLiteDatabase db, State state) throws JSONException {
         Selection selected = state.selection;
-        JSONObject primary = earlierPrimary(db, selected.clientId, selected.sourceVisitId, selected.sourceSubmissionId);
+        JSONObject primary = earlierPrimary(db, state, selected.sourceVisitId, selected.sourceSubmissionId);
         State original = PrEPCreatinineSpecimens.revision(db, PrEPCreatinineSpecimens.original(
                 selected.clientId, selected.sourceVisitId, selected.sourceSubmissionId, selected.specimenId));
         require(original != null && original.status == PrEPCreatinineSpecimens.Status.PENDING
@@ -652,8 +652,9 @@ public final class PrEPCreatinineRestrictionEvidence {
         }
     }
 
-    private static JSONObject earlierPrimary(SQLiteDatabase db, String client, String visit, String submission)
+    private static JSONObject earlierPrimary(SQLiteDatabase db, State state, String visit, String submission)
             throws JSONException {
+        String client = state.selection.clientId;
         JSONObject primary = PrEPCreatinineRegistration.storedEvent(db, submission, client, PrEP_FOLLOWUP_VISIT);
         JSONObject routing = primary.optJSONObject("details");
         boolean linked = routing != null && visit.equals(routing.opt(PrEPCreatinineRegistration.LINK_VISIT));
@@ -676,6 +677,7 @@ public final class PrEPCreatinineRestrictionEvidence {
             require(!rows.moveToNext() && client.equals(local.opt("baseEntityId"))
                     && currentSubmission.equals(local.opt("formSubmissionId"))
                     && PrEP_FOLLOWUP_VISIT.equals(local.opt("eventType")));
+            boolean correctedResult = false;
             if (!submission.equals(currentSubmission)) {
                 require(linked);
                 // A processed History replacement may retain the original specimen evidence.
@@ -688,11 +690,20 @@ public final class PrEPCreatinineRestrictionEvidence {
                 String retainedSubmission = PrEPCreatinineRegistration.retainedPendingDisposition(db, current, local);
                 if (retainedSubmission == null) {
                     retainedSubmission = PrEPCreatinineRegistration.retainedHistoryCaptureSubmission(db, current, local);
+                    // A verified serum edit retains the original collection but records the new
+                    // measurement under the Profile revision, checked separately in verifyProfileResult.
+                    correctedResult = submission.equals(state.selection.sourceSubmissionId)
+                            && visit.equals(state.selection.sourceVisitId)
+                            && state.selection.revision.equals(retainedSubmission)
+                            && state.resultSource != null && retainedSubmission.equals(state.resultSource.submissionId);
                 }
-                require(submission.equals(retainedSubmission));
+                require(correctedResult || submission.equals(retainedSubmission));
             }
             for (String key : new String[]{CAPTURE, TESTED, GIVEN, TARGET, DOCUMENTED, COLLECTION_DAY, CLEARANCE, OUTCOME, RESULT_DATE,
                     PrEPCreatinineLoss.DAY}) {
+                if (correctedResult && (CLEARANCE.equals(key) || OUTCOME.equals(key))) {
+                    continue;
+                }
                 require(Objects.equals(PrEPCreatinineRegistration.answer(primary, key),
                         PrEPCreatinineRegistration.answer(local, key)));
             }
@@ -713,7 +724,7 @@ public final class PrEPCreatinineRestrictionEvidence {
     private static void verifyScreeningResult(SQLiteDatabase db, State state, State previous, LocalDate recorded)
             throws JSONException {
         PrEPCreatinineSpecimens.ResultSource source = state.resultSource;
-        JSONObject primary = earlierPrimary(db, state.selection.clientId, source.visitId, source.submissionId);
+        JSONObject primary = earlierPrimary(db, state, source.visitId, source.submissionId);
         Answers answers = key -> PrEPCreatinineRegistration.answer(primary, key);
         String target = answers.read(TARGET);
         boolean newSpecimen = target == null;

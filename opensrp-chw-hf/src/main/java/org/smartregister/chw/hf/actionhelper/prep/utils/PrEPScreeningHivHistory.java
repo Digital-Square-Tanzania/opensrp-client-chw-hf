@@ -30,6 +30,7 @@ public final class PrEPScreeningHivHistory {
     public static final String ACTUAL_TEST_DATE = "prep_hiv_actual_test_date";
     private static final String EDITABLE_ACTUAL_DATE = "prep_hiv_editable_actual_date";
     private static final String SAVED_SOURCE = "prep_hiv_saved_source";
+    private static final String DONE_TODAY = "prep_hiv_test_done_today";
     private static final String RECEIVED_RESULTS = "tested_received_results";
 
     private static final String ENCOUNTER = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
@@ -100,6 +101,47 @@ public final class PrEPScreeningHivHistory {
         return launch;
     }
 
+    public static boolean testDone(String testing) {
+        return RECEIVED_RESULTS.equals(testing) || "refused_results".equals(testing);
+    }
+
+    public static void limitToCompletedTests(JSONObject form) throws JSONException {
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JSONArray options = CoreJsonFormUtils.getFieldJSONObject(fields, TESTING).getJSONArray("options");
+        for (int i = options.length() - 1; i >= 0; i--) {
+            if (!testDone(options.getJSONObject(i).getString("key"))) {
+                options.remove(i);
+            }
+        }
+    }
+
+    public static void restoreOptionalHistory(JSONObject form, Event selected) throws JSONException {
+        // A later test or a different clinic day must not reclassify this visit.
+        String done = value(selected, DONE_TODAY);
+        if ("returning_client".equals(value(selected, "visit_type")) && ("yes".equals(done) || "no".equals(done))) {
+            form.getJSONObject("global").put("prep_hiv_first_test_required", false)
+                    .put("prep_hiv_follow_up_timing", "optional");
+            limitToCompletedTests(form);
+            prepareOptionalTest(form, selected);
+        }
+    }
+
+    public static void prepareOptionalTest(JSONObject form, Event selected) throws JSONException {
+        // Only an answer from this exact visit may reopen the optional testing questions.
+        String done = selected == null ? null : value(selected, DONE_TODAY);
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        CoreJsonFormUtils.getFieldJSONObject(fields, DONE_TODAY).put("value", done);
+        if (!"yes".equals(done)) {
+            for (String key : new String[]{TESTING, RESULT, RESULT_SOURCE, TEST_DATE, ACTUAL_TEST_DATE,
+                    "prep_ctc_enrolled", "prep_ctc_id"}) {
+                JSONObject field = CoreJsonFormUtils.getFieldJSONObject(fields, key);
+                if (field != null) {
+                    field.remove("value");
+                }
+            }
+        }
+    }
+
     public static void prepareActualDate(JSONObject form, Event saved, LocalDate clinicDay) throws JSONException {
         JSONObject global = form.getJSONObject("global").put(EDITABLE_ACTUAL_DATE, true);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
@@ -116,7 +158,27 @@ public final class PrEPScreeningHivHistory {
         if (isSource(source)) {
             CoreJsonFormUtils.getFieldJSONObject(fields, RESULT_SOURCE).put("value", source);
             global.put(SAVED_SOURCE, true);
+            // Keep the MARP answer separate from the editable result across local History saves.
+            global.put(PrEPScreeningHtsPrefill.SUGGESTED_RESULT, "marp".equals(source) ? value(saved, RESULT) : "");
         }
+    }
+
+    public static void restoreStagedTest(JSONObject form, String stagedForm) throws JSONException {
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        JSONArray staged = new JSONObject(stagedForm).getJSONObject("step1").getJSONArray("fields");
+        for (String key : new String[]{DONE_TODAY, TESTING, RESULT, RESULT_SOURCE, ACTUAL_TEST_DATE, TEST_DATE,
+                "prep_ctc_enrolled", "prep_ctc_id"}) {
+            JSONObject field = CoreJsonFormUtils.getFieldJSONObject(fields, key);
+            JSONObject answer = CoreJsonFormUtils.getFieldJSONObject(staged, key);
+            if (field != null) {
+                field.put("value", answer == null ? null : answer.opt("value"));
+            }
+        }
+    }
+
+    public static boolean conflictsWithMarp(String testing, String source, String result, String suggested) {
+        return RECEIVED_RESULTS.equals(testing) && "marp".equals(source) && isResult(result)
+                && !result.equals(suggested);
     }
 
     public static final class FutureTestDate extends JSONException {
@@ -135,17 +197,25 @@ public final class PrEPScreeningHivHistory {
         JSONObject prepared = new JSONObject(preparedForm);
         JSONObject global = prepared.getJSONObject("global");
         JSONObject saved = new JSONObject(savedForm);
+        boolean optional = "optional".equals(global.optString("prep_hiv_follow_up_timing"));
+        boolean skipped = optional && "no".equals(CoreJsonFormUtils.getValue(saved, DONE_TODAY));
+        if (optional && !skipped && (!"yes".equals(CoreJsonFormUtils.getValue(saved, DONE_TODAY))
+                || !testDone(CoreJsonFormUtils.getValue(saved, TESTING)))) {
+            throw new JSONException("Missing or inconsistent optional HIV testing answer");
+        }
         String date = CoreJsonFormUtils.getValue(saved, TEST_DATE);
         String result = CoreJsonFormUtils.getValue(saved, RESULT);
-        boolean hasResult = RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && isResult(result);
+        boolean hasResult = !skipped && RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && isResult(result);
+        if (optional && !skipped && RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && !hasResult) {
+            throw new JSONException("An HIV result is required for a completed test");
+        }
         boolean marpSuggestion = PrEPScreeningHtsPrefill.hasMarpSuggestion(prepared);
         boolean asksSource = marpSuggestion || global.optBoolean(SAVED_SOURCE);
         String source = CoreJsonFormUtils.getValue(saved, RESULT_SOURCE);
         if (hasResult) {
             validateSavedDate(saved, global, marpSuggestion, source, date, clinicDay);
-            if (asksSource && (!isSource(source) || !marpSuggestion && "marp".equals(source)
-                    && (!source.equals(CoreJsonFormUtils.getValue(prepared, RESULT_SOURCE))
-                        || !result.equals(CoreJsonFormUtils.getValue(prepared, RESULT))))) {
+            if (asksSource && (!isSource(source) || conflictsWithMarp(RECEIVED_RESULTS, source, result,
+                    global.optString(PrEPScreeningHtsPrefill.SUGGESTED_RESULT)))) {
                 throw new JSONException("Invalid PrEP HIV result source");
             }
         }
@@ -154,7 +224,14 @@ public final class PrEPScreeningHivHistory {
         JSONArray fields = saved.getJSONObject("step1").getJSONArray("fields");
         for (int i = fields.length() - 1; i >= 0; i--) {
             String key = fields.getJSONObject(i).optString("key");
-            if (shouldRemoveSavedField(key, hasResult, asksSource)) {
+            if (hasResult && "positive".equals(result) && global.optBoolean("prep_part18_ordinary_screening")
+                    && !key.startsWith("prep_hiv_") && !key.startsWith("prep_ctc_") && !"should_initiate".equals(key)) {
+                fields.remove(i);
+            } else if (optional && (skipped && TESTING.equals(key)
+                    || !hasResult && (RESULT.equals(key) || ACTUAL_TEST_DATE.equals(key))
+                    || (!hasResult || !"positive".equals(result)) && key.startsWith("prep_ctc_"))) {
+                fields.remove(i);
+            } else if (shouldRemoveSavedField(key, hasResult, asksSource)) {
                 fields.remove(i);
             }
         }
@@ -163,11 +240,15 @@ public final class PrEPScreeningHivHistory {
 
     private static void validateSavedDate(JSONObject saved, JSONObject global, boolean marpSuggestion,
                                           String source, String date, LocalDate clinicDay) throws JSONException {
-        boolean newTestToday = marpSuggestion && "new_test".equals(source);
+        boolean newTestToday = "new_test".equals(source)
+                && (marpSuggestion || !global.optString(PrEPScreeningHtsPrefill.SUGGESTED_RESULT).isEmpty());
         boolean editable = !newTestToday && (global.optBoolean(EDITABLE_ACTUAL_DATE) || marpSuggestion);
         String actualDate = CoreJsonFormUtils.getValue(saved, ACTUAL_TEST_DATE);
         if (isFutureDate(date, clinicDay) || (editable && isFutureDate(actualDate, clinicDay))) {
             throw new FutureTestDate();
+        }
+        if (newTestToday && !FORM_DATE.print(clinicDay).equals(date)) {
+            throw new JSONException("The declared new HIV test must use the current clinic day");
         }
         if (editable && (parseFormDate(actualDate) == null || !actualDate.equals(date))) {
             throw new JSONException("Invalid actual PrEP HIV test date");

@@ -186,11 +186,22 @@ public final class PrEPVisitRevisions {
         return true;
     }
 
+    static JSONObject unqueuedSnapshot(SQLiteDatabase db, String client, String submission) throws JSONException {
+        if (hasFollowup(db, client, submission) || PrEPProcessingReceipt.hasReceipt(db, client, submission)) {
+            return null;
+        }
+        requireUnqueued(db, submission);
+        try (Cursor row = db.rawQuery("SELECT visit_json FROM " + RETIRED
+                + " WHERE client_id = ? AND submission_id = ?", new String[]{client, submission})) {
+            return row.moveToFirst() && !row.isNull(0) ? new JSONObject(row.getString(0)) : null;
+        }
+    }
+
     private static void requireUnqueued(SQLiteDatabase db, String submission) {
         try (Cursor queued = db.rawQuery("SELECT 1 FROM event WHERE formSubmissionId IN (?, ?) LIMIT 1",
                 new String[]{submission, PrEPCreatinineRegistration.derivedCompanion(submission)})) {
             if (queued.moveToFirst()) {
-                throw new IllegalStateException("The refused PrEP draft already has a queued event");
+                throw new IllegalStateException("The PrEP submission already has a queued event");
             }
         }
     }
@@ -295,6 +306,7 @@ public final class PrEPVisitRevisions {
             }
             // The KVP writer checks the previous client, visit and submission again in the
             // transaction. The revision chain now replaces its target-only Delete Event.
+            PrEPCreatinineRegistration.correctHistoryResult(database, previous, replacement);
             repository.replacePrEPHistoryVisit(previous, replacement, () -> afterReplacement.accept(database));
             database.setTransactionSuccessful();
         } finally {

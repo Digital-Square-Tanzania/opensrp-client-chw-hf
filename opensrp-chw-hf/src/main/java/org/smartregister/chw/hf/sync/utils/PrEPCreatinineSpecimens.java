@@ -10,6 +10,8 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import org.joda.time.LocalDate;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
+import org.smartregister.chw.kvp.domain.Visit;
+import org.smartregister.chw.kvp.repository.VisitRepository;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -160,6 +162,26 @@ public final class PrEPCreatinineSpecimens {
                 exceptProjection == null ? new String[]{client} : new String[]{client, exceptProjection})) {
             return row.moveToFirst();
         }
+    }
+
+    /** Require the original processed visit and its own open result, never a later or unrelated row. */
+    static boolean hasEarlierProfileWait(SQLiteDatabase db, Visit selected) {
+        String sql = "SELECT v.form_submission_id, t.form_submission_id FROM " + VisitRepository.VISIT_TABLE + " v"
+                + " JOIN prep_visit_state s ON s.visit_id = v.visit_id AND s.submitted = 1"
+                + " JOIN " + PREP_HEPATITIS_AND_CRCL_TEST_RESULTS + " t ON t.entity_id = v.base_entity_id"
+                + " AND t.base_entity_id = v.visit_id || '-crcl' AND t.test_type = 'crcl'"
+                + " AND COALESCE(t.is_closed, 0) = 0 AND COALESCE(TRIM(t.test_results), '') = ''"
+                + " WHERE v.base_entity_id = ? AND v.visit_type = ? AND v.processed = 1 AND v.visit_id != ?"
+                + " AND v.visit_date < ? AND v.form_submission_id IS NOT NULL";
+        try (Cursor rows = db.rawQuery(sql, new String[]{selected.getBaseEntityId(), selected.getVisitType(),
+                selected.getVisitId(), Long.toString(selected.getDate().getTime())})) {
+            while (rows.moveToNext()) {
+                if (PrEPCreatinineRegistration.derivedCompanion(rows.getString(0)).equals(rows.getString(1))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static void requireNoPending(SQLiteDatabase db, String client) {

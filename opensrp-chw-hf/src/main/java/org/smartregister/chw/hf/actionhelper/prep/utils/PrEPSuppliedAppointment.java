@@ -567,6 +567,46 @@ public final class PrEPSuppliedAppointment {
         return FORM_DATE.print(date);
     }
 
+    /** Use the processed visit's dispensing window even when the appointment is now in the past. */
+    public static void prepareHistoryDate(JSONObject initiation, Event stored, LocalDate serviceDay) throws JSONException {
+        String saved = PrEPDispensing.value(stored, DATE_FIELD);
+        PrEPAppointmentWindow window;
+        if (PrEPOralSupply.usesWindow(stored)) {
+            window = PrEPOralSupply.window(stored, serviceDay);
+        } else if (PrEPDispensing.isDispensing(stored) && !PrEPLenStockOut.claimsNoSupply(stored)
+                && PrEPDispensing.LEN.equals(PrEPDispensing.clinicalMedicine(PrEPDispensing.value(stored, DRUG)))) {
+            JSONObject global = initiation.getJSONObject("global");
+            String date = PrEPDispensing.value(stored, DATE);
+            String days = PrEPDispensing.value(stored, DAYS);
+            if (global.has(PrEPLenHistoryAppointment.SERVICE_DAY)) {
+                // Reopening an already saved local edit must use the three staged answers together.
+                JSONArray fields = initiation.getJSONObject("step2").getJSONArray("fields");
+                date = getFieldJSONObject(fields, DATE).optString("value");
+                days = getFieldJSONObject(fields, DAYS).optString("value");
+                saved = getFieldJSONObject(fields, DATE_FIELD).optString("value");
+            }
+            window = PrEPLenHistoryAppointment.window(serviceDay, date, days);
+            if (window != null) {
+                global.put(PrEPLenHistoryAppointment.SERVICE_DAY, format(serviceDay));
+            }
+        } else {
+            return;
+        }
+        if (window == null || !window.allows(PrEPScreeningHivHistory.parseFormDate(saved))) {
+            return;
+        }
+        JSONObject field = getFieldJSONObject(initiation.getJSONObject("step2").getJSONArray("fields"), DATE_FIELD);
+        String error = field.getJSONArray("constraints").getJSONObject(0).getString("err");
+        field.put("value", saved).put("min_date", format(window.getEarliestDate()))
+                .put("max_date", format(window.getLatestDate())).put("constraints", historyConstraints(window, error));
+    }
+
+    static JSONArray historyConstraints(PrEPAppointmentWindow window, String error) throws JSONException {
+        return new JSONArray()
+                .put(dateConstraint("greaterThanEqualTo", format(window.getEarliestDate()), error))
+                .put(dateConstraint("lessThanEqualTo", format(window.getLatestDate()), error));
+    }
+
     private static JSONObject dateConstraint(String comparison, String date, String error) throws JSONException {
         return new JSONObject().put("type", "date").put("ex", comparison + "(., \"" + date + "\")").put("err", error);
     }

@@ -116,17 +116,17 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
         PrEPStatusLabel.bind(prep_status, status);
     }
 
-    private void renderPrEPVisitActions(PrEPProfileVisitState state) {
+    private boolean renderPrEPVisitActions(PrEPProfileVisitState state) {
         renderedVisitState = state;
-        boolean canStart = state.action == Action.PROVIDE
-                && !readSavedFollowUp(memberObject.getBaseEntityId()).hivPositive;
-        boolean canProcess = state.action == Action.OPEN_SUBMIT || state.action == Action.PROCESS;
+        boolean available = allowsVisitAction(state);
+        boolean canStart = available && state.action == Action.PROVIDE;
+        boolean canProcess = available && (state.action == Action.OPEN_SUBMIT || state.action == Action.PROCESS);
         textViewRecordKvp.setText(R.string.prep_visit_provide_services);
         textViewRecordKvp.setEnabled(canStart);
         textViewRecordKvp.setOnClickListener(canStart ? view -> runVisitAction(state) : null);
         textViewRecordKvp.setAlpha(canStart ? 1f : 0.6f);
-        textViewRecordKvp.setVisibility(canStart || state.action == Action.PROCESSED_TODAY ? View.VISIBLE : View.GONE);
-        boolean canContinue = state.action == Action.CONTINUE;
+        textViewRecordKvp.setVisibility(canStart || (available && state.action == Action.PROCESSED_TODAY) ? View.VISIBLE : View.GONE);
+        boolean canContinue = available && state.action == Action.CONTINUE;
         visitInProgress.setVisibility(canContinue ? View.VISIBLE : View.GONE);
         textViewContinue.setOnClickListener(canContinue ? view -> runVisitAction(state) : null);
         manualProcessVisit.setVisibility(canProcess ? View.VISIBLE : View.GONE);
@@ -136,6 +136,13 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
         textViewVisitDone.setText(R.string.prep_visit_services_conducted);
         textViewVisitDoneEdit.setVisibility(View.GONE);
         visitDone.setVisibility(state.conductedToday ? View.VISIBLE : View.GONE);
+        return available;
+    }
+
+    private boolean allowsVisitAction(PrEPProfileVisitState state) {
+        // The submitted positive visit itself still needs Process.
+        return state.action == Action.PROCESS || state.action == Action.NONE
+                || !readSavedFollowUp(memberObject.getBaseEntityId()).hivPositive;
     }
 
     private void runVisitAction(PrEPProfileVisitState shown) {
@@ -143,17 +150,13 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
             return;
         }
         PrEPProfileVisitState current = readVisitState();
-        renderPrEPVisitActions(current);
-        if (!shown.sameAction(current)) {
+        if (!renderPrEPVisitActions(current) || !shown.sameAction(current)) {
             return;
         }
 
         String clientId = memberObject.getBaseEntityId();
         Action requested = shown.action;
         if (requested == Action.PROVIDE) {
-            if (readSavedFollowUp(clientId).hivPositive) {
-                return;
-            }
             launchingVisit = true;
             PrEPVisitActivity.startPrEPVisitActivity(this, clientId, false);
         } else if (requested == Action.CONTINUE || requested == Action.OPEN_SUBMIT) {
@@ -169,6 +172,7 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
                 displayToast(refusal.message());
             } catch (Exception e) {
                 Timber.e(e);
+                displayToast(R.string.prep_process_unconfirmed);
             } finally {
                 setupButtons();
                 refreshMedicalHistory(true);

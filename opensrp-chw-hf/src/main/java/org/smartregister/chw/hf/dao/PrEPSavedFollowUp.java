@@ -21,7 +21,7 @@ public final class PrEPSavedFollowUp {
 
     public static Snapshot read(SQLiteDatabase db, String clientId, LocalDate day) {
         try (Cursor cursor = db.rawQuery("SELECT status, hiv_positive, previously_started, first_start_day, latest_test_day FROM ("
-                + select(db, day) + ") WHERE entity_id = ?", new String[]{clientId})) {
+                + select(db, day, true) + ") WHERE entity_id = ?1", new String[]{clientId})) {
             if (cursor.moveToFirst()) {
                 return new Snapshot(cursor.getString(0), cursor.getInt(1) == 1, cursor.getInt(2) == 1,
                         localDate(cursor.getString(3)), localDate(cursor.getString(4)));
@@ -35,8 +35,12 @@ public final class PrEPSavedFollowUp {
     }
 
     public static String select(SQLiteDatabase db, LocalDate day) {
+        return select(db, day, false);
+    }
+
+    private static String select(SQLiteDatabase db, LocalDate day, boolean singleClient) {
         return select(day, hasTable(db, "prep_visit_state"), hasTable(db, "visits"), hasTable(db, "event"),
-                hasTable(db, "ec_prep_followup"));
+                hasTable(db, "ec_prep_followup"), singleClient);
     }
 
     private static boolean hasTable(SQLiteDatabase db, String table) {
@@ -47,23 +51,26 @@ public final class PrEPSavedFollowUp {
     }
 
     static String select(LocalDate day, boolean hasState, boolean hasVisits, boolean hasEvents) {
-        return select(day, hasState, hasVisits, hasEvents, true);
+        return select(day, hasState, hasVisits, hasEvents, true, false);
     }
 
     private static String select(LocalDate day, boolean hasState, boolean hasVisits, boolean hasEvents,
-                                 boolean hasProjection) {
+                                 boolean hasProjection, boolean singleClient) {
+        // Profile and visit guards only need one client. Restrict before expanding JSON observations.
         String encounter = "'" + PrEP_FOLLOWUP_VISIT + "'";
         String local = hasVisits ? " SELECT v.base_entity_id, v.form_submission_id, v.visit_json,"
                 + " date(v.visit_date / 1000, 'unixepoch', '+3 hours'), CAST(v.created_at AS INTEGER),"
                 + " CAST(v.updated_at AS INTEGER), 1 FROM visits v"
                 + (hasState ? " LEFT JOIN prep_visit_state s ON s.visit_id = v.visit_id" : "")
                 + " WHERE v.visit_type = " + encounter
+                + (singleClient ? " AND v.base_entity_id = ?1" : "")
                 + (hasState ? " AND (s.submitted IN (1, 2) OR (s.visit_id IS NULL AND v.processed = 1))"
                              : " AND v.processed = 1") : "";
         String wire = hasEvents ? " SELECT e.baseEntityId, e.formSubmissionId, e.json,"
                 + " date(e.eventDate, '+3 hours'), CAST(strftime('%s', e.eventDate) AS INTEGER) * 1000,"
                 + " CAST(strftime('%s', e.eventDate) AS INTEGER) * 1000, 0"
-                + " FROM event e WHERE e.eventType = " + encounter : "";
+                + " FROM event e WHERE e.eventType = " + encounter
+                + (singleClient ? " AND e.baseEntityId = ?1" : "") : "";
         String raw = local + (hasVisits && hasEvents ? " UNION ALL" : "") + wire;
         if (raw.isEmpty()) {
             raw = "SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL WHERE 0";
@@ -114,12 +121,17 @@ public final class PrEPSavedFollowUp {
                 + " json_each(CASE WHEN json_valid(newer.ancestors) THEN newer.ancestors ELSE '[]' END) ancestor"
                 + " WHERE newer.entity_id = v.entity_id AND newer.submission != v.submission"
                 + " AND ancestor.value = v.submission)"
-                + (hasProjection ? legacyProjection() : "")
+                + (hasProjection ? legacyProjection(singleClient) : "")
+                // Only surviving submissions reach this point. A confirmed HIV stop is terminal even
+                // after clock rollback or a stale restart. Other decisions retain their date ordering.
+                + "), accepted AS (SELECT *, CASE WHEN status = 'discontinued_quit' AND hiv_result = 'positive'"
+                + " THEN 1 ELSE 0 END AS hiv_stopped FROM visits_and_legacy"
+                + " WHERE visit_day IS NULL OR visit_day <= '" + day + "' OR hiv_result = 'positive'"
                 + "), ordered AS (SELECT *, row_number() OVER (PARTITION BY entity_id"
-                + " ORDER BY visit_day DESC, service_order DESC, revision_order DESC, submission DESC) AS visit_order,"
-                + " row_number() OVER (PARTITION BY entity_id ORDER BY (hiv_result IS NOT NULL) DESC,"
+                + " ORDER BY hiv_stopped DESC, visit_day DESC, service_order DESC, revision_order DESC, submission DESC) AS visit_order,"
+                + " row_number() OVER (PARTITION BY entity_id ORDER BY hiv_stopped DESC, (hiv_result IS NOT NULL) DESC,"
                 + " result_day DESC, visit_day DESC, service_order DESC, revision_order DESC, submission DESC) AS hiv_order"
-                + " FROM visits_and_legacy WHERE visit_day IS NULL OR visit_day <= '" + day + "'"
+                + " FROM accepted"
                 + "), state AS (SELECT entity_id, max(visit_day) AS last_visit_day,"
                 + " min(CASE WHEN status IN ('initiated','continuing','re_start','discontinued_quit','not_initiated')"
                 + " THEN visit_order END) AS status_order,"
@@ -146,7 +158,7 @@ public final class PrEPSavedFollowUp {
                 + " LEFT JOIN ordered t ON t.entity_id = s.entity_id AND t.visit_order = s.transition_order";
     }
 
-    private static String legacyProjection() {
+    private static String legacyProjection(boolean singleClient) {
         // A projected date without a supply status can come from Other Services.
         String supplied = "f.prep_status IN ('initiated','continuing','re_start')";
         return " UNION ALL SELECT f.entity_id, 'projection:' || f.rowid,"
@@ -163,7 +175,8 @@ public final class PrEPSavedFollowUp {
                 + " AND (v.submission = f.base_entity_id OR (v.visit_day = " + formDay("f.kvp_visit_date")
                 + " AND v.status IS f.prep_status) OR EXISTS (SELECT 1 FROM"
                 + " json_each(CASE WHEN json_valid(v.ancestors) THEN v.ancestors ELSE '[]' END)"
-                + " WHERE value = f.base_entity_id)))";
+                + " WHERE value = f.base_entity_id)))"
+                + (singleClient ? " AND f.entity_id = ?1" : "");
     }
 
     private static String answer(String key, String alias) {
