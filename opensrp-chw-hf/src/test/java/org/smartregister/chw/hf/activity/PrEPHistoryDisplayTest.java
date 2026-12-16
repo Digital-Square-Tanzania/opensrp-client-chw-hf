@@ -224,6 +224,10 @@ public class PrEPHistoryDisplayTest {
                 "Specimen collection date", "Result available", "150", "49 mL/min")) {
             assertTrue(shown, shown.contains(token));
         }
+        assertTrue(shown, shown.contains("Screened (Tested for Serum Creatinine)"));
+        assertFalse(shown, shown.contains("Tested for Serum Creatinine (CrCL)"));
+        assertTrue(shown, shown.contains("Negative") && shown.indexOf("Negative") < shown.indexOf("Actual HIV test date"));
+        assertTrue(shown, shown.contains("11.4") && shown.indexOf("11.4") < shown.indexOf("Started treatment"));
     }
 
     @Test
