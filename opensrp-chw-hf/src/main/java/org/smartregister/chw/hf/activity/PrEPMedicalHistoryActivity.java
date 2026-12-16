@@ -731,12 +731,12 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 case "prep_crcl_lab_ml_min":
                     if (creatinine != null && ("lab".equals(creatinine.result.method)
                             == "prep_crcl_lab_ml_min".equals(key))) {
-                        addLiteralRow(context, layout, captions.getString("prep_crcl_result"),
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_history_clearance"),
                                 context.getString(R.string.prep_creatinine_clearance_label,
                                         creatinine.result.displayedClearance()));
                     } else if (creatinine == null && returnedClearance(answers)
                             && "prep_crcl_lab_ml_min".equals(key) == "lab".equals(answers.answer("prep_crcl_method"))) {
-                        addLiteralRow(context, layout, captions.getString("prep_crcl_result"),
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_history_clearance"),
                                 context.getString(R.string.prep_creatinine_clearance_label,
                                         answers.answer(PrEPCreatinineCapture.CLEARANCE)));
                     }

@@ -179,6 +179,32 @@ public class PrEPHistoryDisplayTest {
     }
 
     @Test
+    public void issue409DistinguishesResultStatusSerumAndClearanceInInitialHistory() throws Exception {
+        Visit stored = seed("initial-crcl", VISIT_TIME.withDate(2026, 12, 16), observation(STATUS, "initiated"),
+                observation("visit_type", "new_client"), observation("tested_crcl", "yes"),
+                observation("crcl_result_given", "yes"), observation("prep_crcl_collection_day", "2026-12-16"),
+                observation("prep_crcl_serum_unit", "mg_dl"), observation("prep_crcl_serum_mg_dl", "0.8"),
+                observation("prep_crcl_canonical_ml_min", "100.72"));
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(stored));
+        Application app = RuntimeEnvironment.getApplication();
+        for (String language : List.of("en", "sw")) {
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app)).saveLanguagePreference(language);
+            var history = openHistory();
+            LinearLayout cards = history.renderView(history.loaded)
+                    .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+            List<String> rows = details(cards.getChildAt(0));
+            boolean sw = "sw".equals(language);
+            String status = sw ? "Majibu ya creatinine" : "Creatinine result";
+            assertEquals(rows.toString(), 1, rows.stream().filter(row -> row.startsWith(status + "\n")).count());
+            assertTrue(rows.toString(), rows.contains(status + (sw ? "\nMajibu yapo" : "\nResult available")));
+            assertTrue(rows.toString(), rows.contains((sw ? "Majibu ya Serum creatinine" : "Serum creatinine result")
+                    + "\n0.8 mg/dL"));
+            assertTrue(rows.toString(), rows.contains((sw ? "Kiwango cha uchujaji wa kreatinini (CrCl)"
+                    : "Creatinine clearance (CrCl)") + "\n100.72 mL/min"));
+        }
+    }
+
+    @Test
     public void issue409ReadsCanonicalTreatmentDateAndKidneyFields() throws Exception {
         Visit stored = seed("screened", VISIT_TIME, observation(STATUS, "continuing"),
                 observation("prep_hiv_testing", "tested_received_results"), observation("prep_hiv_result", "negative"),
