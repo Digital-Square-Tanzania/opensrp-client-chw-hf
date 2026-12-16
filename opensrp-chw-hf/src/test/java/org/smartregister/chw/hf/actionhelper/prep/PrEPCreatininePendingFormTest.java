@@ -2277,7 +2277,7 @@ public class PrEPCreatininePendingFormTest {
                 var outcome = new AtomicReference<PrEPVisitInteractor.SaveOutcome>();
                 draftInteractor(saved).saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION,
                         prepared.toString(), stale.toString(), (result, visit, revision) -> outcome.set(result));
-                assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
+                assertEquals("Stale oral selection", PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
             }
             Event oldOral = GSON.fromJson(saved.getJson(), Event.class);
             oldOral.addObs(obs("prep_preferred_type", "oral_prep"));
@@ -2827,8 +2827,8 @@ public class PrEPCreatininePendingFormTest {
             AtomicReference<PrEPVisitInteractor.SaveOutcome> outcome = new AtomicReference<>();
             draftInteractor(low).saveCard(Constants.PrEP_FOLLOWUP_FORMS.INITIATION, candidate.toString(), stale.toString(),
                     (result, visit, submission) -> outcome.set(result));
-            assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
-            assertEquals(PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, submitDraft(low));
+            assertEquals("Stale oral selection", PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, outcome.get());
+            assertEquals("Incomplete route", PrEPVisitInteractor.SaveOutcome.INJECTABLE_ONLY, submitDraft(low));
             assertTrue(visits.isPrEPVisitDraft(low.getVisitId()));
             try (var initiation = openIssue352RestrictedRoute(request, note)) {
                 var step = initiation.get();
@@ -2902,7 +2902,6 @@ public class PrEPCreatininePendingFormTest {
             PrEPScreeningPresentationTest.settle(form);
             assertFalse(visibleText(form, warning));
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, reading, null).setText("1.7");
             PrEPScreeningPresentationTest.settle(form);
@@ -2967,7 +2966,7 @@ public class PrEPCreatininePendingFormTest {
                     recovered.getVisitId(), recovered.getFormSubmissionId(), recovered.getDate().getTime());
             assertNotNull(measurement);
             assertEquals("0.9 mg/dL", measurement.result.serumReading());
-            assertEquals(today, measurement.resultDay);
+            assertEquals(today.minusDays(30), measurement.resultDay);
             assertEquals(1, count("ec_prep_hepatitis_and_crcl_test_results"));
         }
     }
@@ -2989,6 +2988,8 @@ public class PrEPCreatininePendingFormTest {
             var step2 = form.getmJSONObject().getJSONObject("step2").getJSONArray("fields");
             var routeOptions = getFieldJSONObject(step2, "prep_preferred_type").getJSONArray("options");
             var drugOptions = getFieldJSONObject(step2, "prep_drug_offered").getJSONArray("options");
+            assertNotNull(getFieldJSONObject(routeOptions, "other"));
+            assertNotNull(getFieldJSONObject(drugOptions, "other_drugs"));
             assertEquals("Continuing Oral option", oral, getFieldJSONObject(routeOptions, "oral_prep") != null);
             assertEquals("Continuing TDF/FTC option", oral, getFieldJSONObject(drugOptions, "tdf_ftc") != null);
             assertTrue(widget(form, RadioButton.class, "prep_preferred_type", "len_injection").isShown());
@@ -3064,8 +3065,9 @@ public class PrEPCreatininePendingFormTest {
         var fields = opened.getJSONObject("step2").getJSONArray("fields");
         var route = getFieldJSONObject(fields, "prep_preferred_type");
         var options = route.getJSONArray("options");
-        assertEquals(1, options.length());
+        assertEquals(2, options.length());
         assertEquals("len_injection", options.getJSONObject(0).getString("key"));
+        assertEquals("other", options.getJSONObject(1).getString("key"));
         var controller = Robolectric.buildActivity(KvpJsonWizardFormActivity.class, request.intent);
         controller.get().setTheme(R.style.HFTheme_NoActionBar);
         controller.setup();
@@ -3171,16 +3173,14 @@ public class PrEPCreatininePendingFormTest {
 
             PrEPPreferredTypeFormTest.chooseDate(form, COLLECTION_DAY,
                     java.time.LocalDate.parse(collectionDay.toString()));
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             saved = screening.save();
             assertEquals(collectionDay.toString("dd-MM-yyyy"), answer(saved, COLLECTION_DAY));
-            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, RESULT_DATE));
+            assertNull(answer(saved, RESULT_DATE));
         }
         try (Screening reopened = launch(saved, "returning_client", language)) {
             assertEquals(collectionDay.toString("dd-MM-yyyy"),
                     widget(reopened.form(), EditText.class, COLLECTION_DAY, null).getText().toString());
-            assertEquals(today.toString("dd-MM-yyyy"),
-                    widget(reopened.form(), EditText.class, RESULT_DATE, null).getText().toString());
+            assertNull(getFieldJSONObject(reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
         }
     }
 
@@ -3207,7 +3207,10 @@ public class PrEPCreatininePendingFormTest {
 
     private static void enterIssue351Capture(KvpJsonWizardFormActivity form, boolean recent) throws Exception {
         select(form, "nephrotoxic_drugs", "no");
-        select(form, recent ? "prep_crcl_clinician_requested" : "tested_crcl", "yes");
+        if (recent) {
+            select(form, "prep_crcl_clinician_requested", "yes");
+        }
+        select(form, "tested_crcl", "yes");
         select(form, "prep_crcl_collection_documented", "yes");
         select(form, GIVEN, "yes");
         select(form, "prep_crcl_serum_unit", "mg_dl");
@@ -3349,7 +3352,7 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void issue349ClinicianYesSavesAndReopensTheNewSpecimenWithBothDocumentedDates() throws Exception {
+    public void issue349ClinicianYesSavesAndReopensTheNewSpecimenWithCollectionDate() throws Exception {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         savedIssue349Result("prior-for-new-capture", today.minusMonths(2), "umol_l", "110");
         try (Screening screening = openIssue348Screening("en", "no")) {
@@ -3361,7 +3364,6 @@ public class PrEPCreatininePendingFormTest {
             PrEPPreferredTypeFormTest.chooseDate(form, "prep_crcl_collection_day",
                     java.time.LocalDate.parse(today.minusDays(1).toString()));
             select(form, GIVEN, "yes");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("0.9");
             PrEPScreeningPresentationTest.settle(form);
@@ -3370,14 +3372,13 @@ public class PrEPCreatininePendingFormTest {
             assertEquals("yes", answer(saved, "tested_crcl"));
             assertEquals("mg_dl", answer(saved, "prep_crcl_serum_unit"));
             assertEquals("0.9", answer(saved, "prep_crcl_serum_mg_dl"));
-            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, RESULT_DATE));
+            assertNull(answer(saved, RESULT_DATE));
             assertEquals(today.minusDays(1).toString("dd-MM-yyyy"), answer(saved, "prep_crcl_collection_day"));
             assertNull(answer(saved, "prep_crcl_reused_result_revision"));
             try (Screening reopened = launch(saved, "returning_client", "sw")) {
                 PrEPScreeningPresentationTest.settle(reopened.form());
                 assertTrue(widget(reopened.form(), RadioButton.class, "prep_crcl_clinician_requested", "yes").isChecked());
-                assertEquals(today.toString("dd-MM-yyyy"),
-                        widget(reopened.form(), EditText.class, RESULT_DATE, null).getText().toString());
+                assertNull(getFieldJSONObject(reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
             }
         }
     }
@@ -4269,7 +4270,6 @@ public class PrEPCreatininePendingFormTest {
             PrEPScreeningPresentationTest.settle(form);
             assertRenalNoticeHidden(form);
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             var reading = widget(form, EditText.class, "prep_crcl_serum_mg_dl", null);
             reading.setText("0.8");
@@ -4292,7 +4292,6 @@ public class PrEPCreatininePendingFormTest {
             assertFalse(visibleText(form, warning));
             select(form, "prep_known_kidney_disease", "no");
             select(form, DISPOSITION, "returned");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             select(form, "prep_crcl_serum_unit", "mg_dl");
             widget(form, EditText.class, "prep_crcl_serum_mg_dl", null).setText("1.8");
             PrEPScreeningPresentationTest.settle(form);
@@ -4414,18 +4413,10 @@ public class PrEPCreatininePendingFormTest {
             select(form, unitField, "mg_dl");
             EditText result = widget(form, EditText.class, resultField, null);
             result.setText("1.0");
-            PrEPPreferredTypeFormTest.assertRejected(form, RESULT_DATE,
-                    field(form.getmJSONObject(), RESULT_DATE).getJSONObject("v_required").getString("err"));
             result.setText("");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse("2026-12-02"));
             PrEPPreferredTypeFormTest.assertRejected(form, resultField,
                     field(form.getmJSONObject(), resultField).getJSONObject("v_required").getString("err"));
             result.setText("1.0");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse("2026-11-30"));
-            screening.returnResult();
-            assertNotNull(screening.host.error);
-            screening.host.error = null;
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse("2026-12-02"));
             saved = screening.save();
         }
         assertEquals("yes", answer(saved, "tested_crcl"));
@@ -4442,33 +4433,33 @@ public class PrEPCreatininePendingFormTest {
         assertEquals(original.selection.revision, target.getString("expected"));
         assertEquals(original.selection.sourceSubmissionId, target.getString("source"));
         assertEquals("2026-12-01", target.getString("collection"));
-        assertEquals("02-12-2026", answer(saved, RESULT_DATE));
+        assertEquals("01-12-2026", answer(saved, RESULT_DATE));
         assertSamePending(original);
         try (Screening reopened = launch(saved, "returning_client", "en")) {
             assertTrue(widget(reopened.form(), RadioButton.class, DISPOSITION, "returned").isChecked());
-            assertEquals("02-12-2026", field(reopened.form().getmJSONObject(), RESULT_DATE).getString("value"));
+            assertNull(getFieldJSONObject(reopened.form().getmJSONObject().getJSONObject("step1").getJSONArray("fields"), RESULT_DATE));
         }
         applyAndReplay(saved);
         markProcessed(saved);
         var testResults = profileStore().read(PrepTestResults.find(db, CLIENT, original.selection.specimenId,
                 PrepTestResults.CRCL));
         assertEquals("60", testResults.result.clearanceMlMin);
-        assertEquals("02-12-2026", testResults.resultDateLabel());
+        assertEquals("01-12-2026", testResults.resultDateLabel());
         assertEquals("01-12-2026", testResults.collectionLabel("unknown"));
         var measured = PrEPCreatinineRestrictionEvidence.selectedHistory(visits, CLIENT,
                 saved.getVisitId(), saved.getFormSubmissionId(), saved.getDate().getTime());
         assertNotNull(measured);
-        assertEquals(LocalDate.parse("2026-12-02"), measured.resultDay);
+        assertEquals(LocalDate.parse("2026-12-01"), measured.resultDay);
         assertHistoryPreservesDisposition(saved);
         var revised = correctProfileResult(original, Map.of(unitField, "mg_dl", resultField, "1.2",
                 "prep_crcl_weight_kg", "60"));
         assertEquals("50", revised.result.clearanceMlMin);
-        assertEquals("02-12-2026", revised.resultDateLabel());
+        assertEquals("01-12-2026", revised.resultDateLabel());
         clock("2026-12-04T10:15:00.550Z");
         try (Screening next = launch(draft("completed-next", "returning_client"), "returning_client", "en")) {
             assertFalse(widget(next.form(), RadioButton.class, DISPOSITION, "returned").isShown());
         }
-        PrEPCreatinineSpecimens.State replacement = pending("different", "2026-12-02");
+        PrEPCreatinineSpecimens.State replacement = pending("different", "2026-12-01");
         try (Screening reopened = launch(visits.getPrEPVisit(CLIENT, "completed-next", "completed-next-submission"),
                 "returning_client", "en")) {
             assertEquals(replacement.selection.revision, reopened.openedRevision());
@@ -4543,10 +4534,9 @@ public class PrEPCreatininePendingFormTest {
         try (Screening screening = launch(continued, "returning_client", "en")) {
             var form = screening.form();
             captureFreshSerum(form, "prep_crcl_clinician_requested", today.minusDays(1), "0.9");
-            PrEPPreferredTypeFormTest.chooseDate(form, RESULT_DATE, java.time.LocalDate.parse(today.toString()));
             Visit early = screening.save();
             assertEquals(today.minusDays(1).toString("dd-MM-yyyy"), answer(early, COLLECTION_DAY));
-            assertEquals(today.toString("dd-MM-yyyy"), answer(early, RESULT_DATE));
+            assertNull(answer(early, RESULT_DATE));
             assertEquals("0.9", answer(early, "prep_crcl_serum_mg_dl"));
             assertEquals("at_least_60", answer(early, "prep_crcl_exact_outcome"));
             assertNull(answer(early, "prep_crcl_reused_result_revision"));

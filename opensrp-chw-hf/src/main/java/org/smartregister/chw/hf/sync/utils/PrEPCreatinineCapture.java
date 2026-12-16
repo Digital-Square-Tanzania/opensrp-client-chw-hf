@@ -83,9 +83,7 @@ public final class PrEPCreatinineCapture {
         if (showMultiplePending(global, fields, pending, untracked, context)) {
             return;
         }
-        if (single == null) {
-            restoreUnlinkedResultDate(global, fields, saved, changedSpecimen);
-        } else {
+        if (single != null) {
             prepareSinglePending(global, fields, single, saved, changedSpecimen, savedDisposition, context);
         }
     }
@@ -101,10 +99,9 @@ public final class PrEPCreatinineCapture {
         prepareKidneyQuestions(fields, context);
         prepareInputs(global, fields, saved, db, clientId, day);
         for (String key : List.of(KNOWN_KIDNEY_DISEASE, "nephrotoxic_drugs", PrEPCreatinineReuse.REQUEST,
-                TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY, RESULT_DATE)) {
+                TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY)) {
             JsonFormUtils.getFieldJSONObject(fields, key).put("value", answer(saved, key));
         }
-        JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE).remove("v_required");
         JsonFormUtils.getFieldJSONObject(fields, COLLECTION_DAY)
                 .put("max_date", PICKER_DATE.print(day))
                 .put(COLLECTION_DAY_FUTURE_ERROR, translated(context, COLLECTION_DAY_FUTURE_ERROR));
@@ -116,7 +113,7 @@ public final class PrEPCreatinineCapture {
                 clearValue(fields, key);
             }
         }
-        for (String key : List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE)) {
+        for (String key : List.of(DISPOSITION, NEW_SAMPLE)) {
             clearValue(fields, key);
         }
     }
@@ -144,17 +141,6 @@ public final class PrEPCreatinineCapture {
         return false;
     }
 
-    private static void restoreUnlinkedResultDate(JSONObject global, JSONArray fields, Event saved, boolean changedSpecimen)
-            throws JSONException {
-        if (PrEPScreeningCreatinineResult.isSerum(global.optString(ENTRY_METHOD))) {
-            JSONObject resultDay = JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE);
-            resultDay.remove("v_required");
-            if (!changedSpecimen) {
-                resultDay.put("value", answer(saved, RESULT_DATE));
-            }
-        }
-    }
-
     private static void prepareSinglePending(JSONObject global, JSONArray fields, PrEPCreatinineSpecimens.State single,
                                              Event saved, boolean changedSpecimen, String savedDisposition, Context context)
             throws JSONException {
@@ -167,8 +153,6 @@ public final class PrEPCreatinineCapture {
             JsonFormUtils.getFieldJSONObject(fields, DISPOSITION).put("value", savedDisposition);
             if ("lost".equals(savedDisposition)) {
                 JsonFormUtils.getFieldJSONObject(fields, NEW_SAMPLE).put("value", answer(saved, NEW_SAMPLE));
-            } else if ("returned".equals(savedDisposition)) {
-                JsonFormUtils.getFieldJSONObject(fields, RESULT_DATE).put("value", answer(saved, RESULT_DATE));
             }
         }
 
@@ -328,12 +312,9 @@ public final class PrEPCreatinineCapture {
         }
         PrEPCreatinineLoss.clearDerivedActions(card, changed);
         changed.addAll(List.of(DISPOSITION, NEW_SAMPLE, RESULT_DATE));
-        boolean freshResult = !single && captureAllowed && mode.isEmpty() && "yes".equals(tested)
-                && "yes".equals(answer(card, GIVEN));
         card.getObs().removeIf(obs -> (!single && DISPOSITION.equals(obs.getFormSubmissionField()))
                 || (!lost && NEW_SAMPLE.equals(obs.getFormSubmissionField()))
-                || (!returned && !freshResult
-                        && RESULT_DATE.equals(obs.getFormSubmissionField())));
+                || RESULT_DATE.equals(obs.getFormSubmissionField()));
         boolean ordinaryCapture = mode.isEmpty() && captureAllowed && "yes".equals(tested);
         boolean screened = single && !lost || ordinaryCapture;
         if (!ordinaryCapture && "yes".equals(tested)) {
@@ -423,8 +404,9 @@ public final class PrEPCreatinineCapture {
             add(card, COLLECTION_DAY, PICKER_DATE.print(LocalDate.parse(day)));
         }
         if ("yes".equals(given)) {
-            if (returned || answer(card, RESULT_DATE) != null) {
-                resultDay(answer(card, RESULT_DATE), day, clinicDay);
+            // Preserve the stored date contract without asking the provider for a second date.
+            if (returned || day == null) {
+                addCoded(card, RESULT_DATE, PICKER_DATE.print(day == null ? clinicDay : LocalDate.parse(day)));
             }
             calculateResult(card, global, changed);
         }

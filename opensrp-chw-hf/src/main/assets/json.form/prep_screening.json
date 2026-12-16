@@ -1926,27 +1926,6 @@
         }
       },
       {
-        "key": "prep_crcl_result_day",
-        "type": "date_picker",
-        "openmrs_entity": "concept",
-        "openmrs_entity_id": "prep_crcl_result_day",
-        "openmrs_entity_parent": "",
-        "hint": "{{prep_crcl_result_day}}",
-        "expanded": false,
-        "max_date": "today",
-        "v_required": {
-          "value": "true",
-          "err": "{{prep_crcl_result_day_required}}"
-        },
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        }
-      },
-      {
         "key": "tested_crcl",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
