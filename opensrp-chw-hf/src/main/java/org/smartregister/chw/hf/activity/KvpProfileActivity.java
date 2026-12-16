@@ -213,6 +213,10 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
         }
         if (prepRegisteredBadge != null) {
             prepRegisteredBadge.setVisibility(registered ? View.VISIBLE : View.GONE);
+            prepRegisteredBadge.setOnClickListener(registered
+                    ? view -> PrEPProfileActivity.startProfile(this, memberObject.getBaseEntityId()) : null);
+            prepRegisteredBadge.setClickable(registered);
+            prepRegisteredBadge.setFocusable(registered);
         }
     }
 
