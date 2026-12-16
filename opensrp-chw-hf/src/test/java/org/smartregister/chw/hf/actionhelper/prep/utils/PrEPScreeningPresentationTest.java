@@ -531,13 +531,13 @@ public class PrEPScreeningPresentationTest {
                 select(activity, "acute_hiv", "no");
                 select(activity, "prep_hiv_result", "positive");
                 settle(activity);
-                assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
+                assertTrue(row(activity, "prep_ctc_enrolled").isShown());
+                assertFalse(row(activity, "prompt_for_prep_ineligibility").isShown());
+                assertFalse(row(activity, SCREENING_NOTICE).isShown());
                 select(activity, "prep_hiv_testing", "refused_testing");
                 settle(activity);
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", generic);
-                select(activity, "prep_hiv_testing", "tested_received_results");
-                select(activity, "prep_hiv_result", "negative");
-                settle(activity);
+                answerOrdinaryEligibility(activity);
                 assertInfoNotice(activity, guidance);
             }
         }
@@ -654,8 +654,7 @@ public class PrEPScreeningPresentationTest {
                     KvpJsonWizardFormActivity activity = controller.get();
                     assertFalse(widget(activity, RadioButton.class, "kidney_disease", option).isShown());
                     select(activity, "prep_hiv_testing", "tested_received_results");
-                    select(activity, "prep_hiv_result", "positive");
-                    select(activity, "prep_ctc_enrolled", "no");
+                    select(activity, "prep_hiv_result", "negative");
                     select(activity, "diabetes_screening", "not_screened");
                     select(activity, "hypertension_screening", "not_screened");
                     settle(activity);
