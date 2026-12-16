@@ -164,6 +164,17 @@ public final class PrEPCreatinineReuse {
                                 PrEPScreeningHivHistory.clinicDay(now)) != null);
     }
 
+    public static boolean reusedLowInHistory(VisitRepository repository, Visit visit, Event saved) {
+        String revision = PrEPCreatinineCapture.answer(saved, REUSED);
+        if (revision == null || !"no".equals(PrEPCreatinineCapture.answer(saved, REQUEST))) {
+            return false;
+        }
+        long cutoff = visit.getDate().getTime();
+        Measurement prior = exact(repository, visit.getBaseEntityId(), visit.getVisitId(), cutoff,
+                PrEPScreeningHivHistory.clinicDay(cutoff), revision);
+        return prior != null && prior.low();
+    }
+
     public static void validateReuse(VisitRepository repository, Visit visit, Event saved, long now) {
         String revision = PrEPCreatinineCapture.answer(saved, REUSED);
         if (revision != null && (visit == null || !"no".equals(PrEPCreatinineCapture.answer(saved, REQUEST))
