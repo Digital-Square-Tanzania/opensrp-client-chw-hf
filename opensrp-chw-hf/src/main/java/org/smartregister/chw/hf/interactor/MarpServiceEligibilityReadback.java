@@ -40,8 +40,20 @@ final class MarpServiceEligibilityReadback {
     }
 
     static MarpServiceEligibility read(VisitRepository repository, MemberObject member) {
+        return read(repository, member, null);
+    }
+
+    static MarpServiceEligibility read(VisitRepository repository, MemberObject member, Date historyDate) {
         String clientId = member.getBaseEntityId();
-        Calendar today = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        Calendar cutoff = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
+        if (historyDate != null) {
+            // Biomedical may be submitted after Behavioral on the same clinic day.
+            cutoff.setTime(historyDate);
+            cutoff.set(Calendar.HOUR_OF_DAY, 23);
+            cutoff.set(Calendar.MINUTE, 59);
+            cutoff.set(Calendar.SECOND, 59);
+            cutoff.set(Calendar.MILLISECOND, 999);
+        }
         List<Event> biomedical = new ArrayList<>();
         Set<String> localSubmissions = new HashSet<>();
         for (Visit visit : repository.getVisits(clientId, KVP_BIO_MEDICAL_SERVICE_VISIT)) {
@@ -73,7 +85,9 @@ final class MarpServiceEligibilityReadback {
                 }
             }
         }
-        return resolve(member.getGender(), clientId, today, biomedical, screening, () -> HfKvpDao.getHivStatus(clientId));
+        // The current profile projection may include a result from a later visit.
+        return resolve(member.getGender(), clientId, cutoff, biomedical, screening,
+                () -> historyDate == null ? HfKvpDao.getHivStatus(clientId) : null);
     }
 
     static MarpServiceEligibility resolve(String sex, String clientId, Calendar today, List<Event> biomedical,

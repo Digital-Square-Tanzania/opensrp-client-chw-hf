@@ -17,6 +17,7 @@ import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -62,8 +63,9 @@ public class KvpBehavioralServiceInteractor extends BaseKvpVisitInteractor {
 
     private void evaluateHealthEducation(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
 
-        KvpHealthEducationHelper actionHelper = historyVisitId != null ? new KvpHealthEducationHelper()
-                : new KvpHealthEducationHelper(MarpServiceEligibilityReadback.read(visitRepository(), memberObject));
+        Date historyDate = historyVisitId != null && openedVisit != null ? openedVisit.getDate() : null;
+        KvpHealthEducationHelper actionHelper = new KvpHealthEducationHelper(
+                MarpServiceEligibilityReadback.read(visitRepository(), memberObject, historyDate));
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.kvp_health_education))
                 .withOptional(false)
                 .withDetails(details)
