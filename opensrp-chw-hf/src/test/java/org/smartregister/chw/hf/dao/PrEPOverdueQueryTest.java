@@ -272,6 +272,56 @@ public class PrEPOverdueQueryTest {
     }
 
     @Test
+    public void downloadedHivStopBlocksNewServicesBeforeRecordedDayWithoutARegisterClosure() throws Exception {
+        enroll("download");
+        createEventSources();
+        save("download", 1, "01-12-2026", "16-12-2026", "initiated", null, "15");
+        org.json.JSONObject stop = payload("download", "stop", "20-04-2027", "discontinued_quit",
+                null, null, null, null);
+        add(stop.getJSONArray("obs"), "reasons_stopping_prep", "hiv_positive");
+        wire("PrEP Follow-up Visit", "stop", stop);
+        LocalDate before = new LocalDate(2026, 12, 16);
+        PrEPSavedFollowUp.Snapshot saved = PrEPSavedFollowUp.read(db, "download", before);
+        assertEquals("discontinued_quit", saved.status);
+        assertTrue(saved.hivPositive);
+        assertTrue(dueIds(before).isEmpty());
+    }
+
+    @Test
+    public void processedHivStopSurvivesClockRollbackAndStaleRestartUntilExplicitCorrection() throws Exception {
+        enroll("stopped");
+        createEventSources();
+        save("stopped", 1, "01-12-2026", "16-12-2026", "initiated", null, "15");
+        LocalDate before = new LocalDate(2026, 12, 16);
+        local("stopped", "stop", "20-04-2027", 0, "discontinued_quit", null,
+                "tested_received_results", "positive", null);
+        LocalDate after = new LocalDate(2028, 6, 17);
+        assertEquals("initiated", state("stopped", after, "status"));
+        db.execSQL("UPDATE prep_visit_state SET submitted = 1");
+        db.execSQL("UPDATE visits SET processed = 1");
+        for (LocalDate day : List.of(after, before)) {
+            PrEPSavedFollowUp.Snapshot saved = PrEPSavedFollowUp.read(db, "stopped", day);
+            assertEquals("discontinued_quit", saved.status);
+            assertTrue(saved.hivPositive);
+            assertNull(state("stopped", day, "appointment_day"));
+            assertTrue(dueIds(day).isEmpty());
+        }
+        local("stopped", "stale", "21-04-2027", 1, "re_start", "22-04-2027",
+                "tested_received_results", "negative", PrEPSavedFollowUp.INITIATION);
+        assertEquals("discontinued_quit", state("stopped", after, "status"));
+        assertEquals("1", state("stopped", after, "hiv_positive"));
+        assertNull(state("stopped", after, "appointment_day"));
+
+        org.json.JSONObject correction = payload("stopped", "corrected", "20-04-2027", "continuing",
+                null, "tested_received_results", "negative", null);
+        correction.getJSONObject("details").put("kituoniPrepSupersededSubmissions", "[\"stop\"]");
+        wire("PrEP Follow-up Visit", "corrected", correction);
+        assertEquals("0", state("stopped", after, "hiv_positive"));
+        assertEquals("re_start", state("stopped", after, "status"));
+        assertEquals("initiated", state("stopped", before, "status"));
+    }
+
+    @Test
     public void confirmedPositiveKeepsProfileAndRegisterInAgreementAcrossPosting() throws Exception {
         enroll("first");
         enroll("active");
@@ -305,14 +355,14 @@ public class PrEPOverdueQueryTest {
         DateTimeUtils.setCurrentMillisFixed(Instant.parse("2027-01-02T08:00:00Z").toEpochMilli());
         try {
             assertPositiveReadback("first", "not_initiated", "Not initiated", "Hajaanzishwa", true);
-            assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", true);
+            assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", false);
             assertTrue(dueIds(CLINIC_DAY.minusDays(1)).isEmpty());
             assertTrue(ids(PrEPOverdueQuery.select(CLINIC_DAY, PrEPSavedFollowUp.select(db, CLINIC_DAY)),
                     "entity_id").isEmpty());
             assertTrue(reportIds(CLINIC_DAY).isEmpty());
 
             assertEquals(List.of("active"), registerIds("", "Discontinued/Quit"));
-            assertEquals(List.of("active"), registerIds("900000001", null));
+            assertTrue(registerIds("900000001", null).isEmpty());
 
             wire("PrEP Follow-up Visit", "first-positive", first);
             wire("PrEP Follow-up Visit", "active-stop", active);
@@ -323,7 +373,24 @@ public class PrEPOverdueQueryTest {
 
             assertPositiveReadback("first", "not_initiated", "Not initiated", "Hajaanzishwa", true);
             assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", false);
-            assertTrue(registerIds("", "Discontinued/Quit").isEmpty());
+            assertEquals(List.of("active"), registerIds("", "Discontinued/Quit"));
+            for (String clock : List.of("2028-06-17", "2026-12-16")) {
+                DateTimeUtils.setCurrentMillisFixed(Instant.parse(clock + "T08:00:00Z").toEpochMilli());
+                assertPositiveReadback("active", "discontinued_quit", "Discontinued", "Ameacha", false);
+                for (int closed : List.of(0, 1)) {
+                    db.execSQL("UPDATE ec_prep_register SET is_closed = ? WHERE base_entity_id = 'active'",
+                            new Object[]{closed});
+                    assertFalse(registerIds("", null).contains("active"));
+                    assertTrue(registerIds("900000001", "All").isEmpty());
+                    assertTrue(registerIds("900000001", "Initiated").isEmpty());
+                    assertEquals(List.of("active"), registerIds("900000001", "Discontinued/Quit"));
+                    assertTrue(registerIds("900000001", "Discontinued/Quit", false, 0).isEmpty());
+                    for (int tab : List.of(1, 2, 3)) {
+                        assertTrue(registerIds("900000001", "Discontinued/Quit", true, tab).isEmpty());
+                    }
+                }
+            }
+            DateTimeUtils.setCurrentMillisFixed(Instant.parse("2027-01-02T08:00:00Z").toEpochMilli());
             assertTrue(registerIds("900000001", null).isEmpty());
             assertEquals(List.of("active"), ids("SELECT base_entity_id FROM ec_family_member"
                     + " WHERE unique_id = '900000001'", "base_entity_id"));
@@ -331,7 +398,7 @@ public class PrEPOverdueQueryTest {
             // A voluntary stop keeps the registration open for a possible restart.
             save("choice", 1, "05-12-2026", "01-01-2027", "initiated", null, "30");
             save("choice", 2, "30-12-2026", null, "discontinued_quit", "client_decision", null);
-            assertEquals(List.of("choice"), registerIds("", "Discontinued/Quit"));
+            assertEquals(List.of("choice"), registerIds("900000002", "Discontinued/Quit"));
             assertEquals(List.of("choice"), registerIds("900000002", null));
             assertTrue(dueIds(CLINIC_DAY.minusDays(1)).isEmpty());
             assertTrue(ids(PrEPOverdueQuery.select(CLINIC_DAY, PrEPSavedFollowUp.select(db, CLINIC_DAY)),
@@ -344,13 +411,18 @@ public class PrEPOverdueQueryTest {
     }
 
     private List<String> registerIds(String search, String status) {
+        return registerIds(search, status, status != null, 0);
+    }
+
+    private List<String> registerIds(String search, String status, boolean enabled, int tab) {
         PrEPRegisterFragment fragment = new PrEPRegisterFragment();
         PrEPRegisterFragmentPresenter presenter = new PrEPRegisterFragmentPresenter(
                 fragment, new PrepRegisterFragmentModel(), null);
         ReflectionHelpers.setField(fragment, "presenter", presenter);
         ReflectionHelpers.setField(fragment, "tablename", presenter.getMainTable());
         ReflectionHelpers.setField(fragment, "filters", search);
-        ReflectionHelpers.setField(fragment, "filterEnabled", status != null);
+        ReflectionHelpers.setField(fragment, "filterEnabled", enabled);
+        ReflectionHelpers.setField(fragment, "appointmentTab", tab);
         ReflectionHelpers.setField(fragment, "filterPrepStatus", status);
         String query = ReflectionHelpers.callInstanceMethod(fragment, "filteredQuery");
         return ids(query, "base_entity_id");
@@ -374,6 +446,10 @@ public class PrEPOverdueQueryTest {
         PrepRegisterFragmentModel model = new PrepRegisterFragmentModel();
         PrEPRegisterFragmentPresenter presenter = new PrEPRegisterFragmentPresenter(
                 mock(KvpRegisterFragmentContract.View.class), model, null);
+        try (Cursor count = db.rawQuery(model.countSelect(presenter.getMainTable(), presenter.getMainCondition()), null)) {
+            assertTrue(count.moveToFirst());
+            assertEquals(registerIds("", null).size(), count.getInt(0));
+        }
         String query = model.mainSelect(presenter.getMainTable(), presenter.getMainCondition())
                 + " AND ec_prep_register.base_entity_id = ?";
         try (Cursor rows = db.rawQuery(query, new String[]{id})) {
@@ -403,15 +479,22 @@ public class PrEPOverdueQueryTest {
                     from(String.class, "prep"), from(String.class, id));
             TextView badge = ReflectionHelpers.getField(profile, "prep_status");
             assertEquals(language.equals("en") ? english : kiswahili, badge.getText().toString());
-            PrEPProfileVisitState staleOffer = ReflectionHelpers.callConstructor(PrEPProfileVisitState.class,
-                    from(PrEPProfileVisitState.Action.class, PrEPProfileVisitState.Action.PROVIDE),
-                    from(org.smartregister.chw.kvp.domain.Visit.class, null), from(boolean.class, false),
-                    from(String.class, id), from(LocalDate.class, CLINIC_DAY), from(String.class, "Africa/Dar_es_Salaam"));
-            ReflectionHelpers.callInstanceMethod(profile, "renderPrEPVisitActions",
-                    from(PrEPProfileVisitState.class, staleOffer));
-            TextView provide = ReflectionHelpers.getField(profile, "textViewRecordKvp");
-            assertFalse(provide.isEnabled());
-            assertEquals(View.GONE, provide.getVisibility());
+            for (PrEPProfileVisitState.Action action : List.of(PrEPProfileVisitState.Action.PROVIDE,
+                    PrEPProfileVisitState.Action.CONTINUE,
+                    PrEPProfileVisitState.Action.OPEN_SUBMIT, PrEPProfileVisitState.Action.PROCESSED_TODAY)) {
+                PrEPProfileVisitState stale = ReflectionHelpers.callConstructor(PrEPProfileVisitState.class,
+                        from(PrEPProfileVisitState.Action.class, action),
+                        from(org.smartregister.chw.kvp.domain.Visit.class, null), from(boolean.class, false),
+                        from(String.class, id), from(LocalDate.class, CLINIC_DAY), from(String.class, "Africa/Dar_es_Salaam"));
+                ReflectionHelpers.callInstanceMethod(profile, "renderPrEPVisitActions",
+                        from(PrEPProfileVisitState.class, stale));
+                TextView provide = ReflectionHelpers.getField(profile, "textViewRecordKvp");
+                assertFalse(provide.isEnabled());
+                for (String field : List.of("visitInProgress", "manualProcessVisit", "textViewRecordKvp")) {
+                    View button = ReflectionHelpers.getField(profile, field);
+                    assertEquals(View.GONE, button.getVisibility());
+                }
+            }
         }
     }
 

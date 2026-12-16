@@ -12,6 +12,8 @@ import org.smartregister.chw.kvp.util.Constants;
 import java.text.MessageFormat;
 
 public class PrEPRegisterFragmentPresenter extends BaseKvpRegisterFragmentPresenter {
+    private static final String DISCONTINUED = "Discontinued/Quit";
+
     public PrEPRegisterFragmentPresenter(KvpRegisterFragmentContract.View view, KvpRegisterFragmentContract.Model model, String viewConfigurationIdentifier) {
         super(view, model, viewConfigurationIdentifier);
     }
@@ -54,7 +56,7 @@ public class PrEPRegisterFragmentPresenter extends BaseKvpRegisterFragmentPresen
                 case "Not initiated":
                     prepStatus = "not_initiated";
                     break;
-                case "Discontinued/Quit":
+                case DISCONTINUED:
                     prepStatus = "discontinued_quit";
                     break;
                 default:
@@ -69,6 +71,16 @@ public class PrEPRegisterFragmentPresenter extends BaseKvpRegisterFragmentPresen
 
     @Override
     public String getMainCondition() {
-        return this.getMainTable() + ".is_closed IS 0 AND " + this.getMainTable() + ".agreed_to_use_prep = 'yes'";
+        return getMainCondition(null);
+    }
+
+    public String getMainCondition(String statusFilter) {
+        String open = getMainTable() + ".is_closed IS 0";
+        String stopped = "(saved_follow_up.status IS 'discontinued_quit' AND saved_follow_up.hiv_positive IS 1)";
+        // A processed stop can have either register flag while the closure is projected.
+        String visible = DISCONTINUED.equals(statusFilter)
+                ? "(" + open + " OR " + stopped + ")"
+                : open + " AND NOT " + stopped;
+        return getMainTable() + ".agreed_to_use_prep = 'yes' AND " + visible;
     }
 }

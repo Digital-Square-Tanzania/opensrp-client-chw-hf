@@ -326,7 +326,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             && cards.containsKey(Constants.PrEP_FOLLOWUP_FORMS.SCREENING);
                     VisitRepository repository = visitRepository();
                     visitRepository().savePrEPVisit(replacement, previous != null, expectedSubmissionId,
-                            action, now, zone, () -> isEligible()
+                            action, now, zone, () -> canProvideServices(now)
                                     && zone.getID().equals(TimeZone.getDefault().getID())
                                     && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone))
                                     && (action != PrEPVisitWrite.SUBMIT
@@ -778,11 +778,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (previous != null && !repository.isPrEPVisitDraft(visitId) && !PrEPDirectHivStop.isRecorded(previous)) {
                 return previous;
             }
-        } else if (deviceDay(now, zone).equals(openedDay) && isEligible()) {
+        } else if (deviceDay(now, zone).equals(openedDay) && canProvideServices(now)) {
             if (visitId == null) {
-                if (canStartOrdinaryVisit(now, zone) && !PrEPSavedFollowUp.read(
-                        repository.getReadableDatabase(), clientId,
-                        PrEPScreeningHivHistory.clinicDay(now.getTime())).hivPositive) {
+                if (canStartOrdinaryVisit(now, zone)) {
                     return null;
                 }
             } else {
@@ -798,6 +796,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     private boolean canStartOrdinaryVisit(Date now, TimeZone zone) {
         return PrEPProfileVisitState.read(visitRepository(), memberObject.getBaseEntityId(), now, zone, true)
                 .action == PrEPProfileVisitState.Action.PROVIDE;
+    }
+
+    private boolean canProvideServices(Date now) {
+        return isEligible() && !PrEPSavedFollowUp.read(visitRepository().getReadableDatabase(),
+                memberObject.getBaseEntityId(), PrEPScreeningHivHistory.clinicDay(now.getTime())).hivPositive;
     }
 
     private boolean isEligible() {

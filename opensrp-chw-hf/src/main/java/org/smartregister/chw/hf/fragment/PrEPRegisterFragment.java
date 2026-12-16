@@ -153,6 +153,7 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
                 } else {
                     setTextViewDrawableColor(filterSortTextView, R.color.grey);
                     filterSortTextView.setText(R.string.filter);
+                    filter(prepClientsSearchText(), "", "", false);
                 }
             }
         }
@@ -217,8 +218,9 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
     }
 
     private String filteredQuery() {
+        PrEPRegisterFragmentPresenter register = (PrEPRegisterFragmentPresenter) presenter();
         StringBuilder query = new StringBuilder(new PrepRegisterFragmentModel().mainSelect(tablename,
-                presenter().getMainCondition()));
+                register.getMainCondition(filterEnabled && appointmentTab == 0 ? filterPrepStatus : null)));
         if (StringUtils.isNotBlank(filters)) {
             String term = filters.replace("'", "''");
             query.append(MessageFormat.format(" AND ( {0}.{1} LIKE ''%{2}%'' ",
@@ -231,7 +233,7 @@ public class PrEPRegisterFragment extends CoreKvpRegisterFragment implements and
                     CoreConstants.TABLE_NAME.FAMILY_MEMBER, DBConstants.KEY.UNIQUE_ID, term));
         }
         if (filterEnabled) {
-            query.append(((PrEPRegisterFragmentPresenter) presenter()).getDueFilterCondition(
+            query.append(register.getDueFilterCondition(
                     appointmentStartDate, appointmentEndDate, filterIsReferred, filterPrepStatus, getContext()));
         }
         LocalDate day = PrEPScreeningHivHistory.clinicDay();

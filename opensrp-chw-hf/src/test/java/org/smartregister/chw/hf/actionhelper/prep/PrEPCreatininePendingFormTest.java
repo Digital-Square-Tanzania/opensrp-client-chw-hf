@@ -189,6 +189,7 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("CREATE TABLE ec_anc_register(base_entity_id TEXT, is_closed INTEGER)");
         db.execSQL("CREATE TABLE ec_pregnancy_outcome(base_entity_id TEXT, is_closed INTEGER)");
         db.execSQL("CREATE TABLE ec_prep_followup(base_entity_id TEXT PRIMARY KEY, entity_id TEXT)");
+        addSavedFollowUpColumns();
 
         FormUtils forms = mock(FormUtils.class);
         when(forms.getFormJson(anyString())).thenAnswer(call -> {
@@ -524,7 +525,7 @@ public class PrEPCreatininePendingFormTest {
                         + " pre_processed, processed, visit_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 1, ?, ?, ?)",
                 new Object[]{marpVisit, CLIENT, type, marpSubmission, GSON.toJson(marp), marp.getEventDate().getTime(),
                         marp.getEventDate().getTime(), marp.getEventDate().getTime()});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{marpSubmission, CLIENT, type, GSON.toJson(marp)});
         for (String companion : List.of(Constants.EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT,
                 Constants.EVENT_TYPE.KVP_STRUCTURAL_SERVICE_VISIT, Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)) {
@@ -548,7 +549,7 @@ public class PrEPCreatininePendingFormTest {
             marp.addObs(obs("hep_c_result", result));
             db.execSQL("UPDATE visits SET form_submission_id = ?, visit_json = ? WHERE visit_id = ?",
                     new Object[]{revision, GSON.toJson(marp), marpVisit});
-            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                     new Object[]{revision, CLIENT, type, GSON.toJson(marp)});
             String virus = "hep_c";
             String row = marpVisit + "-" + virus;
@@ -566,7 +567,7 @@ public class PrEPCreatininePendingFormTest {
             registration.addObs(obs("test_type", virus));
             registration.addObs(obs("test_date", storedDay));
             registration.addObs(obs("test_results", result));
-            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+            db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                     new Object[]{registrationId, CLIENT, registration.getEventType(), GSON.toJson(registration)});
             db.execSQL("INSERT OR REPLACE INTO ec_kvp_hepatitis_test_results VALUES (?, ?, ?, ?, ?, ?, 0)",
                     new Object[]{row, CLIENT, virus, registrationId, storedDay, result});
@@ -1217,7 +1218,6 @@ public class PrEPCreatininePendingFormTest {
         String authoritative = "pregnancy_breastfeeding_status";
         String historical = "pregnancy_breast_feeding_status";
         String binding = "prep_visit_type_pregnancy";
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         db.execSQL("UPDATE ec_family_member SET gender = 'Female' WHERE base_entity_id = ?", new Object[]{CLIENT});
@@ -1309,7 +1309,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void assertIssue363HivDate(String language, boolean override) throws Exception {
-        addSavedFollowUpColumns();
         String label = override ? "Tarehe halisi ya kupima VVU" : "Actual HIV test date";
         String error = override ? "Tarehe ya kupima VVU haiwezi kuwa ya baadaye"
                 : "The HIV test date cannot be in the future";
@@ -1442,7 +1441,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void requiredHivDeclineSavesWithoutOpeningRefillCards() throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         Visit selected = draft("required-hiv-decline", "returning_client",
@@ -1500,7 +1498,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void requiredHivButtonSubmits(String language, String choice) throws Exception {
-        addSavedFollowUpColumns();
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(100), today.minusDays(5));
         clock(Instant.now().toString());
@@ -1584,7 +1581,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue395OptionalNegativeSavesNewTestDateAndReopensThisVisitOnly() throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(1), today.plusDays(29));
         clock(Instant.now().toString());
@@ -1603,7 +1599,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue395OptionalPositiveEndsAfterCtc() throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(1), today.plusDays(29));
         clock(Instant.now().toString());
@@ -1624,7 +1619,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue395DayNinetyRequiresAllFourTestingChoices() throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(90), today.minusDays(60));
         clock(Instant.now().toString());
@@ -1638,7 +1632,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue395OptionalTestStartsBlankAndCanRecordRefusedResults() throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
         clock(Instant.now().toString());
@@ -1677,7 +1670,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void editOptionalFollowUp(boolean positive) throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
         clock(Instant.now().toString());
@@ -1761,7 +1753,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue395OptionalNoClearsTestAndStillAllowsOrdinaryStop() throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
         clock(Instant.now().toString());
@@ -1786,7 +1777,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void correctRequiredDeclineAndStop(String language) throws Exception {
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(100), today.minusDays(5));
         clock(Instant.now().toString());
@@ -2019,7 +2009,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private ScreeningHostActivity openFirstFacilityDraft(String language) throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         var context = RuntimeEnvironment.getApplication();
@@ -2077,7 +2066,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void issue394PositiveClearsPriorResponsesBeforeReturningToNegative() throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         try (Screening screening = launch(draft("positive-toggle", "new_client"), "new_client", "en")) {
             var form = screening.form();
@@ -2103,7 +2091,6 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void firstConfirmedHivPositiveSavesCtcAndNoAppointment() throws Exception {
-        addSavedFollowUpColumns();
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         try (Screening screening = launch(draft("positive-first", "new_client"), "new_client", "sw")) {
@@ -2134,6 +2121,26 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue394StaleRestartDraftCannotResumeOrSubmitAfterSyncedHivStop() throws Exception {
+        clock("2026-12-16T08:00:00Z");
+        Visit restart = draft("stale-restart", "returning_client", obs("prep_status", "re_start"));
+        var interactor = draftInteractor(restart);
+        var select = PrEPVisitInteractor.class.getDeclaredMethod("resolveSelection", Date.class, TimeZone.class);
+        select.setAccessible(true);
+        Date now = new Date(DateTimeUtils.currentTimeMillis());
+        assertNotNull(select.invoke(interactor, now, TimeZone.getDefault()));
+        db.execSQL("INSERT INTO ec_prep_followup(base_entity_id,entity_id,kvp_visit_date,prep_status,reasons_stopping_prep)"
+                + " VALUES ('stop', ?, '20-04-2027', 'discontinued_quit', 'hiv_positive')", new Object[]{CLIENT});
+        assertEquals("discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, PrEPScreeningHivHistory.clinicDay()).status);
+        var blocked = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                () -> select.invoke(interactor, now, TimeZone.getDefault()));
+        assertTrue(blocked.getCause() instanceof IllegalStateException);
+        assertEquals(PrEPVisitInteractor.SaveOutcome.FAILED, submitDraft(restart));
+        assertTrue(visits.isPrEPVisitDraft(restart.getVisitId()));
+        assertEquals(restart.getJson(), visits.getPrEPVisit(CLIENT, restart.getVisitId(), restart.getFormSubmissionId()).getJson());
+    }
+
+    @Test
     public void activeConfirmedHivPositiveSavesClosureAndProcessesItsLinkedEvent() throws Exception {
         activePositiveCloseOut("en", false, true);
     }
@@ -2149,7 +2156,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void activePositiveCloseOut(String language, boolean ctcEnrolled, boolean explicitStop) throws Exception {
-        addSavedFollowUpColumns();
         Instant now = Instant.now();
         Instant previousDay = now.minusSeconds(86400);
         clock(previousDay.toString());
@@ -2216,6 +2222,9 @@ public class PrEPCreatininePendingFormTest {
             assertTrue(processed.getProcessed());
             assertEquals("Ordinary Process must leave the active Positive client discontinued",
                     "discontinued_quit", PrEPSavedFollowUp.read(db, CLIENT, clinicDay).status);
+            PrEPSavedFollowUp.Snapshot rollback = PrEPSavedFollowUp.read(db, CLIENT, clinicDay.minusDays(1));
+            assertEquals("discontinued_quit", rollback.status);
+            assertTrue(rollback.hivPositive);
             assertEquals("hiv_positive", answer(processed, "reasons_stopping_prep"));
             assertEquals("positive", answer(processed, "prep_hiv_result"));
             assertEquals(clinicDay.toString("dd-MM-yyyy"), answer(processed, "prep_hiv_test_date"));
@@ -3244,7 +3253,6 @@ public class PrEPCreatininePendingFormTest {
         PrEPVisitRevisions.replace(visits, prior, replacement);
         db.execSQL("UPDATE visits SET processed = 1, pre_processed = '' WHERE visit_id = ?",
                 new Object[]{selected.sourceVisitId});
-        addSavedFollowUpColumns();
         db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id, prep_status, kvp_visit_date)"
                         + " VALUES (?, ?, 'initiated', ?)",
                 new Object[]{replacement.getFormSubmissionId(), CLIENT, day.toString("dd-MM-yyyy")});
@@ -3909,7 +3917,7 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
                 new Object[]{saved, id});
         db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{id});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{submission, CLIENT, PrEP_FOLLOWUP_VISIT, saved});
         String companionId = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + submission)
                 .getBytes(StandardCharsets.UTF_8)).toString();
@@ -3921,7 +3929,7 @@ public class PrEPCreatininePendingFormTest {
         for (Obs observation : List.of(obs("visit_id", id + "-crcl"), obs("test_type", "crcl"))) {
             companion.addObs(GSON.fromJson(GSON.toJson(observation), org.smartregister.domain.Obs.class));
         }
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{companionId, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
                 org.smartregister.domain.Event.class,
@@ -3973,7 +3981,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void savePriorStop() {
-        addSavedFollowUpColumns();
         db.execSQL("INSERT INTO ec_prep_followup (base_entity_id, entity_id, prep_status, kvp_visit_date)"
                 + " VALUES ('prior-stop', ?, 'discontinued_quit', ?)",
                 new Object[]{CLIENT, PrEPScreeningHivHistory.clinicDay().minusDays(1).toString("dd-MM-yyyy")});
@@ -4050,7 +4057,6 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private void assertIssue371SavedSupply(String language) throws Exception {
-        addSavedFollowUpColumns();
         Instant now = Instant.now();
         Instant last = now.minusSeconds(29 * 86400L);
         DateTimeUtils.setCurrentMillisFixed(last.toEpochMilli());
@@ -4312,7 +4318,6 @@ public class PrEPCreatininePendingFormTest {
     public void initiatedInitialVisitRemainsContinuableUntilOtherServicesAreSaved() throws Exception {
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
-        addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay();
         Visit started = saveInitialOralDraft("en", false);
         assertEquals("initiated", answer(started, "prep_status"));
@@ -4350,7 +4355,6 @@ public class PrEPCreatininePendingFormTest {
     public void earlierIncompleteSubmissionCorrectedInHistoryCanBeProcessedMonthsLater() throws Exception {
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
-        addSavedFollowUpColumns();
         checkDelayedProcessing(correctBeforeFirstProcess(saveInitialOralDraft("en", false)));
         assertFalse(PrepTestResults.hasCreatinine(CLIENT));
     }
@@ -4442,7 +4446,6 @@ public class PrEPCreatininePendingFormTest {
     private Visit correctedInitialSpecimen(boolean resultAvailable) throws Exception {
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
-        addSavedFollowUpColumns();
         Visit screened;
         try (Screening visit = launch(draft("first-specimen", "new_client", false), "new_client", "en")) {
             var form = visit.form();
@@ -5586,7 +5589,7 @@ public class PrEPCreatininePendingFormTest {
                     Event event = (Event) args[0];
                     String snapshot = new JSONObject(GSON.toJson(event))
                             .put("eventDate", event.getEventDate().toInstant().toString()).toString();
-                    db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+                    db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                             new Object[]{event.getFormSubmissionId(), CLIENT, event.getEventType(), snapshot});
                     return null;
                 });
@@ -5747,7 +5750,7 @@ public class PrEPCreatininePendingFormTest {
                         service.getTime(), service.getTime(), service.getTime()});
         db.execSQL("CREATE TABLE IF NOT EXISTS prep_visit_state(visit_id TEXT PRIMARY KEY, saved_at INTEGER, submitted INTEGER)");
         db.execSQL("INSERT INTO prep_visit_state VALUES (?, ?, 1)", new Object[]{id, service.getTime()});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)", new Object[]{
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)", new Object[]{
                 submission, CLIENT, PrEP_FOLLOWUP_VISIT, snapshot});
         var companionId = PrEPCreatinineRegistration.class.getDeclaredMethod("derivedCompanion", String.class);
         companionId.setAccessible(true);
@@ -5762,7 +5765,7 @@ public class PrEPCreatininePendingFormTest {
         companion.addDetails("prep_crcl_capture_submission_v1", submission);
         companion.addObs(obs("visit_id", state.selection.specimenId));
         companion.addObs(obs("test_type", "crcl"));
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)", new Object[]{
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)", new Object[]{
                 linkedCompanion, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results (entity_id, base_entity_id, form_submission_id, test_results, test_date, test_type) VALUES (?, ?, ?, NULL, ?, 'crcl')",
                 new Object[]{CLIENT, state.selection.specimenId, linkedCompanion, serviceDay});
@@ -6007,7 +6010,7 @@ public class PrEPCreatininePendingFormTest {
         predecessor.getVisitDetails().values().forEach(rows -> rows.forEach(details::addVisitDetails));
         db.execSQL("CREATE TABLE prep_visit_state(visit_id TEXT PRIMARY KEY, saved_at INTEGER, submitted INTEGER)");
         db.execSQL("INSERT INTO prep_visit_state VALUES (?, ?, 1)", new Object[]{id, service.getTime()});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{submission, CLIENT, PrEP_FOLLOWUP_VISIT, originalJson});
         assertEquals(PrEPInitialScreeningReasons.Disposition.INELIGIBLE,
                 PrEPInitialScreeningReasons.savedDisposition(predecessor, predecessor.getVisitDetails()));
@@ -6661,7 +6664,7 @@ public class PrEPCreatininePendingFormTest {
         db.execSQL("UPDATE visits SET visit_json = ?, pre_processed = '', processed = 1 WHERE visit_id = ?",
                 new Object[]{sourceJson, visit});
         db.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{visit});
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{primary, CLIENT, PrEP_FOLLOWUP_VISIT, sourceJson});
         String companionId = java.util.UUID.nameUUIDFromBytes(("prep:crcl:" + primary)
                 .getBytes(StandardCharsets.UTF_8)).toString();
@@ -6673,7 +6676,7 @@ public class PrEPCreatininePendingFormTest {
         for (Obs observation : List.of(obs("visit_id", specimen), obs("test_type", "crcl"))) {
             companion.addObs(GSON.fromJson(GSON.toJson(observation), org.smartregister.domain.Obs.class));
         }
-        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?)",
+        db.execSQL("INSERT INTO event VALUES (?, ?, ?, 'Synced', ?, NULL)",
                 new Object[]{companionId, CLIENT, PrEPVisitsUtil.TEST_RESULTS_EVENT, GSON.toJson(companion)});
         var apply = PrEPCreatinineRegistration.class.getDeclaredMethod("applyDownloaded", SQLiteDatabase.class,
                 org.smartregister.domain.Event.class,

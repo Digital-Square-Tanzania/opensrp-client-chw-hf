@@ -11,6 +11,11 @@ import org.smartregister.cursoradapter.SmartRegisterQueryBuilder;
 import org.smartregister.family.util.DBConstants;
 
 public class PrepRegisterFragmentModel extends CoreKvpRegisterFragmentModel {
+    @Override
+    public String countSelect(String tableName, String mainCondition) {
+        return "SELECT count(*) FROM (" + mainSelect(tableName, mainCondition) + ")";
+    }
+
     @NonNull
     @Override
     public String mainSelect(@NonNull String tableName, @NonNull String mainCondition) {
