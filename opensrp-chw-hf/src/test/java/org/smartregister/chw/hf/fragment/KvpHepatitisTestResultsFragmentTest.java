@@ -57,7 +57,7 @@ import org.robolectric.util.ReflectionHelpers;
 import org.smartregister.Context;
 import org.smartregister.CoreLibrary;
 import org.smartregister.chw.core.utils.CoreConstants;
-import org.smartregister.chw.hf.HealthFacilityApplication;
+import org.smartregister.family.domain.FamilyMetadata;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
 import org.smartregister.chw.hf.activity.KvpTestResultsViewActivity;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults;
@@ -890,7 +890,8 @@ public class KvpHepatitisTestResultsFragmentTest {
         try (var launcher = Robolectric.buildActivity(KvpTestResultsViewActivity.class, intent)) {
             CoreLibrary.init(Context.getInstance().updateApplicationContext(application));
             CoreConstants.JSON_FORM.setLocaleAndAssetManager(Locale.forLanguageTag(language), application.getAssets());
-            FamilyLibrary.init(CoreLibrary.getInstance().context(), new HealthFacilityApplication().getMetadata(), 67, 32);
+            FamilyLibrary.init(CoreLibrary.getInstance().context(), new FamilyMetadata(FamilyWizardFormActivity.class,
+                    FamilyWizardFormActivity.class, null, "", false), 67, 32);
             launcher.get().setTheme(org.smartregister.chw.hf.R.style.HFTheme_NoActionBar);
             ReflectionHelpers.callInstanceMethod(launcher.get(), "onCreation");
             var launched = shadowOf(launcher.get()).getNextStartedActivityForResult();

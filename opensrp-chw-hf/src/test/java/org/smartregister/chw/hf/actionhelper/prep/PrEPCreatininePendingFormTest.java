@@ -4010,6 +4010,40 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue406PendingHepatitisReplacesFreshQuestions() throws Exception {
+        for (String type : List.of("hep_b", "hep_c")) {
+            db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results "
+                    + "(entity_id, base_entity_id, form_submission_id, test_type, test_date) VALUES (?, ?, ?, ?, ?)",
+                    new Object[]{CLIENT, "original-" + type, "revision-" + type, type, "2026-12-15"});
+        }
+        clock("2027-06-15T10:00:00Z");
+        try (Screening screening = openIssue348ScreeningAtCurrentClock("en", "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            for (String virus : List.of("hbv", "hcv")) {
+                assertFalse(widget(form, RadioButton.class, "tested_" + virus, "no").isShown());
+                assertTrue(widget(form, RadioButton.class, virus + "_follow_up", "waiting").isShown());
+                select(form, virus + "_follow_up", "yes");
+                assertTrue(widget(form, RadioButton.class, virus + "_results", "negative").isShown());
+                select(form, virus + "_follow_up", "lost");
+                assertTrue(widget(form, RadioButton.class, "tested_" + virus, "no").isShown());
+                select(form, virus + "_follow_up", "waiting");
+                assertFalse(widget(form, RadioButton.class, "tested_" + virus, "no").isShown());
+            }
+            select(form, "hbv_follow_up", "yes");
+            select(form, "hbv_results", "negative");
+            select(form, "tested_crcl", "no");
+            Visit visit = screening.save();
+            assertEquals("yes", answer(visit, "hbv_follow_up"));
+            assertEquals("negative", answer(visit, "hbv_results"));
+            assertNull(answer(visit, "tested_hbv"));
+            assertEquals("waiting", answer(visit, "hcv_follow_up"));
+            assertTrue(visit.getJson().contains("original-hep_b"));
+            assertTrue(visit.getJson().contains("original-hep_c"));
+        }
+    }
+
+    @Test
     public void issue399LenDateBelongsToInitiationThroughSubmit() throws Exception {
         var today = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli()).toString());
         Visit saved;

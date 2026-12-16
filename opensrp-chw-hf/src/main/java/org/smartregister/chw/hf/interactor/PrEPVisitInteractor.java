@@ -57,6 +57,7 @@ import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningWeightCrite
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPSuppliedAppointment;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
+import org.smartregister.chw.hf.sync.utils.PrEPPendingHepatitis;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineCollectionDay;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineInitiation;
@@ -335,7 +336,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                                     && (previous != null || canStartOrdinaryVisit(now, zone))
                                 && (confirmStop == null || confirmStop.getAsBoolean())
                                 && verifyCollectionDayOnWrite(repository, previous, replacement, now,
-                                        screeningCardSave || action == PrEPVisitWrite.SUBMIT),
+                                        screeningCardSave || action == PrEPVisitWrite.SUBMIT, action == PrEPVisitWrite.SUBMIT),
                             screeningCardSave, action == PrEPVisitWrite.SUBMIT
                                     ? DateTimeUtils::currentTimeMillis : null);
                 }
@@ -398,7 +399,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     private boolean verifyCollectionDayOnWrite(VisitRepository repository, Visit previous, Visit visit,
-                                               Date now, boolean screeningWrite) {
+                                               Date now, boolean screeningWrite, boolean submitting) {
         boolean refusedCollection = PrEPVisitRevisions.isRefusedCollectionDraft(previous);
         if (!screeningWrite && !refusedCollection) {
             return true;
@@ -413,8 +414,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 PrEPCreatinineCapture.validateSubmitted(db, event, day);
             }
             PrEPCreatinineLoss.validateSubmitted(db, event, day);
+            if (submitting) {
+                PrEPPendingHepatitis.submit(db, visit, event, now);
+            }
         } catch (JSONException e) {
-            throw new IllegalStateException("Cannot read the saved creatinine Screening", e);
+            throw new IllegalStateException("Cannot read the saved laboratory Screening", e);
         }
         return true;
     }
@@ -958,6 +962,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 return launch;
             }
             Map<String, List<VisitDetail>> screeningDetails = selected == null ? Collections.emptyMap() : loadDetails(selected);
+            try {
+                PrEPPendingHepatitis.prepare(launch, repository.getReadableDatabase(), clientId, visitId, context);
+            } catch (JSONException | RuntimeException e) {
+                Timber.w("PrEP pending hepatitis lookup unavailable (%s)", e.getClass().getSimpleName());
+            }
             Visit completedBiomedical = null;
             try {
                 Calendar facilityDay = PrEPOtherServicesCodedReferralPrefill.referralDay(
@@ -1505,6 +1514,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             repository, facilityDay, clinicDay, completed);
                 }
                 Event destination = event == null ? savedCard : event;
+                if (!historyEdit) {
+                    PrEPPendingHepatitis.retain(destination, savedCard, prepared);
+                }
                 if (positiveScreening) {
                     if (!historyEdit) {
                         PrEPScreeningHepatitis.clearScreeningLinks(destination);

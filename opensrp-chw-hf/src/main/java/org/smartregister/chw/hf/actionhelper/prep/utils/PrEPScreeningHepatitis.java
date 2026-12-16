@@ -34,7 +34,7 @@ public final class PrEPScreeningHepatitis {
             String type = resultType(virus);
             String linkKey = PrEPMarpHepatitis.key(type);
             boolean hasSavedLink = restoreSavedLink(form, saved, linkKey);
-            if (source == null) {
+            if (source == null || global.optBoolean("pending_" + virus)) {
                 continue;
             }
 

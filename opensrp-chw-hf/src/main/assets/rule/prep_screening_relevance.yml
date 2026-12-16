@@ -262,14 +262,14 @@ actions:
 name: step1_tested_hbv
 description: tested_hbv relevance
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_should_record_hbv_tests)"
+condition: "step1_prep_hiv_result != 'positive' && (((!global_pending_hbv && global_should_record_hbv_tests) || step1_hbv_follow_up == 'lost'))"
 actions:
   - "isRelevant = true "
 ---
 name: step1_tested_hcv
 description: tested_hcv relevance
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_should_record_hcv_tests)"
+condition: "step1_prep_hiv_result != 'positive' && (((!global_pending_hcv && global_should_record_hcv_tests) || step1_hcv_follow_up == 'lost'))"
 actions:
   - "isRelevant = true "
 ---
@@ -568,42 +568,42 @@ actions:
 name: step1_should_test_for_hbv
 description: show prompt
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (step1_tested_hbv == 'no'  && global_should_record_hbv_tests)"
+condition: "step1_prep_hiv_result != 'positive' && (step1_tested_hbv == 'no'  && ((!global_pending_hbv && global_should_record_hbv_tests) || step1_hbv_follow_up == 'lost'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_should_test_for_hcv
 description: show prompt
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (step1_tested_hcv == 'no'  && global_should_record_hcv_tests)"
+condition: "step1_prep_hiv_result != 'positive' && (step1_tested_hcv == 'no'  && ((!global_pending_hcv && global_should_record_hcv_tests) || step1_hcv_follow_up == 'lost'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hbv_result_given
 description: ask whether the hepatitis result returned after testing
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_should_record_hbv_tests && step1_tested_hbv == 'yes')"
+condition: "step1_prep_hiv_result != 'positive' && (((!global_pending_hbv && global_should_record_hbv_tests) || step1_hbv_follow_up == 'lost') && step1_tested_hbv == 'yes')"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hbv_results
 description: ask for the hepatitis result after it returned
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_should_record_hbv_tests && step1_tested_hbv == 'yes' && step1_hbv_result_given == 'yes')"
+condition: "step1_prep_hiv_result != 'positive' && ((global_pending_hbv && step1_hbv_follow_up == 'yes') || (((!global_pending_hbv && global_should_record_hbv_tests) || step1_hbv_follow_up == 'lost') && step1_tested_hbv == 'yes' && step1_hbv_result_given == 'yes'))"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hcv_result_given
 description: ask whether the hepatitis result returned after testing
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_should_record_hcv_tests && step1_tested_hcv == 'yes')"
+condition: "step1_prep_hiv_result != 'positive' && (((!global_pending_hcv && global_should_record_hcv_tests) || step1_hcv_follow_up == 'lost') && step1_tested_hcv == 'yes')"
 actions:
   - "isRelevant = true"
 ---
 name: step1_hcv_results
 description: ask for the hepatitis result after it returned
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_should_record_hcv_tests && step1_tested_hcv == 'yes' && step1_hcv_result_given == 'yes')"
+condition: "step1_prep_hiv_result != 'positive' && ((global_pending_hcv && step1_hcv_follow_up == 'yes') || (((!global_pending_hcv && global_should_record_hcv_tests) || step1_hcv_follow_up == 'lost') && step1_tested_hcv == 'yes' && step1_hcv_result_given == 'yes'))"
 actions:
   - "isRelevant = true"
 ---
@@ -740,5 +740,33 @@ name: step1_sti_rti_screening
 description: End Screening after a positive HIV result
 priority: 1
 condition: "step1_prep_hiv_result != 'positive'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_hbv_pending
+description: Pending HBV follow-up
+priority: 1
+condition: "step1_prep_hiv_result != 'positive' && global_pending_hbv"
+actions:
+  - "isRelevant = true"
+---
+name: step1_hbv_follow_up
+description: Pending HBV follow-up
+priority: 1
+condition: "step1_prep_hiv_result != 'positive' && global_pending_hbv"
+actions:
+  - "isRelevant = true"
+---
+name: step1_hcv_pending
+description: Pending HCV follow-up
+priority: 1
+condition: "step1_prep_hiv_result != 'positive' && global_pending_hcv"
+actions:
+  - "isRelevant = true"
+---
+name: step1_hcv_follow_up
+description: Pending HCV follow-up
+priority: 1
+condition: "step1_prep_hiv_result != 'positive' && global_pending_hcv"
 actions:
   - "isRelevant = true"
