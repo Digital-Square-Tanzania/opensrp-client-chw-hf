@@ -3908,6 +3908,46 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void beta7HistoryRestoresFirstOralAppointmentFromDispensingDay() throws Exception {
+        var day = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString());
+        Visit first = draft("first-appointment", "new_client", obs("client_weight", "60"),
+                obs("diabetes", "not_diabetic"), obs("prep_hiv_testing", "tested_received_results"),
+                obs("prep_hiv_result", "negative"), obs("acute_hiv", "no"));
+        Visit saved;
+        try (Screening visit = launch(first, "new_client", "en")) {
+            openInitiation(visit, "new_client");
+            try (var card = mountScreening(visit.host)) {
+                var form = card.get();
+                PrEPOralDispensingFormTest.startOral(form, "initiated", day);
+                PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "30");
+                PrEPOralDispensingFormTest.chooseAppointment(form, day.plusDays(27));
+                PrEPPreferredTypeFormTest.save(form);
+                visit.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(visit.host.error);
+                saved = visits.getPrEPVisit(CLIENT, visit.visitId, visit.submission());
+            }
+        }
+        String date = day.plusDays(27).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"));
+        assertEquals(date, answer(saved, "next_visit_date"));
+        markProcessed(saved);
+        Visit selected = visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId());
+        try (Screening history = launch(selected, "new_client", "en", true)) {
+            openInitiation(history, "new_client");
+            try (var card = mountScreening(history.host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertTrue("Saved appointment visible", appointment.getText().toString().endsWith(date));
+                assertNull(appointment.getError());
+                assertEquals(date, PrEPPreferredTypeFormTest.field(
+                        PrEPPreferredTypeFormTest.save(form), "next_visit_date").getString("value"));
+            }
+        }
+    }
+
+    @Test
     public void issue369SavesAndReopensAnOralExtensionAndManualCountInEnglish() throws Exception {
         assertOralDispensingDraft("en", true);
     }

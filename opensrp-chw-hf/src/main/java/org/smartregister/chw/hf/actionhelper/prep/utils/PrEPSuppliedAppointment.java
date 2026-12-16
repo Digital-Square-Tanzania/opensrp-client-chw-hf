@@ -567,6 +567,26 @@ public final class PrEPSuppliedAppointment {
         return FORM_DATE.print(date);
     }
 
+    /** Keep a processed oral appointment on its recorded dispensing window, independent of today's date. */
+    public static void prepareHistoryDate(JSONObject initiation, Event stored, LocalDate serviceDay) throws JSONException {
+        if (!PrEPOralSupply.usesWindow(stored)) {
+            return;
+        }
+        PrEPAppointmentWindow window = PrEPOralSupply.window(stored, serviceDay);
+        String saved = PrEPDispensing.value(stored, DATE_FIELD);
+        if (window == null || !window.allows(PrEPScreeningHivHistory.parseFormDate(saved))) {
+            return;
+        }
+        JSONObject field = getFieldJSONObject(initiation.getJSONObject("step2").getJSONArray("fields"), DATE_FIELD);
+        String error = field.getJSONArray("constraints").getJSONObject(0).getString("err");
+        String earliest = format(window.getEarliestDate());
+        String latest = format(window.getLatestDate());
+        field.put("value", saved).put("min_date", earliest).put("max_date", latest)
+                .put("constraints", new JSONArray()
+                        .put(dateConstraint("greaterThanEqualTo", earliest, error))
+                        .put(dateConstraint("lessThanEqualTo", latest, error)));
+    }
+
     private static JSONObject dateConstraint(String comparison, String date, String error) throws JSONException {
         return new JSONObject().put("type", "date").put("ex", comparison + "(., \"" + date + "\")").put("err", error);
     }

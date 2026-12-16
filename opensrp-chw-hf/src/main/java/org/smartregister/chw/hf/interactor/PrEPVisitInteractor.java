@@ -1075,6 +1075,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
         }
         JSONObject copy = new JSONObject(prepared.toString());
+        PrEPSuppliedAppointment.prepareHistoryDate(copy, stored, PrEPScreeningHivHistory.clinicDay(visit.getDate().getTime()));
         if (low) {
             PrEPInitiationRestrictionNotice.apply(copy,
                     Collections.singleton(PrEPScreeningInjectableRestriction.Reason.LOW_CLEARANCE), context);
