@@ -76,9 +76,38 @@ public class PrEPOverdueQueryTest {
     }
 
     @Test
-    public void selectsByActualAppointmentMonthAndKeepsDisplayColumnsWithoutMarpEnrollment() {
+    public void issue411StillOverdueIncludesPreviousMonthsNewestFirst() {
+        for (String id : List.of("first", "second", "third", "fourth")) {
+            enroll(id);
+        }
+        save("first", 1, "01-10-2026", "02-11-2026", "continuing", null, "30");
+        save("second", 1, "01-11-2026", "20-12-2026", "continuing", null, "45");
+        save("third", 1, "01-11-2026", "23-12-2026", "continuing", null, "50");
+        save("fourth", 1, "01-11-2026", "01-01-2027", "continuing", null, "60");
+        assertEquals(List.of("fourth", "third", "second", "first"), reportIds(CLINIC_DAY));
+        assertEquals(List.of("third", "second", "first"), reportIds(CLINIC_DAY.minusMonths(1)));
+    }
+
+    @Test
+    public void issue411LenDaysAndUicComeFromTheBookedVisit() throws Exception {
+        enroll("len");
+        db.execSQL("INSERT INTO ec_kvp_register VALUES ('len', 'ceioDod20197')");
+        createEventSources();
+        var event = payload("len", "injection", "06-07-2026", "continuing",
+                "01-01-2027", null, null, null);
+        add(event.getJSONArray("obs"), "prep_days_supplied", "180");
+        wire("PrEP Follow-up Visit", "injection", event);
+        try (Cursor row = db.rawQuery(reportQuery(CLINIC_DAY, CLINIC_DAY), null)) {
+            assertTrue(row.moveToFirst());
+            assertEquals("180", row.getString(row.getColumnIndexOrThrow("days_dispenses_last_visit")));
+            assertEquals("CEIODOD20197", row.getString(row.getColumnIndexOrThrow("uic_id")));
+        }
+    }
+
+    @Test
+    public void selectsOutstandingAppointmentsAndKeepsDisplayColumnsWithoutMarpEnrollment() {
         enroll("prep-only");
-        save("prep-only", 1, "10-12-2026", "31-12-2026", "initiated", null, "30");
+        save("prep-only", 1, "10-12-2026", "30-12-2026", "initiated", null, "30");
         enroll("january");
         save("january", 1, "10-12-2026", "01-01-2027", "continuing", null, "45");
         db.execSQL("INSERT INTO ec_kvp_register VALUES ('january', 'UIC-SYNTHETIC')");
@@ -86,15 +115,15 @@ public class PrEPOverdueQueryTest {
         save("due-today", 1, "10-12-2026", "02-01-2027", "continuing", null, "30");
 
         assertEquals(Arrays.asList("prep-only"), reportIds(CLINIC_DAY.minusMonths(1)));
-        assertEquals(Arrays.asList("january"), reportIds(CLINIC_DAY));
+        assertEquals(Arrays.asList("january", "prep-only"), reportIds(CLINIC_DAY));
         try (Cursor row = db.rawQuery(reportQuery(CLINIC_DAY.minusMonths(1), CLINIC_DAY), null)) {
             assertTrue(row.moveToFirst());
             assertNull(row.getString(row.getColumnIndexOrThrow("uic_id")));
             assertEquals("prep-only Fixture", row.getString(row.getColumnIndexOrThrow("names")));
             assertEquals("Male", row.getString(row.getColumnIndexOrThrow("gender")));
-            assertEquals(27, row.getInt(row.getColumnIndexOrThrow("age")));
+            assertEquals(26, row.getInt(row.getColumnIndexOrThrow("age")));
             assertEquals("10-12-2026", row.getString(row.getColumnIndexOrThrow("last_visit_date")));
-            assertEquals("31-12-2026", row.getString(row.getColumnIndexOrThrow("most_recent_appointment_date")));
+            assertEquals("30-12-2026", row.getString(row.getColumnIndexOrThrow("most_recent_appointment_date")));
             assertEquals("30", row.getString(row.getColumnIndexOrThrow("days_dispenses_last_visit")));
             assertFalse(row.moveToNext());
         }
@@ -105,19 +134,19 @@ public class PrEPOverdueQueryTest {
     }
 
     @Test
-    public void refreshDropsSameDayAndLateReturnsFromTheirAppointmentMonth() {
+    public void refreshDropsReturnsAsOfTheReportCutoff() {
         enroll("same-day");
         enroll("late");
-        save("same-day", 1, "10-12-2026", "31-12-2026", "initiated", null, "30");
-        save("late", 1, "10-12-2026", "31-12-2026", "initiated", null, "30");
+        save("same-day", 1, "10-12-2026", "30-12-2026", "initiated", null, "30");
+        save("late", 1, "10-12-2026", "30-12-2026", "initiated", null, "30");
         LocalDate december = CLINIC_DAY.minusMonths(1);
         assertEquals(Arrays.asList("late", "same-day"), reportIds(december));
 
         // A Screening-only return has no Initiation status, refill or new appointment.
-        save("same-day", 2, "31-12-2026", null, null, null, null);
+        save("same-day", 2, "30-12-2026", null, null, null, null);
         assertEquals(Arrays.asList("late"), reportIds(december));
         save("late", 2, "01-01-2027", "15-01-2027", "continuing", null, "30");
-        assertTrue(reportIds(december).isEmpty());
+        assertEquals(List.of("late"), reportIds(december));
         assertTrue(reportIds(CLINIC_DAY).isEmpty());
     }
 
@@ -208,7 +237,7 @@ public class PrEPOverdueQueryTest {
     @Test
     public void acceptedStopAndRestartSupersedeProjectionBeforeProcess() throws Exception {
         enroll("restart");
-        save("restart", 1, "05-12-2026", "31-12-2026", "initiated", null, "30");
+        save("restart", 1, "05-12-2026", "30-12-2026", "initiated", null, "30");
         createEventSources();
         local("restart", "stop", "20-12-2026", 0, "discontinued_quit", null, null, null, null);
         assertEquals("initiated", state("restart", CLINIC_DAY, "status"));
@@ -553,7 +582,8 @@ public class PrEPOverdueQueryTest {
     }
 
     private String reportQuery(LocalDate month, LocalDate day) {
-        return PrEPOverdueQuery.forReport(month, day, PrEPSavedFollowUp.select(db, day));
+        LocalDate cutoff = PrEPOverdueQuery.cutoff(month, day);
+        return PrEPOverdueQuery.forReport(cutoff, PrEPSavedFollowUp.select(db, cutoff));
     }
 
     private List<String> ids(String query, String column) {

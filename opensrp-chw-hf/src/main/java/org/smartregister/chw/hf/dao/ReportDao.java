@@ -208,8 +208,8 @@ public class ReportDao extends AbstractDao {
     public static List<Map<String, String>> getKvpMissedAp(Date reportDate) {
         // ReportUtils parses the selected calendar month in the device's time zone.
         LocalDate month = LocalDate.fromDateFields(reportDate);
-        LocalDate clinicDay = PrEPScreeningHivHistory.clinicDay();
-        String sql = PrEPOverdueQuery.forReport(month, clinicDay, PrEPSavedFollowUp.select(
+        LocalDate clinicDay = PrEPOverdueQuery.cutoff(month, PrEPScreeningHivHistory.clinicDay());
+        String sql = PrEPOverdueQuery.forReport(clinicDay, PrEPSavedFollowUp.select(
                 KvpLibrary.getInstance().visitRepository().getReadableDatabase(), clinicDay));
 
         DataMap<Map<String, String>> map = cursor -> {
