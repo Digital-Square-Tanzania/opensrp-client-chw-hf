@@ -13,7 +13,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
-import org.smartregister.chw.hf.utils.MarpPrepRegistrationReadback;
 import org.smartregister.chw.hf.utils.MarpVisitStatus;
 import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.chw.kvp.domain.VisitDetail;
@@ -54,14 +53,9 @@ final class PrEPVisitTypePrefill {
                     type -> repository.getVisits(clientId, type), clientId, day);
             Event biomedical = MarpPepVisitInteractor.readEvent(source);
             String status = PrEPCarriedAnswers.answer(biomedical, MarpPregnancyStatus.FIELD);
-            Event origin = biomedical;
-            if (!MarpPregnancyStatus.isAnswer(status) && repository.getReadableDatabase() != null) {
-                origin = MarpPrepRegistrationReadback.prepRegistration(repository.getReadableDatabase(), clientId);
-                status = registrationPregnancy(origin);
-            }
             if (MarpPregnancyStatus.isAnswer(status)) {
                 filledPregnancy = PrEPCarriedAnswers.offer(form, fields, savedPrEP, details,
-                        origin.getFormSubmissionId(), new String[]{MarpPregnancyStatus.FIELD},
+                        biomedical.getFormSubmissionId(), new String[]{MarpPregnancyStatus.FIELD},
                         new String[]{status}, false);
             }
         }
@@ -76,18 +70,6 @@ final class PrEPVisitTypePrefill {
             }
             step.put(FIELDS, withPrompt);
         }
-    }
-
-    static String registrationPregnancy(Event registration) {
-        String pregnant = PrEPCarriedAnswers.answer(registration, "is_the_client_pregnant");
-        String breastfeeding = PrEPCarriedAnswers.answer(registration, "is_the_client_breast_feeding");
-        if ("yes".equals(pregnant)) {
-            return MarpPregnancyStatus.PREGNANT;
-        }
-        if ("no".equals(pregnant) && "yes".equals(breastfeeding)) {
-            return MarpPregnancyStatus.BREASTFEEDING;
-        }
-        return "no".equals(pregnant) && "no".equals(breastfeeding) ? MarpPregnancyStatus.NEITHER : "";
     }
 
     static void prepareInitiation(JSONObject form, Event exactVisit) throws JSONException {

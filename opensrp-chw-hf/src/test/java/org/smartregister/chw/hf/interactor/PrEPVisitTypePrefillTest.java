@@ -218,14 +218,29 @@ public class PrEPVisitTypePrefillTest {
     }
 
     @Test
-    public void registrationRequiresExplicitAnswersAndInitiationReadsVisitTypeCodes() throws Exception {
-        Event registration = event("PrEP Registration", NOW);
+    public void issue405PreviousRegistrationIsNeverAPregnancySource() throws Exception {
+        Event registration = event("PrEP Registration", YESTERDAY);
         registration.addObs(observationWithCode("is_the_client_pregnant", "no"));
-        assertEquals("", PrEPVisitTypePrefill.registrationPregnancy(registration));
         registration.addObs(observationWithCode("is_the_client_breast_feeding", "no"));
-        String status = PrEPVisitTypePrefill.registrationPregnancy(registration);
-        assertEquals("not_pregnant_not_breastfeeding", status);
+        VisitRepository visits = repository();
+        var db = mock(net.zetetic.database.sqlcipher.SQLiteDatabase.class);
+        when(visits.getReadableDatabase()).thenReturn(db);
+        registration.setEventType(org.smartregister.chw.kvp.util.Constants.EVENT_TYPE.PrEP_REGISTRATION);
+        registration.addObs(observationWithCode("agreed_to_use_prep", "yes"));
+        var rows = mock(android.database.Cursor.class);
+        when(db.rawQuery(org.mockito.Mockito.anyString(), org.mockito.Mockito.any(String[].class))).thenReturn(rows);
+        when(rows.moveToFirst()).thenReturn(true);
+        when(rows.getString(0)).thenReturn(new com.google.gson.Gson().toJson(registration));
+        when(rows.getString(1)).thenReturn(registration.getFormSubmissionId());
+        when(rows.getString(2)).thenReturn(YESTERDAY.toString());
+        JSONObject form = form("prep_visit_type");
+        PrEPVisitTypePrefill.apply(form, null, null, CLIENT, today(), visits);
+        assertEmpty(form.getJSONObject("step1"));
+    }
 
+    @Test
+    public void initiationReadsVisitTypeCodes() throws Exception {
+        String status = "not_pregnant_not_breastfeeding";
         Event visit = event(PrEP_FOLLOWUP_VISIT, NOW);
         visit.addObs(observationWithCode(FIELD, status));
         JSONObject initiation = form("prep_initiation");
