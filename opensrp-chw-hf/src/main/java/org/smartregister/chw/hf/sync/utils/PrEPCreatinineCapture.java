@@ -20,6 +20,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningCreatinineResult;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningInjectableRestriction;
+import org.smartregister.chw.kvp.domain.Visit;
 import org.smartregister.clientandeventmodel.Event;
 import org.smartregister.clientandeventmodel.Obs;
 import org.smartregister.util.JsonFormUtils;
@@ -89,7 +91,7 @@ public final class PrEPCreatinineCapture {
     }
 
     /** Reconstruct the selected Screening without substituting today's pending specimen. */
-    public static void prepareHistory(JSONObject form, SQLiteDatabase db, String clientId, Event saved,
+    public static void prepareHistory(JSONObject form, SQLiteDatabase db, Visit selected, Event saved,
                                       LocalDate day, Context context) throws JSONException {
         JSONObject global = form.getJSONObject("global");
         if (!global.optBoolean("prep_crcl_numeric") || !global.optBoolean(SERUM_SCREENING)) {
@@ -97,10 +99,21 @@ public final class PrEPCreatinineCapture {
         }
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
         prepareKidneyQuestions(fields, context);
+        String clientId = selected.getBaseEntityId();
         prepareInputs(global, fields, saved, db, clientId, day);
         for (String key : List.of(KNOWN_KIDNEY_DISEASE, "nephrotoxic_drugs", PrEPCreatinineReuse.REQUEST,
                 TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY)) {
             JsonFormUtils.getFieldJSONObject(fields, key).put("value", answer(saved, key));
+        }
+        // The Profile-only path asked no collection questions and wrote no specimen target.
+        // Restore the notice without selecting or modifying a specimen on the provider's behalf.
+        if (PrEPScreeningInjectableRestriction.isFollowUpType(answer(saved, "visit_type"))
+                && answer(saved, KNOWN_KIDNEY_DISEASE) != null && answer(saved, TESTED) == null
+                && answer(saved, GIVEN) == null && answer(saved, DISPOSITION) == null
+                && answer(saved, CAPTURE) == null && answer(saved, TARGET) == null
+                && answer(saved, PrEPCreatinineReuse.REQUEST) == null
+                && PrEPCreatinineSpecimens.hasEarlierProfileWait(db, selected)) {
+            showProfileWait(global, fields, context);
         }
         // A follow-up links the existing specimen without recording a second date attestation.
         String target = answer(saved, TARGET);
@@ -140,15 +153,21 @@ public final class PrEPCreatinineCapture {
 
     private static boolean showMultiplePending(JSONObject global, JSONArray fields, List<PrEPCreatinineSpecimens.State> pending,
                                                boolean untracked, Context context) throws JSONException {
-        if (pending.size() > 1 || untracked) {
-            global.put(PENDING_MODE, "multiple");
-            if (untracked && pending.isEmpty()) {
-                JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_use_profile")
-                        .put("text", translated(context, "prep_crcl_use_profile_unverified"));
-            }
-            return true;
+        if (pending.size() <= 1 && !untracked) {
+            return false;
         }
-        return false;
+        if (pending.isEmpty()) {
+            showProfileWait(global, fields, context);
+        } else {
+            global.put(PENDING_MODE, "multiple");
+        }
+        return true;
+    }
+
+    private static void showProfileWait(JSONObject global, JSONArray fields, Context context) throws JSONException {
+        global.put(PENDING_MODE, "multiple");
+        JsonFormUtils.getFieldJSONObject(fields, "prep_crcl_use_profile")
+                .put("text", translated(context, "prep_crcl_use_profile_unverified"));
     }
 
     private static void prepareSinglePending(JSONObject global, JSONArray fields, PrEPCreatinineSpecimens.State single,

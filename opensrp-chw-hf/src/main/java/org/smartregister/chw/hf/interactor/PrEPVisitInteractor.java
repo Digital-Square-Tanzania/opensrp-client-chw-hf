@@ -876,7 +876,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
         }
         PrEPCreatinineCapture.prepareHistory(history, visitRepository().getReadableDatabase(),
-                selected.getBaseEntityId(), saved, visitDay, context);
+                selected, saved, visitDay, context);
         PrEPCreatinineReuse.prepare(history, visitRepository(), selected.getBaseEntityId(), selected.getVisitId(),
                 saved, selected.getDate().getTime(), context);
         PrEPCreatinineLoss.showHistory(history, visitRepository().getReadableDatabase(), selected, saved, context);

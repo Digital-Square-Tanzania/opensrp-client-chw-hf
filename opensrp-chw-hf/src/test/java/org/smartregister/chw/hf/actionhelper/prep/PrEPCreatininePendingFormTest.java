@@ -3526,6 +3526,76 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue392ExistingProfileWaitDoesNotRequireAnotherKidneyScreening() throws Exception {
+        existingWaitWithOlderResult(false);
+    }
+
+    @Test
+    public void issue392ExistingLinkedWaitDoesNotRequestAnotherSpecimen() throws Exception {
+        existingWaitWithOlderResult(true);
+    }
+
+    private void existingWaitWithOlderResult(boolean linked) throws Exception {
+        savedIssue349Result("prior-low", LocalDate.parse("2026-10-17"), "mg_dl", "1.65");
+        var prior = pending("earlier-wait", "2028-06-12", "2028-06-12T10:15:00Z");
+        if (!linked) {
+            // Imported Profile rows can occupy the pending slot without a local revision.
+            db.execSQL("DELETE FROM prep_creatinine_specimen_revision WHERE revision = ?",
+                    new Object[]{prior.selection.revision});
+        }
+        clock("2028-06-15T10:15:00Z");
+        Visit saved;
+        try (Screening screening = launch(draft("existing-wait", "returning_client", obs("prep_status", "continuing"),
+                obs("condoms_given", "no"), obs("services_and_referral", "none")), "returning_client", "en")) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            finishEligibleAnswers(form);
+            select(form, "prep_known_kidney_disease", "no");
+            select(form, "nephrotoxic_drugs", "no");
+            assertTrue(visibleText(form, "A creatinine specimen is awaiting results."));
+            if (linked) {
+                select(form, DISPOSITION, "waiting");
+            }
+            select(form, "acute_hiv", "no");
+            saved = screening.save();
+        }
+        markProcessed(saved);
+        int revisions = count("prep_creatinine_specimen_revision");
+        try (Screening history = launch(saved, "returning_client", "en", true, true)) {
+            var form = history.form();
+            if (!linked) {
+                assertFalse("Unexpected Kidney screening", widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+                assertTrue(visibleText(form, "A creatinine specimen is awaiting results."));
+            }
+            assertFalse("Stale reminder", visibleText(form, "The last creatinine result is too old."));
+            history.returnResult();
+            assertNull(history.host.error);
+            assertCompletedTiles(history.host);
+            assertEquals(saved.getJson(), visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId()).getJson());
+            assertEquals(revisions, count("prep_creatinine_specimen_revision"));
+        }
+    }
+
+    @Test
+    public void issue392LaterProfileWaitDoesNotHideEarlierKidneyQuestion() throws Exception {
+        savedIssue349Result("prior-low", LocalDate.parse("2026-10-17"), "mg_dl", "1.65");
+        clock("2028-06-15T10:15:00Z");
+        Visit original = draft("before-wait", "returning_client", obs("prep_known_kidney_disease", "no"),
+                obs("nephrotoxic_drugs", "no"), obs("client_weight", "60"),
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"));
+        markProcessed(original);
+        pending("later-wait", "2028-06-16", "2028-06-16T10:15:00Z");
+        clock("2028-06-17T10:15:00Z");
+        try (Screening history = launch(original, "returning_client", "en", true)) {
+            var form = history.form();
+            assertTrue(visibleText(form, "The last creatinine result is too old."));
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "yes").isShown());
+            assertFalse(visibleText(form, "A creatinine specimen is awaiting results."));
+        }
+    }
+
+    @Test
     public void issue392WaitingNeverBorrowsAnotherSpecimensDate() throws Exception {
         pending("unrelated", "2026-12-02");
         Visit original = draft("missing-link", "returning_client", obs("prep_known_kidney_disease", "no"),
