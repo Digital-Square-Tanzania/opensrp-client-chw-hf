@@ -360,6 +360,13 @@ public final class PrepCreatinineResults {
         public final CollectionProvenance collectionProvenance;
         public final Result result;
 
+        public static Submission correction(Selection selected, Result result) {
+            if (selected == null || !selected.canEdit() || selected.result == null || selected.collectionDay == null) {
+                throw new IllegalStateException("A documented result is required for correction");
+            }
+            return new Submission(selected, selected.collectionDay, selected.collectionProvenance, result);
+        }
+
         private Submission(Selection selected, LocalDate collectionDay, CollectionProvenance collectionProvenance,
                            Result result) {
             this.selected = selected;

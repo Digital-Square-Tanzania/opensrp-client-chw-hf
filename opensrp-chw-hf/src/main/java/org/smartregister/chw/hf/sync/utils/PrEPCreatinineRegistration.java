@@ -15,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.dao.PrepCreatinineResults;
 import org.smartregister.chw.hf.dao.PrepCreatinineResults.Result;
 import org.smartregister.chw.hf.dao.PrepTestResults;
 import org.smartregister.chw.kvp.domain.Visit;
@@ -236,6 +237,44 @@ public final class PrEPCreatinineRegistration {
                         visit + "-crcl") != null);
     }
 
+    private static Result screeningResult(JSONObject event) throws JSONException {
+        return result(key -> answer(event, key), answer(event, PrEPCreatinineCapture.CLEARANCE),
+                answer(event, PrEPCreatinineCapture.OUTCOME));
+    }
+
+    /** Use the same audited result correction as Profile, inside the History transaction. */
+    static void correctHistoryResult(SQLiteDatabase db, Visit previous, Visit replacement) {
+        try {
+            JSONObject before = new JSONObject(previous.getJson());
+            if (!"serum_cg".equals(answer(before, "prep_crcl_method"))
+                    || !PrEPCreatinineCapture.isNewCapture(answer(before, PrEPCreatinineCapture.CAPTURE),
+                            answer(before, PrEPCreatinineCapture.TARGET))) {
+                return;
+            }
+            JSONObject after = new JSONObject(replacement.getJson());
+            Result original = screeningResult(before);
+            Result corrected = screeningResult(after);
+            if (original.equals(corrected)) {
+                return;
+            }
+            String visit = previous.getVisitId();
+            PrEPCreatinineProfileStore store = new PrEPCreatinineProfileStore(db);
+            PrepCreatinineResults.Selection selection = store.read(PrepTestResults.find(db,
+                    previous.getBaseEntityId(), visit + "-crcl", PrepTestResults.CRCL));
+            if (selection == null || !visit.equals(selection.visit) || !original.equals(selection.result)
+                    || !PrEPVisitRevisions.ancestors(GSON.fromJson(replacement.getJson(),
+                            org.smartregister.clientandeventmodel.Event.class).getDetails(),
+                            replacement.getFormSubmissionId()).contains(selection.source)
+                    || !Objects.equals(answer(before, PrEPCreatinineCapture.COLLECTION_DAY),
+                            answer(after, PrEPCreatinineCapture.COLLECTION_DAY))) {
+                throw new IllegalStateException("The original creatinine specimen has changed");
+            }
+            store.complete(PrepCreatinineResults.Submission.correction(selection, corrected));
+        } catch (JSONException invalid) {
+            throw new IllegalStateException("Invalid historical creatinine result", invalid);
+        }
+    }
+
     /** Resolves the exact source of a new capture carried forward by a History amendment. */
     static String retainedHistoryCaptureSubmission(SQLiteDatabase db, Visit visit, JSONObject source) throws JSONException {
         boolean awaitingResult = "no".equals(answer(source, "crcl_result_given"));
@@ -314,6 +353,17 @@ public final class PrEPCreatinineRegistration {
             return null;
         }
         PrEPCreatinineMutation.requireProjection(db, original.selection);
+        if (!awaitingResult && "serum_cg".equals(answer(primary, "prep_crcl_method"))
+                && !screeningResult(primary).equals(screeningResult(source))) {
+            // A correction belongs to this specimen only if the Profile revision already proves its inputs.
+            PrEPCreatinineSpecimens.State current = PrEPCreatinineSpecimens.forProjection(db, client, specimen);
+            if (current == null || !ancestor.equals(current.selection.sourceSubmissionId)
+                    || current.resultSource == null || !screeningResult(source).equals(current.resultSource.input)
+                    || !original.collectionDay.equals(retainedCollectionDay(db, visit, source, source, serviceTime))) {
+                throw new IllegalStateException("Unverified History correction");
+            }
+            return current;
+        }
         String day = retainedCollectionDay(db, visit, source, primary, serviceTime);
         if (!original.collectionDay.equals(day)) {
             return null;

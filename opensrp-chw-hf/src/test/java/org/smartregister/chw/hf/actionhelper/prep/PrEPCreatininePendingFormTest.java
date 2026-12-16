@@ -3216,6 +3216,48 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue392NotScreenedWithKidneyMedicines() throws Exception {
+        Visit original = draft("history-medicines", "returning_client", obs("prep_known_kidney_disease", "no"),
+                obs("nephrotoxic_drugs", "yes"), obs("tested_crcl", "no"), obs("client_weight", "61"),
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"));
+        markProcessed(original);
+        try (Screening screening = launch(original, "returning_client", "en", true)) {
+            var form = screening.form();
+            assertTrue(widget(form, RadioButton.class, "tested_crcl", "no").isChecked());
+            assertTrue(widget(form, RadioButton.class, "nephrotoxic_drugs", "yes").isChecked());
+            assertTrue(visibleText(form, "medicines that affect the kidneys"));
+        }
+    }
+
+    @Test
+    public void issue392HistoryRestoresAndRecalculatesSerum() throws Exception {
+        LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        var state = savedIssue349Result("history-low", today.minusDays(2), "umol_l", "150",
+                obs("diabetes_screening", "not_screened"), obs("hypertension_screening", "not_screened"),
+                obs("prep_known_kidney_disease", "yes"), obs("nephrotoxic_drugs", "no"));
+        clock(Instant.now().toString());
+        Visit visit = visits.getPrEPVisit(CLIENT, "history-low", state.selection.sourceSubmissionId);
+        try (Screening screening = launch(visit, "returning_client", "en", true)) {
+            var form = screening.form();
+            var reading = widget(form, EditText.class, "prep_crcl_serum_umol_l", null);
+            PrEPScreeningPresentationTest.settle(form);
+            for (String key : List.of("prep_known_kidney_disease", "tested_crcl", GIVEN, "prep_crcl_serum_unit")) {
+                var option = widget(form, RadioButton.class, key, key.endsWith("unit") ? "umol_l" : "yes");
+                assertTrue(key + " visible", option.isShown());
+                assertTrue(key + " selected", option.isChecked());
+            }
+            assertTrue("Serum reading", reading.isShown());
+            assertEquals("150", reading.getText().toString());
+            assertTrue("Original CrCl", visibleText(form, "47 mL/min"));
+            assertTrue("Low warning", visibleText(form, "reduced kidney function"));
+            reading.setText("80");
+            PrEPScreeningPresentationTest.settle(form);
+            assertFalse("Cleared warning", visibleText(form, "reduced kidney function"));
+            assertTrue("Corrected CrCl", visibleText(form, "89 mL/min"));
+        }
+    }
+
+    @Test
     public void issue349ResultWithoutSeparateDateUsesCollectionDay() throws Exception {
         LocalDate today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         savedResult("without-result-date", today.minusMonths(6), today.minusDays(1), false, "umol_l", "150");
@@ -5159,6 +5201,9 @@ public class PrEPCreatininePendingFormTest {
             helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
         }
         var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(draft.getVisitId()));
+        if (history && savedDetails.containsKey("prep_known_kidney_disease")) {
+            helper.setHistorySelection(draft.getVisitId(), draft.getFormSubmissionId(), true, true, true);
+        }
         var action = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_screening))
                 .withFormName(SCREENING).withDetails(savedDetails).withHelper(helper).build();
 

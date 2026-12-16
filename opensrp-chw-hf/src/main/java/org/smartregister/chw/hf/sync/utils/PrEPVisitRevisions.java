@@ -295,6 +295,7 @@ public final class PrEPVisitRevisions {
             }
             // The KVP writer checks the previous client, visit and submission again in the
             // transaction. The revision chain now replaces its target-only Delete Event.
+            PrEPCreatinineRegistration.correctHistoryResult(database, previous, replacement);
             repository.replacePrEPHistoryVisit(previous, replacement, () -> afterReplacement.accept(database));
             database.setTransactionSuccessful();
         } finally {
