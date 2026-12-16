@@ -4109,6 +4109,93 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void historyLenRestoresAndSavesOriginalAppointment() throws Exception {
+        checkLenEdit("en", "13-05-2027", "13-05-2027", 28, false);
+    }
+
+    @Test
+    public void historyLenAdjustsAppointmentWhenDispensingChanges() throws Exception {
+        checkLenEdit("sw", "13-05-2027", "14-05-2027", 28, true);
+    }
+
+    @Test
+    public void historyLenPreservesManuallyChosenAppointment() throws Exception {
+        checkLenEdit("en", "11-05-2027", "11-05-2027", 28, false);
+    }
+
+    @Test
+    public void historyLenUpdatesWhenDaysSuppliedChange() throws Exception {
+        checkLenEdit("en", "13-05-2027", "10-06-2027", 56, false);
+    }
+
+    private void checkLenEdit(String language, String saved, String expected, int days, boolean editDate) throws Exception {
+        clock("2027-04-15T10:15:00.550Z");
+        Visit visit = draft("len-history", "returning_client", obs("client_weight", "60"),
+                obs("prep_status", "continuing"), obs("prep_status_not_discontinued", "continuing"),
+                obs("original_prep_initiation_date_for_continuing_clients", "15-01-2026"),
+                obs("prep_preferred_type", "len_injection"), obs("prep_drug_offered", "len"),
+                obs("prep_medicine_allergy", "no"), obs("prep_adherence", "good"),
+                obs("prep_side_effects", "no_side_effects"), obs("prep_days_supplied", "28"),
+                obs("prep_dispensing_date", "15-04-2027"), obs("next_visit_date", saved));
+        markProcessed(visit);
+        clock("2028-06-17T10:15:00.550Z");
+        try (Screening history = launch(visit, "returning_client", language, true, true)) {
+            var host = history.host;
+            host.startForm(host.tiles().get(host.getString(R.string.prep_initiation)));
+            idle();
+            try (var card = mountScreening(history.host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertEquals("28", PrEPOralDispensingFormTest.input(form, "prep_days_supplied").getText().toString());
+                assertEquals("15-04-2027", PrEPOralDispensingFormTest.input(form, "prep_dispensing_date").getText().toString());
+                assertEquals(saved, appointment.getText().toString());
+                assertNull(appointment.getError());
+                if (editDate) {
+                    PrEPPreferredTypeFormTest.chooseDate(form, "prep_dispensing_date", java.time.LocalDate.parse("2027-04-16"));
+                    PrEPScreeningPresentationTest.settle(form);
+                    assertEquals("16-04-2027", PrEPOralDispensingFormTest.input(form, "prep_dispensing_date").getText().toString());
+                } else if (days != 28) {
+                    PrEPOralDispensingFormTest.change(form, "prep_days_supplied", "");
+                    assertEquals("", appointment.getText().toString());
+                    PrEPOralDispensingFormTest.change(form, "prep_days_supplied", Integer.toString(days));
+                }
+                assertEquals(expected, appointment.getText().toString());
+                assertNull(appointment.getError());
+                assertEquals(expected, PrEPPreferredTypeFormTest.field(
+                        PrEPPreferredTypeFormTest.save(form), "next_visit_date").getString("value"));
+                host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
+                idle();
+                assertNull(host.error);
+            }
+            host.startForm(host.tiles().get(host.getString(R.string.prep_initiation)));
+            idle();
+            try (var card = mountScreening(host)) {
+                var form = card.get();
+                PrEPPreferredTypeFormTest.next(form);
+                PrEPScreeningPresentationTest.settle(form);
+                var appointment = PrEPOralDispensingFormTest.input(form, "next_visit_date");
+                assertEquals("Reopened local edit", expected, appointment.getText().toString());
+                assertNull(appointment.getError());
+                if (days != 28) {
+                    // Exercise both endpoints after moving the entire picker window into June.
+                    for (String boundary : List.of("2027-06-07", "2027-06-13")) {
+                        java.time.LocalDate day = java.time.LocalDate.parse(boundary);
+                        PrEPPreferredTypeFormTest.chooseDate(form, "next_visit_date", day);
+                        PrEPScreeningPresentationTest.settle(form);
+                        assertEquals(day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")),
+                                appointment.getText().toString());
+                        assertNull(appointment.getError());
+                    }
+                }
+                assertEquals("Unsubmitted edit must leave the processed visit alone", saved,
+                        answer(visits.getPrEPVisit(CLIENT, visit.getVisitId(), visit.getFormSubmissionId()), "next_visit_date"));
+            }
+        }
+    }
+
+    @Test
     public void historyEditRestoresFirstOralAppointmentFromDispensingDay() throws Exception {
         var day = java.time.LocalDate.parse(PrEPScreeningHivHistory.clinicDay().toString());
         Visit first = draft("first-appointment", "new_client", obs("client_weight", "60"),

@@ -330,7 +330,7 @@ public final class PrEPOralDispensingInputs {
         }
     }
 
-    private static void watch(EditText input, Runnable onChange) {
+    static void watch(EditText input, Runnable onChange) {
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {
                 // React only after the edit is complete.

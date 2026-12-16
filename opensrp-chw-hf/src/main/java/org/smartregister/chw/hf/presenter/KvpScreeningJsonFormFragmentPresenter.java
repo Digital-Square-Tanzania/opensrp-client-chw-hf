@@ -33,6 +33,7 @@ import org.smartregister.chw.hf.actionhelper.prep.PrEPInitiationActionHelper;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPActualDatePicker;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPDispensing;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPInitiationDate;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPLenHistoryAppointment;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralAppointmentPicker;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralDispensingInputs;
 import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPOralSupply;
@@ -256,12 +257,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
         JSONObject global = formFragment.getJsonApi().getmJSONObject().optJSONObject("global");
         boolean oralSupplyDetails = isPrEPInitiationChecklistStep() && global != null
                 && global.optBoolean(PrEPOralSupply.ENABLED);
-        if (oralSupplyDetails) {
+        boolean lenHistory = "step2".equals(mStepName) && global != null && global.has(PrEPLenHistoryAppointment.SERVICE_DAY);
+        if (oralSupplyDetails || lenHistory) {
             Locale locale = Locale.forLanguageTag(NativeFormLangUtils.getLanguage(formFragment.requireContext()));
             ResourceBundle copy = ResourceBundle.getBundle("prep_initiation", locale);
             formInteractor = new JsonFormInteractor(formInteractor.map);
             formInteractor.map.put(JsonFormConstants.DATE_PICKER,
-                    new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
+                    lenHistory ? new PrEPLenHistoryAppointment(formFragment.getJsonApi(), copy)
+                            : new PrEPOralAppointmentPicker(formFragment.getJsonApi(), locale, copy));
         } else if (isPrEPScreening(formFragment.getJsonApi().getmJSONObject())) {
             formInteractor = new JsonFormInteractor(formInteractor.map);
             formInteractor.map.put(JsonFormConstants.DATE_PICKER,
@@ -328,10 +331,14 @@ public class KvpScreeningJsonFormFragmentPresenter extends JsonWizardFormFragmen
                                     });
                                 }
                             }
-                            if (isPrEPInitiationChecklistStep()) {
+                            if (isPrEPInitiationChecklistStep() || lenHistory) {
                                 formFragment.getJsonApi().getAppExecutors().mainThread().execute(() -> {
                                     if (getView() != null && !cleanupAndExit) {
-                                        bindPrEPOralDispensingInputs();
+                                        if (lenHistory) {
+                                            PrEPLenHistoryAppointment.bind(formFragment.getJsonApi());
+                                        } else {
+                                            bindPrEPOralDispensingInputs();
+                                        }
                                     }
                                 });
                             }
