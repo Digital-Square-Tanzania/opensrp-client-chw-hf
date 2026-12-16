@@ -3444,6 +3444,104 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
+    public void issue392UnchangedFollowUpWithMedicinesAndWaitingSpecimenKeepsAllTiles() throws Exception {
+        checkHistoryTiles("returning_client", true, "yes", false);
+    }
+
+    @Test
+    public void issue392UnchangedInitialWithMedicinesKeepsAllTiles() throws Exception {
+        checkHistoryTiles("new_client", false, "yes", false);
+    }
+
+    @Test
+    public void issue392WaitingRestoresDocumentedDateWithoutMedicines() throws Exception {
+        checkHistoryTiles("returning_client", true, "no", false);
+    }
+
+    @Test
+    public void issue392ActualSymptomChangeStillRemovesInitiation() throws Exception {
+        checkHistoryTiles("returning_client", false, "yes", true);
+    }
+
+    private void checkHistoryTiles(String type, boolean waiting, String medicines, boolean editSymptoms) throws Exception {
+        if (waiting) {
+            pending("original-pending", "2026-12-02");
+        }
+        Visit saved;
+        try (Screening screening = launch(draft("saved-" + type, type, obs("prep_status", "initiated"),
+                obs("condoms_given", "no"), obs("services_and_referral", "none")), type, "en")) {
+            var form = screening.form();
+            select(form, "diabetes_screening", "not_screened");
+            select(form, "hypertension_screening", "not_screened");
+            finishEligibleAnswers(form);
+            select(form, "prep_known_kidney_disease", "no");
+            select(form, "nephrotoxic_drugs", medicines);
+            if (waiting) {
+                select(form, DISPOSITION, "waiting");
+            } else {
+                select(form, "tested_crcl", "no");
+            }
+            PrEPScreeningPresentationTest.settle(form);
+            select(form, "acute_hiv", "no");
+            saved = screening.save();
+        }
+        markProcessed(saved);
+        try (Screening history = launch(saved, type, "en", true, true)) {
+            var host = history.host;
+            var actions = host.tiles();
+            assertCompletedTiles(host);
+            if (waiting) {
+                assertTrue(widget(history.form(), RadioButton.class, "tested_crcl", "yes").isChecked());
+                assertTrue(widget(history.form(), RadioButton.class, GIVEN, "no").isChecked());
+                assertTrue(widget(history.form(), RadioButton.class, "prep_crcl_collection_documented", "yes").isChecked());
+                assertEquals("02-12-2026", widget(history.form(), EditText.class, COLLECTION_DAY, null).getText().toString());
+            }
+            if (editSymptoms) {
+                select(history.form(), "acute_hiv", "yes");
+                PrEPScreeningPresentationTest.settle(history.form());
+            }
+            history.returnResult();
+            assertNull(host.error);
+            var screening = actions.get(host.getString(R.string.prep_screening));
+            assertEquals(editSymptoms ? "no" : "yes",
+                    field(new JSONObject(screening.getJsonPayload()), "should_initiate").getString("value"));
+            if (editSymptoms) {
+                assertEquals(BaseKvpVisitAction.Status.PARTIALLY_COMPLETED, screening.getActionStatus());
+                assertFalse(actions.containsKey(host.getString(R.string.prep_initiation)));
+            } else {
+                assertCompletedTiles(host);
+            }
+            assertEquals(saved.getJson(),
+                    visits.getPrEPVisit(CLIENT, saved.getVisitId(), saved.getFormSubmissionId()).getJson());
+        }
+    }
+
+    private static void assertCompletedTiles(ScreeningHostActivity host) {
+        for (int title : List.of(R.string.prep_visit_type, R.string.prep_screening,
+                R.string.prep_initiation, R.string.other_services)) {
+            var tile = host.tiles().get(host.getString(title));
+            assertNotNull(host.getString(title), tile);
+            assertEquals(host.getString(title), BaseKvpVisitAction.Status.COMPLETED, tile.getActionStatus());
+        }
+    }
+
+    @Test
+    public void issue392WaitingNeverBorrowsAnotherSpecimensDate() throws Exception {
+        pending("unrelated", "2026-12-02");
+        Visit original = draft("missing-link", "returning_client", obs("prep_known_kidney_disease", "no"),
+                obs("nephrotoxic_drugs", "no"), obs("tested_crcl", "yes"), obs(GIVEN, "no"),
+                obs(DISPOSITION, "waiting"), obs(TARGET, "missing-revision"), obs(COLLECTION_DAY, "02-12-2026"),
+                obs("client_weight", "61"), obs("diabetes_screening", "not_screened"),
+                obs("hypertension_screening", "not_screened"));
+        markProcessed(original);
+        try (Screening history = launch(original, "returning_client", "en", true)) {
+            var form = history.form();
+            assertFalse(widget(form, RadioButton.class, "prep_crcl_collection_documented", "yes").isChecked());
+            assertFalse(widget(form, EditText.class, COLLECTION_DAY, null).isShown());
+        }
+    }
+
+    @Test
     public void issue392NotScreenedWithKidneyMedicines() throws Exception {
         Visit original = draft("history-medicines", "returning_client", obs("prep_known_kidney_disease", "no"),
                 obs("nephrotoxic_drugs", "yes"), obs("tested_crcl", "no"), obs("client_weight", "61"),
@@ -5551,19 +5649,12 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private Screening launch(Visit draft, String visitType, String language, boolean history) throws Exception {
+        return launch(draft, visitType, language, history, false);
+    }
+
+    private Screening launch(Visit draft, String visitType, String language, boolean history, boolean rebuild) throws Exception {
         var context = RuntimeEnvironment.getApplication();
         new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)).saveLanguagePreference(language);
-        var helper = new PrEPScreeningActionHelper(CLIENT, !history, true);
-        if (!history) {
-            helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
-        }
-        var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(draft.getVisitId()));
-        if (history && savedDetails.containsKey("prep_known_kidney_disease")) {
-            helper.setHistorySelection(draft.getVisitId(), draft.getFormSubmissionId(), true, true, true);
-        }
-        var action = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_screening))
-                .withFormName(SCREENING).withDetails(savedDetails).withHelper(helper).build();
-
         Activity launcher = Robolectric.buildActivity(Activity.class).get();
         if (history) {
             PrEPVisitActivity.editHistoryVisit(launcher, CLIENT, draft.getVisitId(), draft.getFormSubmissionId());
@@ -5585,7 +5676,23 @@ public class PrEPCreatininePendingFormTest {
         inject(PrEPVisitInteractor.class, interactor, "clientVisitType", visitType);
         inject(PrEPVisitInteractor.class, interactor, "callBack", mock(BaseKvpVisitContract.InteractorCallBack.class));
         inject(PrEPVisitActivity.class, host, "visitInteractor", interactor);
-        host.open(interactor, action);
+        if (rebuild) {
+            // Use the visit's real action helpers and callbacks so a form save updates every tile.
+            redrawActivityActions(host, interactor);
+            host.reopenScreening();
+        } else {
+            var helper = new PrEPScreeningActionHelper(CLIENT, !history, true);
+            if (!history) {
+                helper.setFollowUpSelection(draft.getVisitId(), draft.getFormSubmissionId());
+            }
+            var savedDetails = VisitUtils.getVisitGroups(details.getPrEPVisitDetails(draft.getVisitId()));
+            if (history && savedDetails.containsKey("prep_known_kidney_disease")) {
+                helper.setHistorySelection(draft.getVisitId(), draft.getFormSubmissionId(), true, true, true);
+            }
+            var action = new BaseKvpVisitAction.Builder(context, context.getString(R.string.prep_screening))
+                    .withFormName(SCREENING).withDetails(savedDetails).withHelper(helper).build();
+            host.open(interactor, action);
+        }
         return new Screening(host, mountScreening(host), draft.getVisitId());
     }
 
@@ -5677,6 +5784,10 @@ public class PrEPCreatininePendingFormTest {
             actionList.put(action.getTitle(), action);
             startForm(action);
             idle();
+        }
+
+        Map<String, BaseKvpVisitAction> tiles() {
+            return actionList;
         }
 
         void reopenScreening() {

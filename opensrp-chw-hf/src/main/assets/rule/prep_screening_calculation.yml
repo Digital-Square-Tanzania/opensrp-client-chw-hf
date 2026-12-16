@@ -7,8 +7,8 @@ actions:
   - "calculation= ((step1_prep_hiv_testing == 'tested_received_results' && step1_prep_hiv_result == 'positive')
                     || (global_prep_diabetes_mode == 'legacy' && step1_diabetes == 'not_treated')
                     || (global_prep_hypertension_mode == 'legacy' && step1_blood_pressure == 'not_treated')
-                    || (!global_prep_part18_ordinary_screening && ((!global_prep_crcl_serum_screening && step1_kidney_disease == 'not_treated')
-                        || step1_nephrotoxic_drugs == 'yes'))
+                    || (!global_prep_part18_ordinary_screening && !global_prep_crcl_serum_screening
+                        && (step1_kidney_disease == 'not_treated' || step1_nephrotoxic_drugs == 'yes'))
                     || (!global_prep_crcl_numeric && step1_crcl_results == 'less_than_60')
                     || (global_prep_part18_ordinary_screening && step1_prep_hiv_testing != ''
                         && (step1_prep_hiv_testing == 'tested_received_results'

@@ -102,6 +102,16 @@ public final class PrEPCreatinineCapture {
                 TESTED, GIVEN, DOCUMENTED, COLLECTION_DAY)) {
             JsonFormUtils.getFieldJSONObject(fields, key).put("value", answer(saved, key));
         }
+        // A follow-up links the existing specimen without recording a second date attestation.
+        String target = answer(saved, TARGET);
+        if (target != null && "waiting".equals(answer(saved, DISPOSITION)) && answer(saved, DOCUMENTED) == null) {
+            PrEPCreatinineSpecimens.State specimen = PrEPCreatinineSpecimens.revision(db, clientId, target);
+            if (specimen != null && specimen.status == PrEPCreatinineSpecimens.Status.PENDING
+                    && specimen.collectionDay != null && specimen.collectionDay.compareTo(day.toString()) <= 0
+                    && PICKER_DATE.print(LocalDate.parse(specimen.collectionDay)).equals(answer(saved, COLLECTION_DAY))) {
+                JsonFormUtils.getFieldJSONObject(fields, DOCUMENTED).put("value", "yes");
+            }
+        }
         JsonFormUtils.getFieldJSONObject(fields, COLLECTION_DAY)
                 .put("max_date", PICKER_DATE.print(day))
                 .put(COLLECTION_DAY_FUTURE_ERROR, translated(context, COLLECTION_DAY_FUTURE_ERROR));
