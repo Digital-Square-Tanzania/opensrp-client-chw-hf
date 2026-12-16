@@ -39,15 +39,11 @@ final class MarpServiceEligibilityReadback {
     private MarpServiceEligibilityReadback() {
     }
 
-    static MarpServiceEligibility read(VisitRepository repository, MemberObject member) {
-        return read(repository, member, null);
-    }
-
     static MarpServiceEligibility read(VisitRepository repository, MemberObject member, Date historyDate) {
         String clientId = member.getBaseEntityId();
         Calendar cutoff = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
         if (historyDate != null) {
-            // Biomedical may be submitted after Behavioral on the same clinic day.
+            // Biomedical may be submitted after another service on the same clinic day.
             cutoff.setTime(historyDate);
             cutoff.set(Calendar.HOUR_OF_DAY, 23);
             cutoff.set(Calendar.MINUTE, 59);

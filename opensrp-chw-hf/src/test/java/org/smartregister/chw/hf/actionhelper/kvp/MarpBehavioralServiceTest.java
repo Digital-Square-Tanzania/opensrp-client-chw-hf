@@ -50,6 +50,7 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpBehavioralServiceActivity;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.interactor.KvpBehavioralServiceInteractor;
+import org.smartregister.chw.hf.interactor.KvpOtherServiceInteractor;
 import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
@@ -72,6 +73,8 @@ import org.smartregister.sync.ClientProcessorForJava;
 import org.smartregister.sync.helper.ECSyncHelper;
 import org.smartregister.util.FormUtils;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -172,6 +175,72 @@ public class MarpBehavioralServiceTest {
             assertEquals(original, saved.getPreProcessedJson());
             verify(fixture.visits, never()).addVisit(any(Visit.class));
         }
+    }
+
+    @Test
+    public void issue404ReferralPepFollowsBiomedicalStatusOnNewAndProcessedVisits() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "referral-control";
+            String type = Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT;
+            Visit saved = new Visit();
+            saved.setVisitType(type);
+            saved.setBaseEntityId(client);
+            saved.setVisitId("other-visit");
+            saved.setFormSubmissionId("other-submission");
+            saved.setProcessed(true);
+            saved.setDate(Date.from(Instant.parse("2026-12-16T07:00:00Z")));
+            fixture.visitsById.put(saved.getVisitId(), saved);
+            when(fixture.visits.getLatestVisit(client, type)).thenReturn(saved);
+            for (boolean positive : List.of(false, true)) {
+                String result = positive ? "positive" : "negative";
+                Visit sameDay = biomedical(client, Date.from(Instant.parse("2026-12-16T08:00:00Z")),
+                        MarpPregnancyStatus.NEITHER, result);
+                Visit later = biomedical(client, Date.from(Instant.parse("2026-12-17T08:00:00Z")),
+                        MarpPregnancyStatus.NEITHER, positive ? "negative" : "positive");
+                when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                        .thenReturn(List.of(biomedical(client, new Date(), MarpPregnancyStatus.NEITHER, result)));
+                assertReferralChoices(client, null, positive);
+                when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                        .thenReturn(List.of(later, sameDay));
+                assertReferralChoices(client, saved, positive);
+            }
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
+        }
+    }
+
+    private static void assertReferralChoices(String client, Visit saved, boolean positive) throws Exception {
+        String name = Constants.KVP_STRUCTURAL_AND_OTHER_SERVICES_FORMS.KVP_OTHER_SERVICES_REFERRALS;
+        FormUtils forms = mock(FormUtils.class);
+        when(forms.getFormJson(name)).thenReturn(new JSONObject(
+                Files.readString(Path.of("src/main/assets/json.form", name + ".json"))));
+        ReflectionHelpers.setStaticField(FormUtils.class, "instance", forms);
+        MemberObject member = mock(MemberObject.class);
+        when(member.getBaseEntityId()).thenReturn(client);
+        when(member.getGender()).thenReturn(Constants.FEMALE);
+        BaseKvpVisitContract.View view = mock(BaseKvpVisitContract.View.class);
+        when(view.getContext()).thenReturn(ApplicationProvider.getApplicationContext());
+        when(view.getEditMode()).thenReturn(saved != null);
+        KvpOtherServiceInteractor other = saved == null
+                ? new KvpOtherServiceInteractor(Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)
+                : new KvpOtherServiceInteractor(saved.getVisitId(), saved.getFormSubmissionId(), saved.getDate().getTime());
+        ReflectionHelpers.setField(other, "appExecutors", new AppExecutors(Runnable::run, Runnable::run, Runnable::run));
+        BaseKvpVisitContract.InteractorCallBack callback = mock(BaseKvpVisitContract.InteractorCallBack.class);
+        Map<String, BaseKvpVisitAction> actions = new HashMap<>();
+        doAnswer(call -> {
+            actions.putAll(call.getArgument(0));
+            return null;
+        }).when(callback).preloadActions(any());
+        other.calculateActions(view, member, callback);
+        assertEquals(1, actions.size());
+        JSONObject payload = new JSONObject(actions.values().iterator().next().getJsonPayload());
+        JSONArray options = field(payload, "other_services_referrals_provided").getJSONArray("options");
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < options.length(); i++) {
+            keys.add(options.getJSONObject(i).getString("key"));
+        }
+        assertEquals("PEP on " + (saved == null ? "new" : "processed edit"), !positive, keys.contains("pep"));
+        assertTrue(keys.containsAll(List.of("fp", "cecap")));
+        assertFalse(keys.contains("vmmc"));
     }
 
     private static Visit biomedical(String client, Date date, String pregnancy) {
