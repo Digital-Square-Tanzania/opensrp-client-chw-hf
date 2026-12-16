@@ -36,6 +36,7 @@ import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLooper;
 import org.smartregister.chw.hf.actionhelper.kvp.KvpHealthEducationHelper;
 import org.smartregister.chw.hf.actionhelper.kvp.MarpServiceEligibility;
+import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.VisitDetail;
 import org.smartregister.chw.kvp.util.Constants;
@@ -135,6 +136,66 @@ public class MarpHealthEducationFormActivityTest {
                 saved = save(form, helper);
                 assertEquals("none", saved.get(TOPICS).get(0).getDetails());
                 assertFalse(saved.containsKey(MODES + "tb"));
+            }
+        }
+    }
+
+    @Test
+    public void positiveHtsHidesPepAndPrepWhileKeepingCaCxInBothLanguages() throws Exception {
+        for (String language : List.of("en", "sw")) {
+            for (String result : List.of("positive", "known_positive")) {
+                KvpHealthEducationHelper helper = new KvpHealthEducationHelper(
+                        new MarpServiceEligibility("Female", MarpPregnancyStatus.NEITHER, result));
+                try (ActivityController<MarpHealthEducationFormActivity> controller = open(language, helper, Map.of())) {
+                    MarpHealthEducationFormActivity form = controller.get();
+                    View topics = field(form, TOPICS);
+                    assertTrue(option(topics, "cacx").isShown());
+                    assertNull(option(topics, "vmmc"));
+                    for (String code : List.of("pep", "prep")) {
+                        assertNull(option(topics, code));
+                        assertNull(field(form, MODES + code));
+                        assertNull(field(form, MODE_OTHER + code));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void nonPregnantWomanReopeningEducationSeesCaCxButNoVmmc() throws Exception {
+        Map<String, List<VisitDetail>> previous = Map.of(TOPICS, detail("sti"), MODES + "sti", detail("leaflets"));
+        for (String language : List.of("en", "sw")) {
+            KvpHealthEducationHelper helper = new KvpHealthEducationHelper(
+                    new MarpServiceEligibility("Female", MarpPregnancyStatus.NEITHER, "negative"));
+            try (ActivityController<MarpHealthEducationFormActivity> controller = open(language, helper, previous)) {
+                MarpHealthEducationFormActivity form = controller.get();
+                CheckBox cacx = option(field(form, TOPICS), "cacx");
+                assertNotNull(cacx);
+                assertTrue(cacx.isShown() && cacx.isEnabled());
+                assertFalse(cacx.isChecked());
+                assertNull(option(field(form, TOPICS), "vmmc"));
+                assertNull(field(form, MODES + "vmmc"));
+                assertNull(field(form, MODE_OTHER + "vmmc"));
+                assertTrue(option(field(form, TOPICS), "sti").isChecked());
+                assertTrue(option(field(form, MODES + "sti"), "leaflets").isChecked());
+            }
+        }
+    }
+
+    @Test
+    public void pregnantClientHasNoCaCxOrDeliveryControlsWhenReopeningEducation() throws Exception {
+        Map<String, List<VisitDetail>> previous = Map.of(TOPICS, detail("sti"), MODES + "sti", detail("leaflets"));
+        for (String language : List.of("en", "sw")) {
+            KvpHealthEducationHelper helper = new KvpHealthEducationHelper(
+                    new MarpServiceEligibility("Female", MarpPregnancyStatus.PREGNANT, "negative"));
+            try (ActivityController<MarpHealthEducationFormActivity> controller = open(language, helper, previous)) {
+                MarpHealthEducationFormActivity form = controller.get();
+                assertNull(option(field(form, TOPICS), "cacx"));
+                assertNull(option(field(form, TOPICS), "vmmc"));
+                assertNull(field(form, MODES + "cacx"));
+                assertNull(field(form, MODE_OTHER + "cacx"));
+                assertTrue(option(field(form, TOPICS), "sti").isChecked());
+                assertTrue(option(field(form, MODES + "sti"), "leaflets").isChecked());
             }
         }
     }

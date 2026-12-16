@@ -10,11 +10,16 @@ clients AS (
     FROM ec_kvp_register r JOIN ec_family_member m ON m.base_entity_id = r.id CROSS JOIN period p
     WHERE date(m.dob) <= p.age_day
 ),
+-- Synced services may have no local visit. Exclude only the matching pending submission.
+pending_visits AS MATERIALIZED (
+    SELECT base_entity_id AS client, form_submission_id AS submission FROM visits WHERE processed = 0
+),
 biomedical AS (
     SELECT b.*,
            substr(b.kvp_visit_date, 7, 4) || '-' || substr(b.kvp_visit_date, 4, 2)
              || '-' || substr(b.kvp_visit_date, 1, 2) AS service_day
     FROM ec_kvp_bio_medical_services b
+    WHERE NOT EXISTS (SELECT 1 FROM pending_visits v WHERE v.client = b.entity_id AND v.submission = b.base_entity_id)
 ),
 registrations AS (
     -- A documented enrollment date wins, even when an older visit was processed later.
@@ -31,6 +36,7 @@ structural AS (
              || '-' || substr(s.kvp_visit_date, 1, 2) AS service_day
     FROM ec_kvp_structural_services s
     WHERE glob('??-??-????', s.kvp_visit_date)
+      AND NOT EXISTS (SELECT 1 FROM pending_visits v WHERE v.client = s.entity_id AND v.submission = s.base_entity_id)
 ),
 prep_history AS (
     SELECT f.base_entity_id, f.entity_id, f.prep_status, f.visit_type, f.prep_drug_offered,
@@ -39,16 +45,18 @@ prep_history AS (
              || '-' || substr(f.kvp_visit_date, 1, 2) AS service_day
     FROM ec_prep_followup f
     WHERE glob('??-??-????', f.kvp_visit_date) AND date(service_day, '+0 days') = service_day
+      -- Apply the processing gate before a draft can count or supersede a processed visit.
+      AND NOT EXISTS (SELECT 1 FROM pending_visits v WHERE v.client = f.entity_id AND v.submission = f.base_entity_id)
 ),
 prep AS (
-    SELECT h.* FROM prep_history h CROSS JOIN period p
+    SELECT h.* FROM current_prep_history h CROSS JOIN period p
     WHERE h.service_day >= p.first_day AND h.service_day < p.next_month
 ),
 start AS (
     SELECT * FROM prep WHERE prep_status = 'initiated' AND visit_type = 'new_client'
 ),
 continuing AS (
-    SELECT f.* FROM prep f
+    SELECT f.* FROM prep f JOIN documented_pickups p USING (entity_id, base_entity_id)
     WHERE f.prep_status = 'continuing' AND f.visit_type IN ('returning_client', 'transfer_in', 'visited_another_facility')
       AND NOT EXISTS (SELECT 1 FROM start n WHERE n.entity_id = f.entity_id)
 ),
@@ -106,7 +114,8 @@ prep_answers AS (
     FROM prep_observations
     WHERE field IN ('visit_type','prep_status','prep_drug_offered','other_prep_drug_offered',
                     'prep_dispensing_date','prep_days_supplied','prep_initiation_date','prep_pills_number',
-                    'prep_len_no_medicine_supplied','prep_hiv_testing','prep_hiv_result','prep_ctc_enrolled')
+                    'prep_len_no_medicine_supplied','prep_hiv_testing','prep_hiv_result','prep_ctc_enrolled',
+                    'should_initiate', 'health_edu_sti_provided', 'sti_rti_screening', 'tested_hbv', 'tested_hcv')
     GROUP BY entity_id, base_entity_id, field
 ),
 prep_decisions AS (
@@ -122,19 +131,24 @@ prep_decisions AS (
            max(CASE WHEN field = 'prep_len_no_medicine_supplied' THEN answer END) AS no_supply,
            max(CASE WHEN field = 'prep_hiv_testing' THEN answer END) AS hiv_testing,
            max(CASE WHEN field = 'prep_hiv_result' THEN answer END) AS hiv_result,
-           max(CASE WHEN field = 'prep_ctc_enrolled' THEN answer END) AS ctc_enrolled
+           max(CASE WHEN field = 'prep_ctc_enrolled' THEN answer END) AS ctc_enrolled,
+           max(CASE WHEN field = 'should_initiate' THEN answer END) AS eligible,
+           max(CASE WHEN field = 'health_edu_sti_provided' THEN answer END) AS education,
+           max(CASE WHEN field = 'sti_rti_screening' THEN answer END) AS sti,
+           max(CASE WHEN field = 'tested_hbv' THEN answer END) AS hbv,
+           max(CASE WHEN field = 'tested_hcv' THEN answer END) AS hcv
     FROM prep_answers GROUP BY entity_id, base_entity_id
 ),
-initial_screening AS (
-    -- The locally retained first-screening outcome is written on the weight detail.
-    -- A positive that ended the initial Screening is independently proved by its saved event.
-    SELECT h.entity_id, h.service_day,
+screenings AS (
+    -- A synced visit can lack local detail rows. Require evidence of Screening on its exact event.
+    SELECT h.entity_id, h.service_day, a.education, a.sti, a.hbv, a.hcv, a.hiv_result,
            CASE WHEN a.hiv_testing = 'tested_received_results' AND a.hiv_result = 'positive' THEN 'INELIGIBLE'
                 WHEN count(d.rowid) = 1 THEN
                    CASE json_extract(CASE WHEN json_valid(d.preprocessed_details) THEN d.preprocessed_details END, '$.outcome')
                    WHEN 'INELIGIBLE' THEN 'INELIGIBLE'
                    WHEN 'ELIGIBLE' THEN CASE WHEN a.hiv_testing = 'tested_received_results'
                                              AND a.hiv_result = 'negative' THEN 'ELIGIBLE' END END
+                WHEN a.eligible = 'yes' THEN 'ELIGIBLE'
            END AS outcome
     FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
     LEFT JOIN visits v ON v.form_submission_id = h.base_entity_id AND v.base_entity_id = h.entity_id
@@ -142,8 +156,12 @@ initial_screening AS (
         AND date(v.visit_date / 1000, 'unixepoch', '+3 hours') = h.service_day
     LEFT JOIN visit_details d ON d.visit_id = v.visit_id AND d.visit_key = 'client_weight'
         AND d.preprocessed_type = 'prep_initial_screening_disposition'
-    WHERE h.visit_type = 'new_client' AND a.visit_type = h.visit_type
+    WHERE a.visit_type = h.visit_type
+      AND coalesce(a.hiv_testing, a.eligible, a.sti, a.hbv, a.hcv, a.education, d.visit_id) IS NOT NULL
     GROUP BY h.entity_id, h.service_day, h.base_entity_id
+),
+screening_services AS (
+    SELECT * FROM screenings WHERE coalesce(hiv_result, '') <> 'positive'
 ),
 course_visits AS (
     SELECT h.*, sum(CASE WHEN prep_status IN ('initiated','re_start','discontinued_quit')
@@ -161,6 +179,7 @@ documented_pickups AS MATERIALIZED (
              || '-' || substr(a.initiation_raw, 1, 2) AS initiation_day
     FROM course_visits h JOIN prep_decisions a USING (entity_id, base_entity_id)
     WHERE a.status = h.prep_status AND a.status IN ('initiated','continuing','re_start')
+      AND coalesce(a.hiv_result, '') <> 'positive'
       AND a.visit_type = h.visit_type AND a.drug = h.prep_drug_offered
       AND ((a.drug IN ('tdf_ftc','len','injectable') AND nullif(trim(a.other_drug), '') IS NULL)
         OR (a.drug = 'other_drugs' AND nullif(trim(a.other_drug), '') IS NOT NULL))
@@ -181,6 +200,7 @@ restart_supplies AS (
     FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
     WHERE a.status = 're_start' AND a.status = h.prep_status AND a.visit_type = h.visit_type
       AND a.drug = 'tdf_ftc' AND a.drug = h.prep_drug_offered AND (a.no_supply IS NULL OR a.no_supply <> 'yes')
+      AND coalesce(a.hiv_result, '') <> 'positive'
       AND glob('[0-9]*', a.pills) AND NOT glob('*[^0-9]*', a.pills) AND CAST(a.pills AS INTEGER) > 0
       AND NOT EXISTS (SELECT 1 FROM prep_answers r WHERE r.entity_id = h.entity_id
             AND r.base_entity_id = h.base_entity_id AND r.field IN ('prep_dispensing_date','prep_days_supplied'))
@@ -327,19 +347,42 @@ pregnancy AS (
     WHERE e.priority = (SELECT min(p.priority) FROM pregnancy_evidence p WHERE p.client = e.client AND p.day = e.day)
     GROUP BY e.client, e.day
 ),
+-- Count each service once on the same visit day. Never join an unrelated month by client alone.
+prevention AS (
+    SELECT b.entity_id, b.service_day,
+        CASE WHEN b.sti_screening IN ('positive','negative') OR p.sti = 1 THEN 1 ELSE 0 END
+      + CASE WHEN b.tb_screening IN ('presumptive','not_presumptive') THEN 1 ELSE 0 END
+      + CASE WHEN b.hep_b_testing IN ('yes','positive','negative','positive_and_referred')
+               OR b.hep_c_testing IN ('yes','positive','negative','positive_and_referred')
+               OR p.hepatitis = 1 THEN 1 ELSE 0 END
+      + CASE WHEN CAST(b.number_of_male_condoms_issued AS INTEGER) > 0
+               OR CAST(b.number_of_female_condoms_issued AS INTEGER) > 0 THEN 1 ELSE 0 END
+      + CASE WHEN b.family_planning_service IN ('pill','injectable','implanon','jadelle','iucd',
+               'tube_ligation','traditional','vasectomy') THEN 1 ELSE 0 END
+      + CASE WHEN b.mat_provided IN ('provided','yes') THEN 1 ELSE 0 END
+      + CASE WHEN b.pep_provision = 'provided' THEN 1 ELSE 0 END
+      + CASE WHEN p.entity_id IS NOT NULL THEN 1 ELSE 0 END
+      + EXISTS(SELECT 1 FROM structural s WHERE s.entity_id = b.entity_id AND s.service_day = b.service_day
+               AND trim(s.gbv_screening) NOT IN ('','not_assessed','not_screened'))
+      + EXISTS(SELECT 1 FROM ec_kvp_behavioral_services e
+               WHERE e.entity_id = b.entity_id AND e.kvp_visit_date = b.kvp_visit_date
+               AND CAST(e.iec_sbcc_materials AS INTEGER) > 0
+               AND NOT EXISTS (SELECT 1 FROM pending_visits v
+                               WHERE v.client = e.entity_id AND v.submission = e.base_entity_id)) AS services
+    FROM biomedical b
+    LEFT JOIN (SELECT entity_id, service_day, max(sti IN ('positive','negative')) AS sti,
+                      max(hbv = 'yes' OR hcv = 'yes') AS hepatitis
+               FROM screening_services GROUP BY entity_id, service_day) p USING (entity_id, service_day)
+    WHERE (b.tested_hiv = 'yes' AND b.hiv_status IN ('positive','negative')) OR b.kits_distributed = 'yes'
+),
 facts(indicator, client, service_day, quantity) AS (
     SELECT 'enrollment', entity_id, service_day, NULL FROM registrations
-    UNION ALL SELECT 'minimum-package', b.entity_id, b.service_day, NULL FROM biomedical b
-        JOIN (SELECT entity_id, max(gbv_screening IS NOT NULL) AS has_answer
-              FROM ec_kvp_structural_services GROUP BY entity_id) s ON s.entity_id = b.entity_id
-        JOIN (SELECT entity_id, max(iec_sbcc_materials IS NOT NULL) AS has_materials
-              FROM ec_kvp_behavioral_services GROUP BY entity_id) e ON e.entity_id = b.entity_id
-        JOIN (SELECT entity_id, max(CASE WHEN other_services_referrals_provided THEN 1 ELSE 0 END) AS has_referrals
-              FROM ec_kvp_other_services GROUP BY entity_id) o ON o.entity_id = b.entity_id
-        WHERE b.client_status IS NOT NULL OR e.has_materials OR s.has_answer OR o.has_referrals
-    UNION ALL SELECT 'prep-assessed', entity_id, service_day, NULL FROM initial_screening
-        WHERE outcome IN ('ELIGIBLE','INELIGIBLE')
-    UNION ALL SELECT 'prep-eligible', entity_id, service_day, NULL FROM initial_screening WHERE outcome = 'ELIGIBLE'
+    UNION ALL SELECT 'minimum-package', entity_id, service_day, NULL FROM prevention WHERE services >= 4
+    UNION ALL SELECT 'prep-assessed', entity_id, service_day, NULL FROM screenings
+    UNION ALL SELECT 'sti', entity_id, service_day, NULL FROM screening_services WHERE sti IN ('positive','negative')
+    UNION ALL SELECT 'hbv', entity_id, service_day, NULL FROM screening_services WHERE hbv = 'yes'
+    UNION ALL SELECT 'hcv', entity_id, service_day, NULL FROM screening_services WHERE hcv = 'yes'
+    UNION ALL SELECT 'prep-eligible', entity_id, service_day, NULL FROM screenings WHERE outcome = 'ELIGIBLE'
     UNION ALL SELECT 'gbv', entity_id, service_day, NULL FROM structural
         WHERE gbv_screening IN ('case_reported','referred','received_post_gbv_care')
     UNION ALL SELECT 'sti', entity_id, service_day, NULL FROM biomedical WHERE sti_screening IN ('positive','negative')

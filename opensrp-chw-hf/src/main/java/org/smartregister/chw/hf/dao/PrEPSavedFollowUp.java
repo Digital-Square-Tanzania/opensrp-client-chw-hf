@@ -91,7 +91,7 @@ public final class PrEPSavedFollowUp {
                 + answer("kvp_visit_date", "visit_day_raw")
                 + ", " + answer("prep_status", "status")
                 + ", " + answer("next_visit_date", "appointment_raw")
-                + ", " + answer("prep_pills_number", "prep_pills_number")
+                + ", " + answer("prep_days_supplied", "days_supplied")
                 + ", " + answer("prep_hiv_testing", "testing")
                 + ", " + answer("prep_hiv_result", "result")
                 + ", " + answer("prep_hiv_test_date", "result_day_raw")
@@ -112,7 +112,7 @@ public final class PrEPSavedFollowUp {
                 + " OR (appointment_owner IS NULL AND status IN ('initiated', 'continuing', 're_start'))"
                 + " THEN " + formDay("appointment_raw") + " END AS appointment_day,"
                 + " appointment_owner IS NOT '" + OTHER_SERVICES + "' AND nullif(appointment_raw, '') IS NOT NULL"
-                + " AND status IN ('initiated','continuing','re_start') AS has_appointment, prep_pills_number,"
+                + " AND status IN ('initiated','continuing','re_start') AS has_appointment, days_supplied,"
                 + " CASE WHEN testing = 'tested_received_results' AND result IN ('positive','negative','indeterminate')"
                 + " THEN result WHEN status = 'discontinued_quit' AND hiv_stop = 1 THEN 'positive' END AS hiv_result,"
                 + " coalesce(" + formDay("result_day_raw") + ", visit_day) AS result_day, " + formDay("result_day_raw") + " AS test_day,"
@@ -150,7 +150,7 @@ public final class PrEPSavedFollowUp {
                 + " CASE WHEN x.status IS NOT 'discontinued_quit' AND x.status IS NOT 'not_initiated'"
                 + " AND s.all_visits_dated AND (s.transition_order IS NULL OR t.status = 're_start')"
                 + " AND a.visit_day < a.appointment_day THEN a.appointment_day END AS appointment_day,"
-                + " a.prep_pills_number, (x.status IS NOT 'discontinued_quit' AND x.status IS NOT 'not_initiated'"
+                + " a.days_supplied, (x.status IS NOT 'discontinued_quit' AND x.status IS NOT 'not_initiated'"
                 + " AND s.refusal_order IS NOT NULL"
                 + " AND (s.test_order IS NULL OR s.refusal_order < s.test_order)) AS test_due"
                 + " FROM state s LEFT JOIN ordered x ON x.entity_id = s.entity_id AND x.visit_order = s.status_order"

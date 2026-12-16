@@ -115,8 +115,9 @@ public class KvpOtherServiceInteractor extends BaseKvpVisitInteractor {
     private void evaluateOtherServices(Map<String, List<VisitDetail>> details) throws BaseKvpVisitAction.ValidationException {
 
         String sex = memberObject.getGender();
-        KvpOtherServicesActionHelper actionHelper = historyEdit ? new KvpOtherServicesActionHelper(sex)
-                : new KvpOtherServicesActionHelper(sex, MarpServiceEligibilityReadback.read(visitRepository(), memberObject));
+        KvpOtherServicesActionHelper actionHelper = new KvpOtherServicesActionHelper(sex,
+                MarpServiceEligibilityReadback.read(visitRepository(), memberObject,
+                        historyEdit ? openedVisit.getDate() : null));
         BaseKvpVisitAction action = getBuilder(context.getString(R.string.kvp_other_services_referrals))
                 .withOptional(false)
                 .withDetails(details)

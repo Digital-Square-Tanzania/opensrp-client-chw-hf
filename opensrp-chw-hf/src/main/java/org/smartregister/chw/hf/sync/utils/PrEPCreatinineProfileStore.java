@@ -229,7 +229,7 @@ public final class PrEPCreatinineProfileStore implements PrepCreatinineResults.S
                 .withValue(value).withHumanReadableValues(Collections.emptyList()));
     }
 
-    private static void enqueue(Event event) throws JSONException {
+    static void enqueue(Event event) throws JSONException {
         KvpJsonFormUtils.tagEvent(org.smartregister.util.Utils.getAllSharedPreferences(), event);
         JSONObject json = new JSONObject(JsonFormUtils.gson.toJson(event));
         json.put("eventDate", new DateTime(event.getEventDate().getTime(), DateTimeZone.UTC).toString());

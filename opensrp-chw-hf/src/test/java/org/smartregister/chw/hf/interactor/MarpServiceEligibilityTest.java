@@ -51,6 +51,25 @@ public class MarpServiceEligibilityTest {
     private static final Locale SWAHILI = new Locale("sw");
 
     @Test
+    public void issue404DominantGroupAndHivHideOnlyInapplicableOptions() throws Exception {
+        Event registration = event(KVP_REGISTRATION, "2026-10-01T12:00:00Z",
+                answer("client_group", "pregnant_breastfeeding_high_risk"));
+        var group = resolve(List.of(biomedical("2026-12-13T10:00:00Z", null, "negative")), List.of(registration));
+        var topics = education(Locale.ENGLISH, new KvpHealthEducationHelper(group), Map.of());
+        assertFalse(codes(topics, TOPICS, false).contains("cacx"));
+        var services = referrals(Locale.ENGLISH, new KvpOtherServicesActionHelper("Female", group), Map.of());
+        assertTrue(java.util.Collections.disjoint(codes(services, REFERRALS, false), Set.of("fp", "cecap", "pep", "prep")));
+    }
+
+    @Test
+    public void issue404PositiveHidesPepEducation() throws Exception {
+        var positive = resolve(List.of(biomedical("2026-12-13T10:00:00Z", null, "positive")), List.of());
+        var topics = education(SWAHILI, new KvpHealthEducationHelper(positive), Map.of());
+        assertFalse(codes(topics, TOPICS, false).contains("pep"));
+        assertTrue(codes(topics, TOPICS, false).contains("cacx"));
+    }
+
+    @Test
     public void selectionsFollowTheMatrixInBothLanguages() throws Exception {
         for (Locale locale : List.of(Locale.ENGLISH, SWAHILI)) {
             assertMatrix(locale, "Male", null, "negative",
@@ -60,7 +79,7 @@ public class MarpServiceEligibilityTest {
             assertMatrix(locale, "Female", MarpPregnancyStatus.NEITHER, "negative",
                     Set.of("cacx", "prep"), Set.of("cecap", "fp", "pep", "rch"));
             assertMatrix(locale, "Female", MarpPregnancyStatus.PREGNANT, "negative",
-                    Set.of("prep"), Set.of("pep", "rch"));
+                    Set.of("prep"), Set.of("rch"));
             assertMatrix(locale, "Female", MarpPregnancyStatus.NEITHER, "positive",
                     Set.of("cacx"), Set.of("cecap", "fp", "rch"));
             assertMatrix(locale, "Female", MarpPregnancyStatus.PREGNANT, "positive",

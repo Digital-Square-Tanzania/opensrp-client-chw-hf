@@ -227,12 +227,12 @@ public class PrEPCreatininePendingFormTest {
 
     @Test
     public void ucsw452KnownUnverifiedAt11_1() throws Exception {
-        glucoseSubmit("already_has_diabetes", "11.1", "unverified", false, null, "en");
+        glucoseSubmit("already_has_diabetes", "11.1", "unverified", true, "referred", "en");
     }
 
     @Test
     public void ucsw452KnownUnverifiedAt11_0() throws Exception {
-        glucoseSubmit("already_has_diabetes", "11.0", "unverified", false, null, "sw");
+        glucoseSubmit("already_has_diabetes", "11.0", "unverified", true, null, "sw");
     }
 
     @Test
@@ -312,6 +312,10 @@ public class PrEPCreatininePendingFormTest {
             reading.setText(glucose);
             settleGlucoseRules(form);
             assertEquals(scenario, treatmentShown, widget(form, View.class, branch, null).isShown());
+            if (known && "unverified".equals(evidence)) {
+                assertEquals(5, field(form.getmJSONObject(), branch).getJSONArray("options").length());
+                assertNull(field(form.getmJSONObject(), "diabetes_unverified_treatment"));
+            }
             assertEquals(aboveThreshold,
                     widget(form, View.class, "diabetes_high", null).isShown());
             if (treatment != null) {
@@ -352,9 +356,7 @@ public class PrEPCreatininePendingFormTest {
             assertEquals(status, field(returned, "diabetes_screening").getString("value"));
             assertEquals(glucose, field(returned, readingKey).getString("value"));
             var canonical = field(returned, "diabetes_treatment");
-            if ("unverified".equals(evidence)) {
-                assertNull(canonical);
-            } else if (treatment != null) {
+            if (treatment != null) {
                 assertEquals(treatment, canonical.getString("value"));
             }
             screening.host.deliver(Shadow.<ShadowActivity>extract(form).getResultIntent());
@@ -377,7 +379,7 @@ public class PrEPCreatininePendingFormTest {
         String key = PrEPDiabetesScreening.HIDDEN_TREATMENT_EVIDENCE;
         JSONObject snapshot = new JSONObject(saved.getJson());
         JSONObject eventDetails = snapshot.getJSONObject("details");
-        boolean intentionallyHidden = "unverified".equals(evidence) && (known || aboveThreshold);
+        boolean intentionallyHidden = "unverified".equals(evidence) && !known && aboveThreshold;
         if (intentionallyHidden) {
             String expected = status + "|" + glucose;
             assertEquals(expected, eventDetails.getString(key));
@@ -4065,6 +4067,40 @@ public class PrEPCreatininePendingFormTest {
     @Test
     public void issue371SavesAndReopensTheExactOralSupplyInKiswahili() throws Exception {
         assertIssue371SavedSupply("sw");
+    }
+
+    @Test
+    public void issue406PendingHepatitisReplacesFreshQuestions() throws Exception {
+        for (String type : List.of("hep_b", "hep_c")) {
+            db.execSQL("INSERT INTO ec_prep_hepatitis_and_crcl_test_results "
+                    + "(entity_id, base_entity_id, form_submission_id, test_type, test_date) VALUES (?, ?, ?, ?, ?)",
+                    new Object[]{CLIENT, "original-" + type, "revision-" + type, type, "2026-12-15"});
+        }
+        clock("2027-06-15T10:00:00Z");
+        try (Screening screening = openIssue348ScreeningAtCurrentClock("en", "no")) {
+            var form = screening.form();
+            select(form, "nephrotoxic_drugs", "no");
+            for (String virus : List.of("hbv", "hcv")) {
+                assertFalse(widget(form, RadioButton.class, "tested_" + virus, "no").isShown());
+                assertTrue(widget(form, RadioButton.class, virus + "_follow_up", "waiting").isShown());
+                select(form, virus + "_follow_up", "yes");
+                assertTrue(widget(form, RadioButton.class, virus + "_results", "negative").isShown());
+                select(form, virus + "_follow_up", "lost");
+                assertTrue(widget(form, RadioButton.class, "tested_" + virus, "no").isShown());
+                select(form, virus + "_follow_up", "waiting");
+                assertFalse(widget(form, RadioButton.class, "tested_" + virus, "no").isShown());
+            }
+            select(form, "hbv_follow_up", "yes");
+            select(form, "hbv_results", "negative");
+            select(form, "tested_crcl", "no");
+            Visit visit = screening.save();
+            assertEquals("yes", answer(visit, "hbv_follow_up"));
+            assertEquals("negative", answer(visit, "hbv_results"));
+            assertNull(answer(visit, "tested_hbv"));
+            assertEquals("waiting", answer(visit, "hcv_follow_up"));
+            assertTrue(visit.getJson().contains("original-hep_b"));
+            assertTrue(visit.getJson().contains("original-hep_c"));
+        }
     }
 
     @Test

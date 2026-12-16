@@ -64,7 +64,9 @@ public class PrEPScreeningHypertensionTest {
         assertEquals("unverified", form.getJSONObject("global").getString("prep_hypertension_evidence"));
         JSONArray fields = fields(form);
         assertNull(getFieldJSONObject(fields, "blood_pressure"));
-        assertNull(getFieldJSONObject(fields, "hypertension_treatment"));
+        assertNotNull(getFieldJSONObject(fields, "hypertension_treatment"));
+        assertEquals(5, getFieldJSONObject(fields, "hypertension_treatment_known").getJSONArray("options").length());
+        assertNull(getFieldJSONObject(fields, "hypertension_unverified_treatment"));
         assertEquals("150", getFieldJSONObject(fields, "hypertension_systolic_screened").getString("value"));
         assertEquals("85", getFieldJSONObject(fields, "hypertension_diastolic_screened").getString("value"));
         assertNotNull(getFieldJSONObject(fields, "kidney_disease"));

@@ -100,7 +100,7 @@ const rows = [
   ],
   [
     "oral-return-six-months",
-    "12.2.",
+    "12.1.",
     "Clients who returned for oral PrEP six months after starting",
     "Idadi ya wateja waliokuja kuchukua dawa kinga (Oral PrEP) miezi 6 baada ya kuanzishiwa",
   ],

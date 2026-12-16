@@ -25,7 +25,7 @@ condition: "true"
 actions:
   - "calculation = (global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && (step1_diabetes_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningDiabetes.screenedResult(step1_diabetes_glucose_screened, global_prep_recorded_screened_glucose) == 'positive') && step1_diabetes_treatment_new != ''
         ? step1_diabetes_treatment_new
-        : ((global_prep_diabetes_evidence == 'no_history' || global_prep_diabetes_evidence == 'verified') && step1_diabetes_screening == 'already_has_diabetes' && step1_diabetes_treatment_known != ''
+        : (step1_diabetes_screening == 'already_has_diabetes' && step1_diabetes_treatment_known != ''
             ? step1_diabetes_treatment_known : '\u2003')"
 ---
 # Native Form ignores an empty calculation. A Unicode space clears the prior value
@@ -51,7 +51,7 @@ condition: "true"
 actions:
   - "calculation = (global_prep_hypertension_evidence == 'no_history' || global_prep_hypertension_evidence == 'verified') && (step1_hypertension_screening == 'screened' && org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHypertension.screenedResult(step1_hypertension_systolic_screened, step1_hypertension_diastolic_screened) == 'high') && step1_hypertension_treatment_new != ''
         ? step1_hypertension_treatment_new
-        : ((global_prep_hypertension_evidence == 'no_history' || global_prep_hypertension_evidence == 'verified') && step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_treatment_known != ''
+        : (step1_hypertension_screening == 'already_has_hypertension' && step1_hypertension_treatment_known != ''
             ? step1_hypertension_treatment_known : '\u2003')"
 ---
 name: step1_prep_hiv_allows_initiation

@@ -54,7 +54,8 @@ public class KvpHepatitisTestResultsFragmentModel extends BaseTestResultsFragmen
         String linkedCondition = linked.isEmpty() ? "0"
                 : "entity_id = " + DatabaseUtils.sqlEscapeString(prepClientId) + " AND is_closed = 0 AND (" + linked + ")";
         return "(SELECT " + fields + ", 1 AS " + IS_PREP_RESULT + " FROM " + tableName
-                + (includeMarp ? " WHERE test_type IN ('hep_b', 'hep_c')" : "")
+                + " WHERE (test_type NOT IN ('hep_b', 'hep_c') OR coalesce(is_closed, 0) = 0)"
+                + (includeMarp ? " AND test_type IN ('hep_b', 'hep_c')" : "")
                 + " UNION ALL SELECT " + fields + ", CASE WHEN " + linkedCondition + " THEN "
                 + LINKED_MARP_RESULT + " ELSE 0 END AS " + IS_PREP_RESULT + " FROM "
                 + Constants.TABLES.KVP_HEPATITIS_TEST_RESULTS

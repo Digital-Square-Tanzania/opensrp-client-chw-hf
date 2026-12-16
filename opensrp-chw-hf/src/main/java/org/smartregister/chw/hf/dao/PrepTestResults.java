@@ -32,7 +32,7 @@ public final class PrepTestResults {
     }
 
     public static boolean hasHepatitis(String clientId) {
-        return hasResultType("test_type IN (?, ?)", new String[]{clientId, HBV, HCV})
+        return hasResultType("test_type IN (?, ?) AND coalesce(is_closed, 0) = 0", new String[]{clientId, HBV, HCV})
                 || !linkedMarpSources(clientId).isEmpty();
     }
 
@@ -72,9 +72,11 @@ public final class PrepTestResults {
 
     public static Row findLinkedMarp(String clientId, String rowId, String type) {
         PrEPMarpHepatitis.Source source = linkedMarpSources(clientId).get(rowId);
-        return source != null && source.type.equals(type)
-                ? new Row(clientId, rowId, type, source.revision, source.date, source.result, source.link())
-                : null;
+        return source != null && source.type.equals(type) ? linkedRow(clientId, source) : null;
+    }
+
+    public static Row linkedRow(String clientId, PrEPMarpHepatitis.Source source) {
+        return new Row(clientId, source.rowId, source.type, source.revision, source.date, source.result, source.link());
     }
 
     public static Row find(SQLiteDatabase db, String clientId, String rowId, String type) {

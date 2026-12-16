@@ -91,7 +91,7 @@ public class PrEPHistoryDisplayTest {
     public void rendersEnglishHistoryOnKiswahiliAndroid() throws Exception {
         verifyHistory("en", "sw", "PrEP Follow-up Visit", "10-12-2026", "Discontinued",
                 List.of("PrEP status in this visit\nNot initiated", "Service provision site\nFacility",
-                        "Kidney disease\nHas no kidney disease", "Tested for Serum Creatinine (CrCL)\nNo",
+                        "Kidney disease\nHas no kidney disease", "Kidney screening\nNot Screened",
                         "Symptoms of acute HIV infection\nNo", "Tested for HCV\nYes", "Tested for HBV\nNo",
                         "Is the client using medicine/drugs which affect kidney (Nephrotoxic drugs)\nNo"));
     }
@@ -101,7 +101,7 @@ public class PrEPHistoryDisplayTest {
     public void rendersKiswahiliHistoryOnEnglishAndroid() throws Exception {
         verifyHistory("sw", "en", "Hudhurio la Ufuatiliaji la PrEP", "10-12-2026", "Ameacha",
                 List.of("Hali ya PrEP katika hudhurio\nHajaanzishwa", "Mahali\nKituo cha kutolea huduma za afya",
-                        "Ugonjwa wa figo\nHana ugonjwa wa figo", "Amefanyiwa kipimo cha kreatinini katika damu (CrCl)\nHapana",
+                        "Ugonjwa wa figo\nHana ugonjwa wa figo", "Uchunguzi wa figo\nHajachunguzwa",
                         "Dalili za maambukizi mapya ya VVU\nHapana", "Amefanyiwa kipimo cha HCV\nNdio",
                         "Amefanyiwa kipimo cha HBV\nHapana", "Je, mteja anatumia dawa zinazoathiri figo?\nHapana"));
     }
@@ -176,6 +176,58 @@ public class PrEPHistoryDisplayTest {
             assertEquals(rows.toString(), 4, rows.stream().filter(row -> row.contains("\n")).count());
             assertEquals(original, corrected.getJson());
         }
+    }
+
+    @Test
+    public void issue409DistinguishesResultStatusSerumAndClearanceInInitialHistory() throws Exception {
+        Visit stored = seed("initial-crcl", VISIT_TIME.withDate(2026, 12, 16), observation(STATUS, "initiated"),
+                observation("visit_type", "new_client"), observation("tested_crcl", "yes"),
+                observation("crcl_result_given", "yes"), observation("prep_crcl_collection_day", "2026-12-16"),
+                observation("prep_crcl_serum_unit", "mg_dl"), observation("prep_crcl_serum_mg_dl", "0.8"),
+                observation("prep_crcl_canonical_ml_min", "100.72"));
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(stored));
+        Application app = RuntimeEnvironment.getApplication();
+        for (String language : List.of("en", "sw")) {
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app)).saveLanguagePreference(language);
+            var history = openHistory();
+            LinearLayout cards = history.renderView(history.loaded)
+                    .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+            List<String> rows = details(cards.getChildAt(0));
+            boolean sw = "sw".equals(language);
+            String status = sw ? "Majibu ya creatinine" : "Creatinine result";
+            assertEquals(rows.toString(), 1, rows.stream().filter(row -> row.startsWith(status + "\n")).count());
+            assertTrue(rows.toString(), rows.contains(status + (sw ? "\nMajibu yapo" : "\nResult available")));
+            assertTrue(rows.toString(), rows.contains((sw ? "Majibu ya Serum creatinine" : "Serum creatinine result")
+                    + "\n0.8 mg/dL"));
+            assertTrue(rows.toString(), rows.contains((sw ? "Kiwango cha uchujaji wa kreatinini (CrCl)"
+                    : "Creatinine clearance (CrCl)") + "\n100.72 mL/min"));
+        }
+    }
+
+    @Test
+    public void issue409ReadsCanonicalTreatmentDateAndKidneyFields() throws Exception {
+        Visit stored = seed("screened", VISIT_TIME, observation(STATUS, "continuing"),
+                observation("prep_hiv_testing", "tested_received_results"), observation("prep_hiv_result", "negative"),
+                observation("prep_hiv_test_date", "2026-12-09"), observation("diabetes_screening", "screened"),
+                observation("diabetes_glucose_screened", "11.4"), observation("diabetes_treatment", "started"),
+                observation("tested_crcl", "yes"), observation("crcl_result_given", "yes"),
+                observation("prep_crcl_collection_day", "2026-12-09"), observation("prep_crcl_serum_unit", "umol_l"),
+                observation("prep_crcl_serum_umol_l", "150"), observation("prep_crcl_canonical_ml_min", "49"));
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(stored));
+        Application app = RuntimeEnvironment.getApplication();
+        new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(app)).saveLanguagePreference("en");
+        var history = openHistory();
+        LinearLayout cards = history.renderView(history.loaded)
+                .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+        String shown = details(cards.getChildAt(0)).toString();
+        for (String token : List.of("Actual HIV test date", "09-12-2026", "Started treatment", "Kidney screening",
+                "Specimen collection date", "Result available", "150", "49 mL/min")) {
+            assertTrue(shown, shown.contains(token));
+        }
+        assertTrue(shown, shown.contains("Screened (Tested for Serum Creatinine)"));
+        assertFalse(shown, shown.contains("Tested for Serum Creatinine (CrCL)"));
+        assertTrue(shown, shown.contains("Negative") && shown.indexOf("Negative") < shown.indexOf("Actual HIV test date"));
+        assertTrue(shown, shown.contains("11.4") && shown.indexOf("11.4") < shown.indexOf("Started treatment"));
     }
 
     @Test
@@ -462,7 +514,7 @@ public class PrEPHistoryDisplayTest {
         assertFalse(rendered.toString(), rendered.stream().anyMatch(row -> row.contains("HBV results")
                 || row.contains("Majibu ya kipimo cha HBV")));
         assertTrue(header, header.startsWith(visitTitle + " " + clinicDate));
-        assertTrue(header, header.contains(":15:43") && header.endsWith("EAT"));
+        assertTrue(header, header.endsWith(" 00:15"));
     }
 
     private PrEPPreferenceHistoryTest.HistoryActivity openHistory() throws InterruptedException {

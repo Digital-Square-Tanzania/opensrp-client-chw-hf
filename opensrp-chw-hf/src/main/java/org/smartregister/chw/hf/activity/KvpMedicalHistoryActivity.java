@@ -24,6 +24,7 @@ import org.smartregister.chw.core.activity.CoreAncMedicalHistoryActivity;
 import org.smartregister.chw.core.activity.DefaultAncMedicalHistoryActivityFlv;
 import org.smartregister.chw.core.utils.FormUtils;
 import org.smartregister.chw.hf.R;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
 import org.smartregister.chw.hf.interactor.KvpMedicalHistoryInteractor;
 import org.smartregister.chw.hf.utils.MarpHealthEducationHistory;
 import org.smartregister.chw.hf.utils.MarpPep;
@@ -94,7 +95,9 @@ public class KvpMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
         // This title shares a header with Edit; wrap within the width left by that action.
         tvTitle.setSingleLine(false);
         tvTitle.setEllipsize(null);
-        tvTitle.setText(getVisitTitle(context, visit.getVisitType()) + " " + visit.getDate());
+        String day = visit.getDate() == null ? "" : " " + PrEPScreeningHivHistory
+                .clinicDay(visit.getDate().getTime()).toString("dd-MM-yyyy");
+        tvTitle.setText(getVisitTitle(context, visit.getVisitType()) + day);
 
         org.smartregister.chw.kvp.domain.Visit latest = visit.getDate() != null && shouldShowEditButton(visit.getDate())
                 ? visitRepository.getLatestVisit(visit.getBaseEntityId(), visit.getVisitType()) : null;
@@ -212,7 +215,13 @@ public class KvpMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 bindVisitHeader(view, context, visit, visitRepository);
                 LinearLayout visitDetailsLayout = view.findViewById(R.id.visit_details_layout);
                 Map<String, List<VisitDetail>> saved = visit.getVisitDetails();
-                captions.render(saved, (label, answers) -> addRow(context, visitDetailsLayout, label, answers));
+                captions.render(saved, section -> {
+                    TextView heading = getTextView(context);
+                    heading.setText(section);
+                    heading.setTextSize(17);
+                    heading.setTypeface(null, android.graphics.Typeface.BOLD);
+                    visitDetailsLayout.addView(heading);
+                }, (label, answers) -> addRow(context, visitDetailsLayout, label, answers));
                 addPepHistory(saved, context, visitDetailsLayout);
                 if (EVENT_TYPE.KVP_BEHAVIORAL_SERVICE_VISIT.equals(visit.getVisitType())) {
                     addHealthEducation(visit, context, visitDetailsLayout, education);

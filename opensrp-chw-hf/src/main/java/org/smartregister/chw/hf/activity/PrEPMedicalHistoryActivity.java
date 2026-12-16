@@ -39,6 +39,7 @@ import org.smartregister.chw.hf.interactor.PrEPMedicalHistoryInteractor;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineCapture;
 import org.smartregister.chw.hf.sync.utils.PrEPCreatinineRestrictionEvidence;
 import org.smartregister.chw.hf.utils.MarpVisitHistory;
+import org.smartregister.chw.hf.utils.VisitHistoryDate;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.domain.MemberObject;
 import org.smartregister.chw.kvp.util.Constants;
@@ -381,7 +382,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                     Locale.ENGLISH.equals(locale) ? Locale.ROOT : locale);
             TimeZone clinicZone = TimeZone.getTimeZone("Africa/Dar_es_Salaam");
             DateFormat visitDateFormat = new SimpleDateFormat("dd-MM-yyyy", Locale.ROOT);
-            DateFormat visitTimeFormat = DateFormat.getTimeInstance(DateFormat.LONG, locale);
+            DateFormat visitTimeFormat = new SimpleDateFormat("HH:mm", Locale.ROOT);
             visitDateFormat.setTimeZone(clinicZone);
             visitTimeFormat.setTimeZone(clinicZone);
 
@@ -657,6 +658,11 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
             }
         }
 
+        private boolean returnedClearance(PrEPHistoryAnswers answers) {
+            return "yes".equals(answers.answer("tested_crcl")) && "yes".equals(answers.answer("crcl_result_given"))
+                    && !answers.answer(PrEPCreatinineCapture.CLEARANCE).isEmpty();
+        }
+
         private boolean renderSpecialHistoryField(String key, String form, PrEPHistoryAnswers answers,
                 SpecialHistory evidence, Context context, LinearLayout layout, ResourceBundle captions) {
             PrEPCreatinineRestrictionEvidence.Measurement creatinine = evidence.creatinine;
@@ -684,9 +690,16 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                         return true;
                     }
                     return false;
+                case "tested_crcl":
+                    String tested = answers.answer(key);
+                    if ("yes".equals(tested) || "no".equals(tested)) {
+                        addLiteralRow(context, layout, captions.getString("prep_kidney_screening"),
+                                captions.getString("yes".equals(tested) ? "prep_kidney_screened" : "prep_kidney_not_screened"));
+                    }
+                    return true;
                 case "prep_crcl_collection_documented":
                 case "crcl_result_given":
-                    return hasCapturedCreatinine && creatinine == null;
+                    return !"yes".equals(answers.answer("tested_crcl"));
                 case "prep_crcl_collection_day":
                 case "prep_crcl_result_day":
                     if (creatinine != null) {
@@ -696,6 +709,9 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                             addLiteralRow(context, layout, captions.getString(key),
                                     org.joda.time.format.DateTimeFormat.forPattern("dd-MM-yyyy").print(day));
                         }
+                    } else if ("yes".equals(answers.answer("tested_crcl")) && !answers.displayedDate(key).isEmpty()
+                            && ("prep_crcl_collection_day".equals(key) || "yes".equals(answers.answer("crcl_result_given")))) {
+                        addLiteralRow(context, layout, captions.getString(key), answers.displayedDate(key));
                     }
                     return true;
                 case "prep_crcl_serum_umol_l":
@@ -704,15 +720,25 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                             && creatinine.result.serumReading() != null) {
                         addLiteralRow(context, layout, captions.getString("prep_crcl_serum_value"),
                                 creatinine.result.serumReading());
+                    } else if (creatinine == null && returnedClearance(answers)
+                            && key.equals("prep_crcl_serum_" + answers.answer("prep_crcl_serum_unit"))
+                            && !answers.answer(key).isEmpty()) {
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_serum_value"),
+                                answers.answer(key) + (key.endsWith("umol_l") ? " µmol/L" : " mg/dL"));
                     }
                     return true;
                 case "prep_crcl_estimated":
                 case "prep_crcl_lab_ml_min":
                     if (creatinine != null && ("lab".equals(creatinine.result.method)
                             == "prep_crcl_lab_ml_min".equals(key))) {
-                        addLiteralRow(context, layout, captions.getString("prep_crcl_result"),
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_history_clearance"),
                                 context.getString(R.string.prep_creatinine_clearance_label,
                                         creatinine.result.displayedClearance()));
+                    } else if (creatinine == null && returnedClearance(answers)
+                            && "prep_crcl_lab_ml_min".equals(key) == "lab".equals(answers.answer("prep_crcl_method"))) {
+                        addLiteralRow(context, layout, captions.getString("prep_crcl_history_clearance"),
+                                context.getString(R.string.prep_creatinine_clearance_label,
+                                        answers.answer(PrEPCreatinineCapture.CLEARANCE)));
                     }
                     return true;
                 case "kidney_disease_treatment_new":
@@ -810,7 +836,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                                                Locale locale) {
             List<String> saved = MarpVisitHistory.recordedAnswers(details, false);
             if (PrEPHistoryAnswers.APPOINTMENT.equals(field) || PrEPDispensing.DATE.equals(field)) {
-                return saved.stream().map(PrEPHistoryAnswers::formatDate).filter(StringUtils::isNotBlank)
+                return saved.stream().map(VisitHistoryDate::formatDate).filter(StringUtils::isNotBlank)
                         .collect(Collectors.toList());
             }
             if (PrEPDirectHivStop.STATUS.equals(field)) {

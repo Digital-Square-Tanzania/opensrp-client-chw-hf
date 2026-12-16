@@ -43,6 +43,8 @@
     "encounter_location": ""
   },
   "global": {
+    "pending_hcv": false,
+    "pending_hbv": false,
     "prep_screening_history_disposition": "",
     "prep_screening_marp_hts_notice": "",
     "prep_part18_ordinary_screening": false,
@@ -762,38 +764,6 @@
         }
       },
       {
-        "key": "diabetes_legacy_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_diabetes_legacy_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
-        "key": "diabetes_unverified_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_diabetes_unverified_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
         "key": "diabetes_treatment",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1161,38 +1131,6 @@
         }
       },
       {
-        "key": "hypertension_legacy_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_hypertension_legacy_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
-        "key": "hypertension_unverified_treatment",
-        "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_hypertension_unverified_treatment}}",
-        "relevance": {
-          "rules-engine": {
-            "ex-rules": {
-              "rules-file": "prep_screening_relevance.yml"
-            }
-          }
-        },
-        "toaster_type": "warning"
-      },
-      {
         "key": "hypertension_systolic",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1458,6 +1396,61 @@
         }
       },
       {
+        "key": "hbv_pending",
+        "type": "toaster_notes",
+        "text": "{{prep_hbv_pending}}",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hbv_follow_up",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hbv_follow_up",
+        "type": "native_radio",
+        "label": "{{prep_hbv_follow_up}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_hepatitis_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "waiting",
+            "text": "{{prep_hepatitis_still_waiting}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "waiting"
+          },
+          {
+            "key": "lost",
+            "text": "{{prep_hepatitis_lost}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "lost"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hepatitis_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
         "key": "tested_hbv",
         "openmrs_entity_parent": "",
         "openmrs_entity": "concept",
@@ -1589,6 +1582,61 @@
           "rules-engine": {
             "ex-rules": {
               "rules-file": "prep_screening_calculation.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hcv_pending",
+        "type": "toaster_notes",
+        "text": "{{prep_hcv_pending}}",
+        "openmrs_entity_id": "",
+        "openmrs_entity": "",
+        "openmrs_entity_parent": "",
+        "toaster_type": "warning",
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "hcv_follow_up",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "hcv_follow_up",
+        "type": "native_radio",
+        "label": "{{prep_hcv_follow_up}}",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_hepatitis_yes}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "waiting",
+            "text": "{{prep_hepatitis_still_waiting}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "waiting"
+          },
+          {
+            "key": "lost",
+            "text": "{{prep_hepatitis_lost}}",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "lost"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hepatitis_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
             }
           }
         }

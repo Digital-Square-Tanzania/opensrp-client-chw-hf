@@ -35,6 +35,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.google.gson.Gson;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -49,6 +50,8 @@ import org.smartregister.chw.hf.R;
 import org.smartregister.chw.hf.activity.KvpBehavioralServiceActivity;
 import org.smartregister.chw.hf.dao.HfKvpDao;
 import org.smartregister.chw.hf.interactor.KvpBehavioralServiceInteractor;
+import org.smartregister.chw.hf.interactor.KvpOtherServiceInteractor;
+import org.smartregister.chw.hf.utils.MarpPregnancyStatus;
 import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.contract.BaseKvpVisitContract;
 import org.smartregister.chw.kvp.domain.MemberObject;
@@ -70,8 +73,12 @@ import org.smartregister.sync.ClientProcessorForJava;
 import org.smartregister.sync.helper.ECSyncHelper;
 import org.smartregister.util.FormUtils;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,6 +98,199 @@ public class MarpBehavioralServiceTest {
         protected static String getHivStatus(String clientId) {
             return "";
         }
+    }
+
+    @Test
+    public void behavioralNewVisitFiltersCaCxWhenBiomedicalRecordsPregnancy() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "synthetic-pregnancy";
+            when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                    .thenReturn(List.of(biomedical(client, new Date(), MarpPregnancyStatus.PREGNANT)));
+            fixture.openCard(client, null, Locale.ENGLISH);
+            assertEducationTopics(fixture.action(), false);
+        }
+    }
+
+    @Test
+    public void behavioralProcessedEditUsesPregnancyOnTheVisitDayWithoutChangingHistory() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "synthetic-processed";
+            Visit saved = fixture.legacy(client, "behavioral-visit", "3", 5);
+            saved.setProcessed(true);
+            saved.setDate(Date.from(Instant.parse("2026-12-16T07:30:00Z")));
+            String original = saved.getPreProcessedJson();
+            Visit pregnant = biomedical(client, Date.from(Instant.parse("2026-12-16T09:00:00Z")),
+                    MarpPregnancyStatus.PREGNANT);
+            Visit later = biomedical(client, Date.from(Instant.parse("2026-12-16T21:00:00Z")),
+                    MarpPregnancyStatus.NEITHER);
+            when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                    .thenReturn(List.of(later, pregnant));
+            fixture.openCard(client, saved.getVisitId(), SWAHILI);
+            assertEducationTopics(fixture.action(), false);
+            assertEquals(Status.COMPLETED, fixture.action().getActionStatus());
+            assertEquals(original, saved.getPreProcessedJson());
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
+        }
+    }
+
+    @Test
+    public void behavioralProcessedEditKeepsCaCxWhenPregnancyWasRecordedLater() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "synthetic-later";
+            Visit saved = fixture.legacy(client, "earlier-visit", "2", 5);
+            saved.setProcessed(true);
+            when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                    .thenReturn(List.of(biomedical(client, new Date(), MarpPregnancyStatus.PREGNANT),
+                            biomedical(client, saved.getDate(), MarpPregnancyStatus.NEITHER)));
+            String original = saved.getPreProcessedJson();
+            fixture.openCard(client, saved.getVisitId(), Locale.ENGLISH);
+            assertEducationTopics(fixture.action(), true);
+            assertEquals(original, saved.getPreProcessedJson());
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
+        }
+    }
+
+    @Test
+    public void behavioralConfirmedHivHidesPepOnNewAndProcessedVisitsButKeepsCaCx() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "synthetic-hts";
+            Visit saved = fixture.legacy(client, "behavioral-hts", "3", 4);
+            saved.setProcessed(true);
+            String original = saved.getPreProcessedJson();
+            Visit positive = biomedical(client, saved.getDate(), MarpPregnancyStatus.NEITHER, "positive");
+            Visit today = biomedical(client, new Date(), MarpPregnancyStatus.NEITHER, "positive");
+            when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                    .thenReturn(List.of(today, positive));
+            for (boolean edit : List.of(false, true)) {
+                fixture.openCard(client, edit ? saved.getVisitId() : null, edit ? SWAHILI : Locale.ENGLISH);
+                assertEducationTopics(fixture.action(), true);
+                JSONObject payload = new JSONObject(fixture.action().getJsonPayload());
+                JSONArray options = field(payload, TOPICS).getJSONArray("options");
+                for (int i = 0; i < options.length(); i++) {
+                    assertFalse(List.of("pep", "prep").contains(options.getJSONObject(i).getString("key")));
+                }
+                assertFalse(field(payload, MODES + "pep").has("key"));
+                assertFalse(field(payload, CHANNEL + "pep").has("key"));
+            }
+            assertEquals(original, saved.getPreProcessedJson());
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
+        }
+    }
+
+    @Test
+    public void issue404ReferralPepFollowsBiomedicalStatusOnNewAndProcessedVisits() throws Exception {
+        try (BehavioralFixture fixture = new BehavioralFixture()) {
+            String client = "referral-control";
+            String type = Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT;
+            Visit saved = new Visit();
+            saved.setVisitType(type);
+            saved.setBaseEntityId(client);
+            saved.setVisitId("other-visit");
+            saved.setFormSubmissionId("other-submission");
+            saved.setProcessed(true);
+            saved.setDate(Date.from(Instant.parse("2026-12-16T07:00:00Z")));
+            fixture.visitsById.put(saved.getVisitId(), saved);
+            when(fixture.visits.getLatestVisit(client, type)).thenReturn(saved);
+            VisitDetail referral = new VisitDetail();
+            referral.setVisitId(saved.getVisitId());
+            referral.setVisitKey("other_services_referrals_provided");
+            referral.setDetails("psychosocial");
+            fixture.detailsByVisit.put(saved.getVisitId(), List.of(referral));
+            for (boolean positive : List.of(false, true)) {
+                String result = positive ? "positive" : "negative";
+                Visit sameDay = biomedical(client, Date.from(Instant.parse("2026-12-16T08:00:00Z")),
+                        MarpPregnancyStatus.NEITHER, result);
+                Visit later = biomedical(client, Date.from(Instant.parse("2026-12-17T08:00:00Z")),
+                        MarpPregnancyStatus.NEITHER, positive ? "negative" : "positive");
+                when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                        .thenReturn(List.of(biomedical(client, new Date(), MarpPregnancyStatus.NEITHER, result)));
+                assertReferralChoices(client, null, positive);
+                when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
+                        .thenReturn(List.of(later, sameDay));
+                assertReferralChoices(client, saved, positive);
+            }
+            assertEquals("psychosocial", referral.getDetails());
+            verify(fixture.detailsRepository, never()).deleteVisitDetails(anyString());
+            verify(fixture.detailsRepository, never()).addVisitDetails(any(VisitDetail.class));
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
+        }
+    }
+
+    private static void assertReferralChoices(String client, Visit saved, boolean positive) throws Exception {
+        String name = Constants.KVP_STRUCTURAL_AND_OTHER_SERVICES_FORMS.KVP_OTHER_SERVICES_REFERRALS;
+        FormUtils forms = mock(FormUtils.class);
+        when(forms.getFormJson(name)).thenReturn(new JSONObject(
+                Files.readString(Path.of("src/main/assets/json.form", name + ".json"))));
+        ReflectionHelpers.setStaticField(FormUtils.class, "instance", forms);
+        MemberObject member = mock(MemberObject.class);
+        when(member.getBaseEntityId()).thenReturn(client);
+        when(member.getGender()).thenReturn(Constants.FEMALE);
+        BaseKvpVisitContract.View view = mock(BaseKvpVisitContract.View.class);
+        when(view.getContext()).thenReturn(ApplicationProvider.getApplicationContext());
+        when(view.getEditMode()).thenReturn(saved != null);
+        KvpOtherServiceInteractor other = saved == null
+                ? new KvpOtherServiceInteractor(Constants.EVENT_TYPE.KVP_OTHER_SERVICE_VISIT)
+                : new KvpOtherServiceInteractor(saved.getVisitId(), saved.getFormSubmissionId(), saved.getDate().getTime());
+        ReflectionHelpers.setField(other, "appExecutors", new AppExecutors(Runnable::run, Runnable::run, Runnable::run));
+        BaseKvpVisitContract.InteractorCallBack callback = mock(BaseKvpVisitContract.InteractorCallBack.class);
+        Map<String, BaseKvpVisitAction> actions = new HashMap<>();
+        doAnswer(call -> {
+            actions.putAll(call.getArgument(0));
+            return null;
+        }).when(callback).preloadActions(any());
+        other.calculateActions(view, member, callback);
+        assertEquals(1, actions.size());
+        JSONObject payload = new JSONObject(actions.values().iterator().next().getJsonPayload());
+        JSONArray options = field(payload, "other_services_referrals_provided").getJSONArray("options");
+        List<String> keys = new ArrayList<>();
+        List<String> selected = new ArrayList<>();
+        for (int i = 0; i < options.length(); i++) {
+            JSONObject option = options.getJSONObject(i);
+            keys.add(option.getString("key"));
+            if (option.optBoolean("value")) {
+                selected.add(option.getString("key"));
+            }
+        }
+        assertEquals(saved == null ? List.of() : List.of("psychosocial"), selected);
+        assertEquals("PEP on " + (saved == null ? "new" : "processed edit"), !positive, keys.contains("pep"));
+        assertTrue(keys.containsAll(List.of("fp", "cecap")));
+        assertFalse(keys.contains("vmmc"));
+    }
+
+    private static Visit biomedical(String client, Date date, String pregnancy) {
+        return biomedical(client, date, pregnancy, null);
+    }
+
+    private static Visit biomedical(String client, Date date, String pregnancy, String hiv) {
+        Event event = new Event().withBaseEntityId(client).withEventDate(date)
+                .withFormSubmissionId("biomedical-" + date.getTime())
+                .withEventType(Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT);
+        event.addObs(new Obs().withFormSubmissionField(MarpPregnancyStatus.FIELD)
+                .withFieldCode(MarpPregnancyStatus.FIELD).withValues(List.of(pregnancy)));
+        if (hiv != null) {
+            event.addObs(new Obs().withFormSubmissionField("hiv_status").withFieldCode("hiv_status")
+                    .withValues(List.of(hiv)));
+        }
+        Visit visit = new Visit();
+        visit.setDate(date);
+        visit.setFormSubmissionId(event.getFormSubmissionId());
+        visit.setProcessed(true);
+        visit.setPreProcessedJson(new Gson().toJson(event));
+        return visit;
+    }
+
+    private static void assertEducationTopics(BaseKvpVisitAction action, boolean expectCaCx) throws Exception {
+        JSONObject payload = new JSONObject(action.getJsonPayload());
+        JSONArray options = field(payload, TOPICS).getJSONArray("options");
+        List<String> topics = new ArrayList<>();
+        for (int i = 0; i < options.length(); i++) {
+            topics.add(options.getJSONObject(i).getString("key"));
+        }
+        assertEquals(topics.toString(), expectCaCx, topics.contains("cacx"));
+        assertEquals(expectCaCx, field(payload, MODES + "cacx").has("key"));
+        assertEquals(expectCaCx, field(payload, CHANNEL + "cacx").has("key"));
+        assertTrue(topics.contains("tb"));
+        assertFalse(topics.contains("vmmc"));
     }
 
     @Test
@@ -460,6 +660,7 @@ public class MarpBehavioralServiceTest {
             };
             MemberObject member = mock(MemberObject.class);
             when(member.getBaseEntityId()).thenReturn(client);
+            when(member.getGender()).thenReturn(Constants.FEMALE);
             card = mock(KvpBehavioralServiceActivity.class);
             submitButton = new TextView(context);
             ReflectionHelpers.setField(card, "tvSubmit", submitButton);

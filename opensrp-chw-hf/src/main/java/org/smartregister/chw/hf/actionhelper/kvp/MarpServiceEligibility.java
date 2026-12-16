@@ -36,6 +36,7 @@ public final class MarpServiceEligibility {
         }
         if (hivPositive) {
             codes.add("prep");
+            codes.add("pep");
         }
         return codes;
     }
@@ -48,7 +49,7 @@ public final class MarpServiceEligibility {
         if (pregnant || (!female && !male)) {
             codes.add("fp");
         }
-        if (hivPositive) {
+        if (hivPositive || pregnant) {
             codes.add("pep");
         }
         return codes;

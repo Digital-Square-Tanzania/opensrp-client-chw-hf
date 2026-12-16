@@ -111,13 +111,14 @@ public class PrEPCreatinineHistoryTest {
 
     @Test
     public void rendersRecordedValueAndCollectionDayInEnglish() throws Exception {
-        checkDocumented("en", "Creatinine result", "Specimen collection date (if documented)");
+        checkDocumented("en", "Creatinine clearance (CrCl)", "Specimen collection date (if documented)");
     }
 
     @Test
     @Config(qualifiers = "sw")
     public void rendersRecordedValueAndCollectionDayInKiswahili() throws Exception {
-        checkDocumented("sw", "Majibu ya creatinine", "Tarehe ya kuchukua sampuli (ikiwa imeandikwa)");
+        checkDocumented("sw", "Kiwango cha uchujaji wa kreatinini (CrCl)",
+                "Tarehe ya kuchukua sampuli (ikiwa imeandikwa)");
     }
 
     @Test
@@ -130,8 +131,10 @@ public class PrEPCreatinineHistoryTest {
             String serum = "sw".equals(language) ? "Majibu ya Serum creatinine" : "Serum creatinine result";
             assertTrue(text(history, umol).contains(serum + "\n88.4 µmol/L"));
             assertTrue(text(history, mg).contains(serum + "\n1.0 mg/dL"));
-            assertTrue(text(history, umol), text(history, umol).contains("60.00 mL/min"));
-            assertTrue(text(history, mg), text(history, mg).contains("60.00 mL/min"));
+            String clearance = "sw".equals(language) ? "Kiwango cha uchujaji wa kreatinini (CrCl)"
+                    : "Creatinine clearance (CrCl)";
+            assertTrue(text(history, umol), text(history, umol).contains(clearance + "\n60.00 mL/min"));
+            assertTrue(text(history, mg), text(history, mg).contains(clearance + "\n60.00 mL/min"));
             assertFalse(text(history, umol).contains("88.4 mL/min"));
             assertFalse(text(history, mg).contains("1.0 mL/min"));
         }
@@ -225,7 +228,7 @@ public class PrEPCreatinineHistoryTest {
         long originalWrites = totalChanges();
         SelectedHistoryActivity history = render("en", selected);
         String selectedRow = text(history, selected);
-        assertTrue(selectedRow, selectedRow.contains("Creatinine result\n63.25 mL/min\n"));
+        assertTrue(selectedRow, selectedRow.contains("Creatinine clearance (CrCl)\n63.25 mL/min\n"));
         assertFalse(selectedRow.contains("collection date") || selectedRow.contains("30-11-2026"));
         assertEquals(originalWrites, totalChanges());
     }
