@@ -98,15 +98,7 @@ public class PrEPOverdueQueryTest {
         save("bahati", 2, "02-05-2027", null, "discontinued_quit", "hiv_positive", null);
         save("returned", 2, "01-05-2027", null, "continuing", null, null);
         db.execSQL("UPDATE ec_prep_register SET is_closed = 1 WHERE base_entity_id = 'transfer'");
-        KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
-        KvpLibrary library = mock(KvpLibrary.class);
-        org.smartregister.Context context = mock(org.smartregister.Context.class);
-        when(context.applicationContext()).thenReturn(RuntimeEnvironment.getApplication());
-        when(library.context()).thenReturn(context);
-        VisitRepository visits = mock(VisitRepository.class);
-        when(visits.getReadableDatabase()).thenReturn(db);
-        when(library.visitRepository()).thenReturn(visits);
-        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", library);
+        KvpLibrary previous = installRegisterLibrary();
         try {
             List<String> four = List.of("alice", "neema", "ann", "sara");
             for (String date : List.of("2027-06-11", "2027-06-12", "2027-06-15", "2027-07-15", "2028-02-13")) {
@@ -125,6 +117,60 @@ public class PrEPOverdueQueryTest {
                         assertEquals("alice".equals(id) ? "180" : "30",
                                 row.getString(row.getColumnIndexOrThrow("days_dispenses_last_visit")));
                     }
+                }
+            }
+        } finally {
+            DateTimeUtils.setCurrentMillisSystem();
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", previous);
+        }
+    }
+
+    private KvpLibrary installRegisterLibrary() {
+        KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
+        KvpLibrary library = mock(KvpLibrary.class);
+        org.smartregister.Context context = mock(org.smartregister.Context.class);
+        when(context.applicationContext()).thenReturn(RuntimeEnvironment.getApplication());
+        when(library.context()).thenReturn(context);
+        VisitRepository visits = mock(VisitRepository.class);
+        when(visits.getReadableDatabase()).thenReturn(db);
+        when(library.visitRepository()).thenReturn(visits);
+        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", library);
+        return previous;
+    }
+
+    @Test
+    public void issue411UnsubmittedJanuaryDraftDoesNotReplaceJulySupplyOrAugustAppointment() throws Exception {
+        createEventSources();
+        enroll("refix");
+        enroll("older");
+        String profileUic = "qaMixDar20001";
+        db.execSQL("INSERT INTO ec_kvp_register VALUES ('refix', ?)", new Object[]{profileUic});
+        addRegisterColumns();
+        save("older", 1, "10-06-2027", "10-07-2027", "continuing", null, "30");
+        var july = payload("refix", "july", "17-07-2027", "continuing", "13-08-2027",
+                null, null, PrEPSavedFollowUp.INITIATION);
+        add(july.getJSONArray("obs"), "prep_days_supplied", "30");
+        local("refix", "july", "17-07-2027", 1, "continuing", "13-08-2027",
+                null, null, PrEPSavedFollowUp.INITIATION);
+        db.execSQL("UPDATE visits SET processed = 1, visit_json = ? WHERE visit_id = 'july'",
+                new Object[]{july.toString()});
+        local("refix", "draft", "10-01-2028", 0, "continuing", "09-02-2028",
+                null, null, PrEPSavedFollowUp.INITIATION);
+        KvpLibrary previous = installRegisterLibrary();
+        try {
+            for (String date : List.of("2027-08-14", "2028-01-11")) {
+                DateTimeUtils.setCurrentMillisFixed(Instant.parse(date + "T08:00:00Z").toEpochMilli());
+                LocalDate day = PrEPScreeningHivHistory.clinicDay();
+                List<String> tab = registerIds("", null, false, 3);
+                assertTrue(date, tab.contains("refix"));
+                String report = reportQuery(day, day);
+                assertEquals(date, List.of("refix", "older"), ids(report, "base_entity_id"));
+                try (Cursor row = db.rawQuery(report, null)) {
+                    assertTrue(row.moveToFirst());
+                    assertEquals(profileUic.toUpperCase(Locale.ROOT), row.getString(row.getColumnIndexOrThrow("uic_id")));
+                    assertEquals("17-07-2027", row.getString(row.getColumnIndexOrThrow("last_visit_date")));
+                    assertEquals("13-08-2027", row.getString(row.getColumnIndexOrThrow("most_recent_appointment_date")));
+                    assertEquals("30", row.getString(row.getColumnIndexOrThrow("days_dispenses_last_visit")));
                 }
             }
         } finally {
@@ -430,15 +476,7 @@ public class PrEPOverdueQueryTest {
         add(active.getJSONArray("obs"), "prep_ctc_enrolled", "no");
         db.execSQL("UPDATE visits SET visit_json = ? WHERE visit_id = 'active-stop'", new Object[]{active.toString()});
 
-        KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
-        KvpLibrary library = mock(KvpLibrary.class);
-        org.smartregister.Context context = mock(org.smartregister.Context.class);
-        when(context.applicationContext()).thenReturn(RuntimeEnvironment.getApplication());
-        when(library.context()).thenReturn(context);
-        VisitRepository visits = mock(VisitRepository.class);
-        when(visits.getReadableDatabase()).thenReturn(db);
-        when(library.visitRepository()).thenReturn(visits);
-        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", library);
+        KvpLibrary previous = installRegisterLibrary();
         DateTimeUtils.setCurrentMillisFixed(Instant.parse("2027-01-02T08:00:00Z").toEpochMilli());
         try {
             assertPositiveReadback("first", "not_initiated", "Not initiated", "Hajaanzishwa", true);
