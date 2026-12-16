@@ -76,6 +76,64 @@ public class PrEPOverdueQueryTest {
     }
 
     @Test
+    public void issue411OverdueTabMatchesReportAcrossClinicDatesAndLenBoundary() throws Exception {
+        createEventSources();
+        for (String id : List.of("sara", "alice", "neema", "ann", "judy", "bahati", "transfer", "returned")) {
+            enroll(id);
+            db.execSQL("INSERT INTO ec_kvp_register VALUES (?, ?)", new Object[]{id, id + "Uic"});
+        }
+        addRegisterColumns();
+        save("sara", 1, "01-12-2026", "30-12-2026", "continuing", null, "30");
+        save("ann", 1, "11-01-2027", "10-02-2027", "continuing", null, "30");
+        save("neema", 1, "10-05-2027", "09-06-2027", "continuing", null, "30");
+        var len = payload("alice", "injection", "13-12-2026", "continuing",
+                "11-06-2027", null, null, PrEPSavedFollowUp.INITIATION);
+        add(len.getJSONArray("obs"), "prep_drug_offered", "len");
+        add(len.getJSONArray("obs"), "prep_days_supplied", "180");
+        wire("PrEP Follow-up Visit", "injection", len);
+        for (String id : List.of("judy", "bahati", "transfer", "returned")) {
+            save(id, 1, "01-04-2027", "01-05-2027", "continuing", null, "30");
+        }
+        save("judy", 2, "02-05-2027", null, "discontinued_quit", "client_decision", null);
+        save("bahati", 2, "02-05-2027", null, "discontinued_quit", "hiv_positive", null);
+        save("returned", 2, "01-05-2027", null, "continuing", null, null);
+        db.execSQL("UPDATE ec_prep_register SET is_closed = 1 WHERE base_entity_id = 'transfer'");
+        KvpLibrary previous = ReflectionHelpers.getStaticField(KvpLibrary.class, "instance");
+        KvpLibrary library = mock(KvpLibrary.class);
+        org.smartregister.Context context = mock(org.smartregister.Context.class);
+        when(context.applicationContext()).thenReturn(RuntimeEnvironment.getApplication());
+        when(library.context()).thenReturn(context);
+        VisitRepository visits = mock(VisitRepository.class);
+        when(visits.getReadableDatabase()).thenReturn(db);
+        when(library.visitRepository()).thenReturn(visits);
+        ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", library);
+        try {
+            List<String> four = List.of("alice", "neema", "ann", "sara");
+            for (String date : List.of("2027-06-11", "2027-06-12", "2027-06-15", "2027-07-15", "2028-02-13")) {
+                DateTimeUtils.setCurrentMillisFixed(Instant.parse(date + "T08:00:00Z").toEpochMilli());
+                LocalDate day = PrEPScreeningHivHistory.clinicDay();
+                List<String> expected = date.equals("2027-06-11") ? four.subList(1, 4) : four;
+                List<String> tab = registerIds("", null, false, 3);
+                assertEquals(date, expected.size(), tab.size());
+                assertTrue(date + tab, tab.containsAll(expected));
+                String report = reportQuery(day, day);
+                assertEquals(date, expected, ids(report, "base_entity_id"));
+                try (Cursor row = db.rawQuery(report, null)) {
+                    while (row.moveToNext()) {
+                        String id = row.getString(row.getColumnIndexOrThrow("base_entity_id"));
+                        assertEquals(id.toUpperCase(Locale.ROOT) + "UIC", row.getString(row.getColumnIndexOrThrow("uic_id")));
+                        assertEquals("alice".equals(id) ? "180" : "30",
+                                row.getString(row.getColumnIndexOrThrow("days_dispenses_last_visit")));
+                    }
+                }
+            }
+        } finally {
+            DateTimeUtils.setCurrentMillisSystem();
+            ReflectionHelpers.setStaticField(KvpLibrary.class, "instance", previous);
+        }
+    }
+
+    @Test
     public void issue411StillOverdueIncludesPreviousMonthsNewestFirst() {
         for (String id : List.of("first", "second", "third", "fourth")) {
             enroll(id);
