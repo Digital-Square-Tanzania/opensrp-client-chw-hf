@@ -199,24 +199,21 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         boolean required = requiredFrom == null || !today.isBefore(requiredFrom);
         firstHivTestRequired = false;
         form.getJSONObject("global").put("prep_hiv_first_test_required", false);
-        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
-        JSONObject testing = getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING);
-        if (testing != null) {
-            // Native Form supplies the same localized required feedback throughout the window and later.
-            testing.getJSONObject("v_required").put("value", required);
-        }
         form.getJSONObject("global").put("prep_hiv_follow_up_timing", required ? "required" : "optional");
         if (!required) {
-            JSONObject note = getFieldJSONObject(fields, "prep_hiv_follow_up_optional");
-            if (note != null) {
-                note.put("text", note.getString("text").replace("{date}", requiredFrom.toString("dd-MM-yyyy")));
+            JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+            JSONArray options = getFieldJSONObject(fields, PrEPScreeningHivHistory.TESTING).getJSONArray("options");
+            for (int i = options.length() - 1; i >= 0; i--) {
+                if (!PrEPScreeningHivHistory.testDone(options.getJSONObject(i).getString("key"))) {
+                    options.remove(i);
+                }
             }
         }
     }
 
     static LocalDate nextHivTestDay(LocalDate started, LocalDate lastTest) {
         if (started != null && (lastTest == null || !lastTest.isAfter(started))) {
-            return started.plusDays(30);
+            return started.plusDays(28);
         }
         return lastTest == null ? null : lastTest.plusDays(90);
     }

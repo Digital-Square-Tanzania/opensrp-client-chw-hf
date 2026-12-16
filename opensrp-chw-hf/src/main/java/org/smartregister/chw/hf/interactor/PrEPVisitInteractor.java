@@ -968,6 +968,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                             clientId, selected.getVisitId(), now.getTime(), context);
                 }
             }
+            if ("optional".equals(global.optString("prep_hiv_follow_up_timing"))) {
+                PrEPScreeningHivHistory.prepareOptionalTest(launch, saved);
+            }
             PrEPScreeningKidneyTreatment.prepare(launch, true, repository, clientId,
                     selected == null ? null : selected.getVisitId(), selected == null ? null : selected.getFormSubmissionId(),
                     now.getTime(), screeningDetails.get(PrEPScreeningKidneyTreatment.FIELD),
@@ -981,8 +984,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
                 // The first-Screening HTS rule also applies to a verified New Visit Type on an older draft.
                 Calendar facilityDay = PrEPOtherServicesCodedReferralPrefill.referralDay(serviceDay.getTime());
-                launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, facilityDay,
-                        repository, context, allowOrdinarySuggestions, completedBiomedical);
+                if (!"optional".equals(global.optString("prep_hiv_follow_up_timing"))) {
+                    launch = PrEPScreeningHtsPrefill.withSuggestion(launch, selected, saved, clientId, facilityDay,
+                            repository, context, allowOrdinarySuggestions, completedBiomedical);
+                }
                 if (allowOrdinarySuggestions) {
                     launch = PrEPScreeningStiEducationPrefill.withSuggestion(launch, selected, saved, clientId,
                             serviceDay, repository, context);

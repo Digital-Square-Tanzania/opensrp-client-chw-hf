@@ -10,9 +10,9 @@ import static org.junit.Assert.assertTrue;
 
 public class PrEPRequiredHivTest {
     @Test
-    public void firstFollowUpIsDueAtThirtyDaysAndSubsequentTestingAtNinety() {
+    public void firstFollowUpIsDueAtTwentyEightDaysAndSubsequentTestingAtNinety() {
         LocalDate start = LocalDate.parse("2026-12-12");
-        assertEquals(LocalDate.parse("2027-01-11"), PrEPScreeningActionHelper.nextHivTestDay(start, start));
+        assertEquals(LocalDate.parse("2027-01-09"), PrEPScreeningActionHelper.nextHivTestDay(start, start));
         LocalDate followUp = LocalDate.parse("2027-01-11");
         assertEquals(LocalDate.parse("2027-04-11"),
                 PrEPScreeningActionHelper.nextHivTestDay(start, followUp));
