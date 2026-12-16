@@ -10,11 +10,16 @@ clients AS (
     FROM ec_kvp_register r JOIN ec_family_member m ON m.base_entity_id = r.id CROSS JOIN period p
     WHERE date(m.dob) <= p.age_day
 ),
+-- Synced services may have no local visit. Exclude only the matching pending submission.
+pending_visits AS MATERIALIZED (
+    SELECT base_entity_id AS client, form_submission_id AS submission FROM visits WHERE processed = 0
+),
 biomedical AS (
     SELECT b.*,
            substr(b.kvp_visit_date, 7, 4) || '-' || substr(b.kvp_visit_date, 4, 2)
              || '-' || substr(b.kvp_visit_date, 1, 2) AS service_day
     FROM ec_kvp_bio_medical_services b
+    WHERE NOT EXISTS (SELECT 1 FROM pending_visits v WHERE v.client = b.entity_id AND v.submission = b.base_entity_id)
 ),
 registrations AS (
     -- A documented enrollment date wins, even when an older visit was processed later.
@@ -31,6 +36,7 @@ structural AS (
              || '-' || substr(s.kvp_visit_date, 1, 2) AS service_day
     FROM ec_kvp_structural_services s
     WHERE glob('??-??-????', s.kvp_visit_date)
+      AND NOT EXISTS (SELECT 1 FROM pending_visits v WHERE v.client = s.entity_id AND v.submission = s.base_entity_id)
 ),
 prep_history AS (
     SELECT f.base_entity_id, f.entity_id, f.prep_status, f.visit_type, f.prep_drug_offered,
@@ -40,8 +46,7 @@ prep_history AS (
     FROM ec_prep_followup f
     WHERE glob('??-??-????', f.kvp_visit_date) AND date(service_day, '+0 days') = service_day
       -- Apply the processing gate before a draft can count or supersede a processed visit.
-      AND NOT EXISTS (SELECT 1 FROM visits pending WHERE pending.form_submission_id = f.base_entity_id
-                      AND pending.base_entity_id = f.entity_id AND pending.processed = 0)
+      AND NOT EXISTS (SELECT 1 FROM pending_visits v WHERE v.client = f.entity_id AND v.submission = f.base_entity_id)
 ),
 prep AS (
     SELECT h.* FROM current_prep_history h CROSS JOIN period p
@@ -195,6 +200,7 @@ restart_supplies AS (
     FROM current_prep_history h JOIN prep_decisions a USING (entity_id, base_entity_id)
     WHERE a.status = 're_start' AND a.status = h.prep_status AND a.visit_type = h.visit_type
       AND a.drug = 'tdf_ftc' AND a.drug = h.prep_drug_offered AND (a.no_supply IS NULL OR a.no_supply <> 'yes')
+      AND coalesce(a.hiv_result, '') <> 'positive'
       AND glob('[0-9]*', a.pills) AND NOT glob('*[^0-9]*', a.pills) AND CAST(a.pills AS INTEGER) > 0
       AND NOT EXISTS (SELECT 1 FROM prep_answers r WHERE r.entity_id = h.entity_id
             AND r.base_entity_id = h.base_entity_id AND r.field IN ('prep_dispensing_date','prep_days_supplied'))
@@ -360,7 +366,9 @@ prevention AS (
                AND trim(s.gbv_screening) NOT IN ('','not_assessed','not_screened'))
       + EXISTS(SELECT 1 FROM ec_kvp_behavioral_services e
                WHERE e.entity_id = b.entity_id AND e.kvp_visit_date = b.kvp_visit_date
-               AND CAST(e.iec_sbcc_materials AS INTEGER) > 0) AS services
+               AND CAST(e.iec_sbcc_materials AS INTEGER) > 0
+               AND NOT EXISTS (SELECT 1 FROM pending_visits v
+                               WHERE v.client = e.entity_id AND v.submission = e.base_entity_id)) AS services
     FROM biomedical b
     LEFT JOIN (SELECT entity_id, service_day, max(sti IN ('positive','negative')) AS sti,
                       max(hbv = 'yes' OR hcv = 'yes') AS hepatitis

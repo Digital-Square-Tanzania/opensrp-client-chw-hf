@@ -108,8 +108,10 @@ public class KvpLateMonthlyReportTest {
                 + " hep_b_testing TEXT, hep_c_testing TEXT, family_planning_service TEXT, tb_screening TEXT,"
                 + " number_of_female_condoms_issued TEXT, number_of_male_condoms_issued TEXT, ctc_services TEXT,"
                 + " tested_hiv TEXT, hiv_status TEXT, kits_distributed TEXT, mat_provided TEXT, pep_provision TEXT)");
-        sqlite.execSQL("CREATE TABLE ec_kvp_structural_services (entity_id TEXT, kvp_visit_date TEXT, gbv_screening TEXT)");
-        sqlite.execSQL("CREATE TABLE ec_kvp_behavioral_services (entity_id TEXT, iec_sbcc_materials TEXT, kvp_visit_date TEXT)");
+        sqlite.execSQL("CREATE TABLE ec_kvp_structural_services (base_entity_id TEXT, entity_id TEXT,"
+                + " kvp_visit_date TEXT, gbv_screening TEXT)");
+        sqlite.execSQL("CREATE TABLE ec_kvp_behavioral_services (base_entity_id TEXT, entity_id TEXT,"
+                + " iec_sbcc_materials TEXT, kvp_visit_date TEXT)");
         sqlite.execSQL("CREATE TABLE ec_kvp_other_services (entity_id TEXT, other_services_referrals_provided TEXT)");
         sqlite.execSQL("CREATE TABLE visits (visit_id TEXT PRIMARY KEY, base_entity_id TEXT, form_submission_id TEXT,"
                 + " visit_type TEXT, visit_date INTEGER, processed INTEGER, pre_processed TEXT)");
@@ -531,6 +533,51 @@ public class KvpLateMonthlyReportTest {
     }
 
     @Test
+    public void issue410OnlyProcessedMarpServicesContributeToThePackage() throws Exception {
+        LocalDate june = new LocalDate(2027, 6, 1);
+        bandClient("client", "agyw", "Female", "21");
+        sqlite.execSQL("INSERT INTO ec_kvp_bio_medical_services (base_entity_id, entity_id, kvp_visit_date,"
+                + " tested_hiv, hiv_status, sti_screening, hep_b_testing, hep_c_testing)"
+                + " VALUES ('bio','client','15-06-2027','yes','negative','negative','yes','yes')");
+        sqlite.execSQL("INSERT INTO ec_kvp_structural_services VALUES ('struct','client','15-06-2027','case_reported')");
+        sqlite.execSQL("INSERT INTO ec_kvp_behavioral_services VALUES ('beh','client','1','15-06-2027')");
+        sqlite.execSQL("INSERT INTO visits VALUES"
+                + " ('1','client','bio','KVP Bio Medical Service Visit',0,0,''),"
+                + " ('2','client','struct','KVP Structural Service Visit',0,0,''),"
+                + " ('3','client','beh','KVP Behavioral Service Visit',0,0,'')");
+        JSONObject drafts = report(june);
+        for (String key : List.of("minimum-package", "sti", "hbv", "hcv")) {
+            assertEquals(key, 0, drafts.optInt(key + "|total"));
+        }
+        sqlite.execSQL("UPDATE visits SET processed = 1 WHERE visit_id = '1'");
+        JSONObject biomedical = report(june);
+        for (String key : List.of("sti", "hbv", "hcv")) {
+            assertEquals(key, 1, biomedical.optInt(key + "|agyw|KE|20-24"));
+        }
+        assertEquals(0, biomedical.optInt("minimum-package|total"));
+        assertEquals(0, biomedical.optInt("gbv|total"));
+        sqlite.execSQL("UPDATE visits SET processed = 1 WHERE visit_id = '2'");
+        assertEquals(0, report(june).optInt("minimum-package|total"));
+        sqlite.execSQL("UPDATE visits SET processed = 1 WHERE visit_id = '3'");
+        assertEquals(1, report(june).optInt("minimum-package|total"));
+    }
+
+    @Test
+    public void issue410LegacyOralRestartWithPositiveResultIsNotDispensing() throws Exception {
+        for (String result : List.of("positive", "negative")) {
+            bandClient(result, "miners", "Male", "34");
+            prepProjection(result, result, "15-06-2027", "re_start", "returning_client", "tdf_ftc");
+            codedEvent(result, result, "PrEP Follow-up Visit", null, "visit_type", "returning_client",
+                    "prep_hiv_testing", "tested_received_results", "prep_hiv_result", result, "prep_status", "re_start",
+                    "prep_drug_offered", "tdf_ftc", "prep_pills_number", "30");
+        }
+        JSONObject june = report(new LocalDate(2027, 6, 1));
+        assertEquals(2, june.optInt("prep-assessed|total"));
+        assertEquals(1, june.optInt("prep-continuing|total"));
+        assertEquals(1, june.optInt("oral-continuing|total"));
+    }
+
+    @Test
     public void issue410ProcessedReturningScreeningsAndNoSupply() throws Exception {
         for (String id : List.of("late", "baseline", "january")) {
             String state = "late".equals(id) ? "continuing" : "discontinued_quit";
@@ -642,7 +689,7 @@ public class KvpLateMonthlyReportTest {
         decemberBiomedical("miner-second", "miner", "31-12-2026");
         decemberBiomedical("without-other", "missing-companion", "31-12-2026");
         sqlite.execSQL("UPDATE ec_kvp_bio_medical_services SET tb_screening = 'not_presumptive', kits_distributed = 'yes'");
-        sqlite.execSQL("INSERT INTO ec_kvp_behavioral_services VALUES"
+        sqlite.execSQL("INSERT INTO ec_kvp_behavioral_services (entity_id, iec_sbcc_materials, kvp_visit_date) VALUES"
                 + " ('miner','4','31-12-2026'),('missing-companion','4','30-12-2026')");
         bandClient("no-test", "miners", "Female", "25");
         decemberBiomedical("no-test", "no-test", "31-12-2026");
