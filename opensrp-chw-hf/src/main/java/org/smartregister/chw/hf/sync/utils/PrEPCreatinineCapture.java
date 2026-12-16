@@ -284,15 +284,9 @@ public final class PrEPCreatinineCapture {
         String mode = global.optString(PENDING_MODE);
         String request = answer(card, PrEPCreatinineReuse.REQUEST);
         boolean reuse = "no".equals(request) && answer(card, PrEPCreatinineReuse.REUSED) != null;
-        boolean clinicianCollection = "yes".equals(request) && !global.optString("prep_crcl_prior_revision").isEmpty();
         boolean single = "single".equals(mode);
         String tested = answer(card, TESTED);
-        if (clinicianCollection && mode.isEmpty()) {
-            tested = "yes";
-            changed.add(TESTED);
-            card.getObs().removeIf(obs -> TESTED.equals(obs.getFormSubmissionField()));
-            addCoded(card, TESTED, tested);
-        } else if (reuse) {
+        if (reuse) {
             changed.addAll(List.of(TESTED, "crcl_test_date", "crcl_results"));
             card.getObs().removeIf(obs -> List.of(TESTED, "crcl_test_date", "crcl_results")
                     .contains(obs.getFormSubmissionField()));
