@@ -139,8 +139,11 @@ public class MarpBehavioralServiceTest {
             when(fixture.visits.getVisits(client, Constants.EVENT_TYPE.KVP_BIO_MEDICAL_SERVICE_VISIT))
                     .thenReturn(List.of(biomedical(client, new Date(), MarpPregnancyStatus.PREGNANT),
                             biomedical(client, saved.getDate(), MarpPregnancyStatus.NEITHER)));
+            String original = saved.getPreProcessedJson();
             fixture.openCard(client, saved.getVisitId(), Locale.ENGLISH);
             assertEducationTopics(fixture.action(), true);
+            assertEquals(original, saved.getPreProcessedJson());
+            verify(fixture.visits, never()).addVisit(any(Visit.class));
         }
     }
 

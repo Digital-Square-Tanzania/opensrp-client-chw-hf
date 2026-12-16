@@ -141,6 +141,27 @@ public class MarpHealthEducationFormActivityTest {
     }
 
     @Test
+    public void nonPregnantWomanReopeningEducationSeesCaCxButNoVmmc() throws Exception {
+        Map<String, List<VisitDetail>> previous = Map.of(TOPICS, detail("sti"), MODES + "sti", detail("leaflets"));
+        for (String language : List.of("en", "sw")) {
+            KvpHealthEducationHelper helper = new KvpHealthEducationHelper(
+                    new MarpServiceEligibility("Female", MarpPregnancyStatus.NEITHER, "negative"));
+            try (ActivityController<MarpHealthEducationFormActivity> controller = open(language, helper, previous)) {
+                MarpHealthEducationFormActivity form = controller.get();
+                CheckBox cacx = option(field(form, TOPICS), "cacx");
+                assertNotNull(cacx);
+                assertTrue(cacx.isShown() && cacx.isEnabled());
+                assertFalse(cacx.isChecked());
+                assertNull(option(field(form, TOPICS), "vmmc"));
+                assertNull(field(form, MODES + "vmmc"));
+                assertNull(field(form, MODE_OTHER + "vmmc"));
+                assertTrue(option(field(form, TOPICS), "sti").isChecked());
+                assertTrue(option(field(form, MODES + "sti"), "leaflets").isChecked());
+            }
+        }
+    }
+
+    @Test
     public void pregnantClientHasNoCaCxOrDeliveryControlsWhenReopeningEducation() throws Exception {
         Map<String, List<VisitDetail>> previous = Map.of(TOPICS, detail("sti"), MODES + "sti", detail("leaflets"));
         for (String language : List.of("en", "sw")) {
