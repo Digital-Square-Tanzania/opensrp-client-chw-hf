@@ -30,6 +30,7 @@ public final class PrEPScreeningHivHistory {
     public static final String ACTUAL_TEST_DATE = "prep_hiv_actual_test_date";
     private static final String EDITABLE_ACTUAL_DATE = "prep_hiv_editable_actual_date";
     private static final String SAVED_SOURCE = "prep_hiv_saved_source";
+    private static final String DONE_TODAY = "prep_hiv_test_done_today";
     private static final String RECEIVED_RESULTS = "tested_received_results";
 
     private static final String ENCOUNTER = Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT;
@@ -100,6 +101,26 @@ public final class PrEPScreeningHivHistory {
         return launch;
     }
 
+    public static boolean testDone(String testing) {
+        return RECEIVED_RESULTS.equals(testing) || "refused_results".equals(testing);
+    }
+
+    public static void prepareOptionalTest(JSONObject form, Event selected) throws JSONException {
+        // Only an answer from this exact draft may reopen the optional testing questions.
+        String done = selected == null ? null : value(selected, DONE_TODAY);
+        JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
+        CoreJsonFormUtils.getFieldJSONObject(fields, DONE_TODAY).put("value", done);
+        if (!"yes".equals(done)) {
+            for (String key : new String[]{TESTING, RESULT, RESULT_SOURCE, TEST_DATE, ACTUAL_TEST_DATE,
+                    "prep_ctc_enrolled", "prep_ctc_id"}) {
+                JSONObject field = CoreJsonFormUtils.getFieldJSONObject(fields, key);
+                if (field != null) {
+                    field.remove("value");
+                }
+            }
+        }
+    }
+
     public static void prepareActualDate(JSONObject form, Event saved, LocalDate clinicDay) throws JSONException {
         JSONObject global = form.getJSONObject("global").put(EDITABLE_ACTUAL_DATE, true);
         JSONArray fields = form.getJSONObject("step1").getJSONArray("fields");
@@ -135,9 +156,18 @@ public final class PrEPScreeningHivHistory {
         JSONObject prepared = new JSONObject(preparedForm);
         JSONObject global = prepared.getJSONObject("global");
         JSONObject saved = new JSONObject(savedForm);
+        boolean optional = "optional".equals(global.optString("prep_hiv_follow_up_timing"));
+        boolean skipped = optional && "no".equals(CoreJsonFormUtils.getValue(saved, DONE_TODAY));
+        if (optional && !skipped && (!"yes".equals(CoreJsonFormUtils.getValue(saved, DONE_TODAY))
+                || !testDone(CoreJsonFormUtils.getValue(saved, TESTING)))) {
+            throw new JSONException("Missing or inconsistent optional HIV testing answer");
+        }
         String date = CoreJsonFormUtils.getValue(saved, TEST_DATE);
         String result = CoreJsonFormUtils.getValue(saved, RESULT);
-        boolean hasResult = RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && isResult(result);
+        boolean hasResult = !skipped && RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && isResult(result);
+        if (optional && !skipped && RECEIVED_RESULTS.equals(CoreJsonFormUtils.getValue(saved, TESTING)) && !hasResult) {
+            throw new JSONException("An HIV result is required for a completed test");
+        }
         boolean marpSuggestion = PrEPScreeningHtsPrefill.hasMarpSuggestion(prepared);
         boolean asksSource = marpSuggestion || global.optBoolean(SAVED_SOURCE);
         String source = CoreJsonFormUtils.getValue(saved, RESULT_SOURCE);
@@ -156,6 +186,10 @@ public final class PrEPScreeningHivHistory {
             String key = fields.getJSONObject(i).optString("key");
             if (hasResult && "positive".equals(result) && global.optBoolean("prep_part18_ordinary_screening")
                     && !key.startsWith("prep_hiv_") && !key.startsWith("prep_ctc_") && !"should_initiate".equals(key)) {
+                fields.remove(i);
+            } else if (optional && (skipped && TESTING.equals(key)
+                    || !hasResult && (RESULT.equals(key) || ACTUAL_TEST_DATE.equals(key))
+                    || (!hasResult || !"positive".equals(result)) && key.startsWith("prep_ctc_"))) {
                 fields.remove(i);
             } else if (shouldRemoveSavedField(key, hasResult, asksSource)) {
                 fields.remove(i);

@@ -28,10 +28,17 @@ condition: "global_prep_hiv_follow_up_timing == 'required'"
 actions:
   - "isRelevant = true"
 ---
-name: step1_prep_hiv_follow_up_optional
-description: show the optional HIV testing prompt before the required window
+name: step1_prep_hiv_test_done_today
+description: Ask about testing only before the required window
 priority: 1
 condition: "global_prep_hiv_follow_up_timing == 'optional'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_hiv_testing
+description: Ask for the testing outcome when due or explicitly tested today
+priority: 1
+condition: "global_prep_hiv_follow_up_timing != 'optional' || step1_prep_hiv_test_done_today == 'yes'"
 actions:
   - "isRelevant = true"
 ---

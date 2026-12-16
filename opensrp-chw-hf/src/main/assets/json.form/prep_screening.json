@@ -123,13 +123,33 @@
         }
       },
       {
-        "key": "prep_hiv_follow_up_optional",
+        "key": "prep_hiv_test_done_today",
         "openmrs_entity_parent": "",
-        "openmrs_entity": "",
-        "openmrs_entity_id": "",
-        "type": "toaster_notes",
-        "text": "{{prep_hiv_follow_up_optional}}",
-        "toaster_type": "info",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_hiv_test_done_today",
+        "type": "native_radio",
+        "label": "{{prep_hiv_test_done_today}}",
+        "text_color": "#000000",
+        "options": [
+          {
+            "key": "yes",
+            "text": "{{prep_hiv_yes}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "yes"
+          },
+          {
+            "key": "no",
+            "text": "{{prep_hiv_no}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "no"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_hiv_answer_required}}"
+        },
         "relevance": {
           "rules-engine": {
             "ex-rules": {
@@ -211,6 +231,13 @@
         "v_required": {
           "value": "true",
           "err": "{{prep_hiv_answer_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_screening_relevance.yml"
+            }
+          }
         }
       },
       {

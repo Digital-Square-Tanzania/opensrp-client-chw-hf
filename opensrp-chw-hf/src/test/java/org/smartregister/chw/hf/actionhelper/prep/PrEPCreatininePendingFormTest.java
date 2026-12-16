@@ -1582,21 +1582,111 @@ public class PrEPCreatininePendingFormTest {
     }
 
     @Test
-    public void optionalDeclineStillAllowsOrdinaryStop() throws Exception {
+    public void issue395OptionalNegativeSavesNewTestDateAndReopensThisVisitOnly() throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(1), today.plusDays(29));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("optional-negative", "returning_client"), "returning_client", "en")) {
+            fillScreeningForHivTest(screening.form());
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "prep_hiv_test_done_today"));
+            assertEquals("negative", answer(saved, "prep_hiv_result"));
+            assertEquals(today.toString("dd-MM-yyyy"), answer(saved, "prep_hiv_test_date"));
+            try (Screening reopened = launch(saved, "returning_client", "en")) {
+                assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_test_done_today", "yes").isChecked());
+                assertTrue(widget(reopened.form(), RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            }
+        }
+    }
+
+    @Test
+    public void issue395OptionalPositiveEndsAfterCtc() throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(1), today.plusDays(29));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("optional-positive", "returning_client"), "returning_client", "en")) {
+            var form = screening.form();
+            select(form, "prep_hiv_test_done_today", "yes");
+            select(form, "prep_hiv_testing", "tested_received_results");
+            select(form, "prep_hiv_result", "positive");
+            PrEPPreferredTypeFormTest.chooseDate(form, "prep_hiv_actual_test_date", java.time.LocalDate.parse(today.toString()));
+            select(form, "prep_ctc_enrolled", "no");
+            assertFalse(widget(form, RadioButton.class, "diabetes_screening", "not_screened").isShown());
+            Visit saved = screening.save();
+            assertEquals("positive", answer(saved, "prep_hiv_result"));
+            assertEquals("no", answer(saved, "prep_ctc_enrolled"));
+            assertScreeningOnlyActions(screening, false);
+        }
+    }
+
+    @Test
+    public void issue395DayNinetyRequiresAllFourTestingChoices() throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(90), today.minusDays(60));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("required-ninety", "returning_client"), "returning_client", "en")) {
+            var form = screening.form();
+            assertTrue(visibleText(form, "HIV testing is required today."));
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_test_done_today", "yes").isShown());
+            assertEquals(4, field(form.getmJSONObject(), "prep_hiv_testing").getJSONArray("options").length());
+        }
+    }
+
+    @Test
+    public void issue395OptionalTestStartsBlankAndCanRecordRefusedResults() throws Exception {
+        addSavedFollowUpColumns();
+        var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
+        seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
+        clock(Instant.now().toString());
+        try (Screening screening = launch(draft("optional-refused", "returning_client"), "returning_client", "sw")) {
+            var form = screening.form();
+            assertTrue(visibleText(form, "Je, kipimo cha VVU kimefanyika leo?"));
+            assertFalse(visibleText(form, "Kitahitajika kuanzia"));
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_test_done_today", "yes").isChecked());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_test_done_today", "no").isChecked());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown());
+            assertFalse(widget(form, RadioButton.class, "prep_hiv_result", "negative").isChecked());
+            select(form, "prep_hiv_test_done_today", "yes");
+            var choices = field(form.getmJSONObject(), "prep_hiv_testing").getJSONArray("options");
+            assertEquals(2, choices.length());
+            assertNotNull(getFieldJSONObject(choices, "tested_received_results"));
+            assertNotNull(getFieldJSONObject(choices, "refused_results"));
+            fillScreeningForHivTest(form);
+            select(form, "prep_hiv_testing", "refused_results");
+            Visit saved = screening.save();
+            assertEquals("yes", answer(saved, "should_initiate"));
+            assertEquals("refused_results", answer(saved, "prep_hiv_testing"));
+            assertNull(answer(saved, "prep_hiv_result"));
+            assertNull(answer(saved, "prep_hiv_test_date"));
+            assertNull(answer(saved, "prep_ctc_enrolled"));
+        }
+    }
+
+    @Test
+    public void issue395OptionalNoClearsTestAndStillAllowsOrdinaryStop() throws Exception {
         addSavedFollowUpColumns();
         var today = PrEPScreeningHivHistory.clinicDay(Instant.now().toEpochMilli());
         seedPriorOralSupply(today.minusDays(20), today.plusDays(10));
         clock(Instant.now().toString());
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         try (Screening screening = launch(draft("optional-hiv-ui", "returning_client"), "returning_client", "en")) {
+            assertTrue(visibleText(screening.form(), "Was an HIV test done today?"));
+            select(screening.form(), "prep_hiv_test_done_today", "yes");
             fillScreeningForHivTest(screening.form());
-            select(screening.form(), "prep_hiv_testing", "not_tested");
+            select(screening.form(), "prep_hiv_test_done_today", "no");
+            assertFalse(widget(screening.form(), RadioButton.class, "prep_hiv_result", "negative").isShown());
             assertFalse(visibleText(screening.form(), "Not eligible: HIV test is required at this visit"));
             Visit saved = screening.save();
             assertNull(GSON.fromJson(saved.getJson(), Event.class).getDetails()
                     .get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
             Visit stopped = saveOrdinaryStop(screening);
-            assertEquals("not_tested", answer(stopped, "prep_hiv_testing"));
+            assertNull(answer(stopped, "prep_hiv_testing"));
+            assertNull(answer(stopped, "prep_hiv_result"));
+            assertNull(answer(stopped, "prep_hiv_test_date"));
+            assertEquals("yes", answer(saved, "should_initiate"));
             assertEquals("discontinued_quit", answer(stopped, "prep_status"));
         }
     }
@@ -1609,8 +1699,11 @@ public class PrEPCreatininePendingFormTest {
         DateTimeUtils.setCurrentMillisProvider(() -> Instant.now().toEpochMilli());
         Visit decline;
         try (Screening screening = launch(draft("correct-decline-ui", "returning_client"), "returning_client", language)) {
+            assertTrue(visibleText(screening.form(), "Was an HIV test done today?"));
+            select(screening.form(), "prep_hiv_test_done_today", "yes");
             fillScreeningForHivTest(screening.form());
-            select(screening.form(), "prep_hiv_testing", "not_tested");
+            select(screening.form(), "prep_hiv_test_done_today", "no");
+            assertFalse(widget(screening.form(), RadioButton.class, "prep_hiv_result", "negative").isShown());
             decline = screening.save();
             assertScreeningOnlyActions(screening, true);
         }
@@ -4865,6 +4958,10 @@ public class PrEPCreatininePendingFormTest {
     }
 
     private static void answerNegativeHivTest(KvpJsonWizardFormActivity form) {
+        RadioButton tested = widget(form, RadioButton.class, "prep_hiv_test_done_today", "yes");
+        if (tested.isShown() && !tested.isChecked()) {
+            select(form, "prep_hiv_test_done_today", "yes");
+        }
         if (widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown()) {
             select(form, "prep_hiv_testing", "tested_received_results");
         }
