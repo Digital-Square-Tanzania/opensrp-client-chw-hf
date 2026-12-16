@@ -547,6 +547,10 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 JSONObject field = fields.getJSONObject(i);
                 String key = field.optString("key");
                 hasAppointmentField |= PrEPHistoryAnswers.APPOINTMENT.equals(key);
+                // Corrections preserve earlier observations, including specimen evidence, for other views.
+                if (answers.hiddenByPositiveResult(form, key)) {
+                    continue;
+                }
                 if (renderSpecialHistoryField(key, form, answers, evidence, context, layout, captions)) {
                     continue;
                 }

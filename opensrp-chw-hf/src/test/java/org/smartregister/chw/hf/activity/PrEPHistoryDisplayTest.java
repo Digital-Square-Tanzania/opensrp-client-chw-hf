@@ -154,6 +154,31 @@ public class PrEPHistoryDisplayTest {
     }
 
     @Test
+    public void issue394PositiveCorrectionOnlyShowsHivAndCtcInScreening() throws Exception {
+        Visit corrected = seed("corrected-positive", VISIT_TIME,
+                observation("prep_hiv_testing", "tested_received_results"),
+                observation("prep_hiv_result", "positive"), observation("prep_ctc_enrolled", "no"),
+                observation("prep_hiv_actual_test_date", "2028-06-17"),
+                observation("diabetes_screening", "not_screened"), observation("hypertension_screening", "not_screened"),
+                observation("client_weight", "60"), observation("prep_known_kidney_disease", "no"),
+                observation("nephrotoxic_drugs", "yes"), observation("tested_hbv", "no"),
+                observation("tested_hcv", "no"), observation("tested_crcl", "no"));
+        when(visits.getVisits(CLIENT, PrEP_FOLLOWUP_VISIT)).thenReturn(List.of(corrected));
+        String original = corrected.getJson();
+        for (String language : List.of("en", "sw")) {
+            new AllSharedPreferences(PreferenceManager.getDefaultSharedPreferences(RuntimeEnvironment.getApplication()))
+                    .saveLanguagePreference(language);
+            PrEPPreferenceHistoryTest.HistoryActivity history = openHistory();
+            LinearLayout cards = history.renderView(history.loaded)
+                    .findViewById(org.smartregister.chw.core.R.id.linearLayoutHealthFacilityVisitDetails);
+            List<String> rows = details(cards.getChildAt(0));
+            assertTrue(rows.toString(), rows.stream().anyMatch(row -> row.endsWith("\n17-06-2028")));
+            assertEquals(rows.toString(), 4, rows.stream().filter(row -> row.contains("\n")).count());
+            assertEquals(original, corrected.getJson());
+        }
+    }
+
+    @Test
     public void issue385ReadsStoredOutOfRangeBloodPressureWithoutChangingIt() throws Exception {
         Visit stored = seed("historical-blood-pressure", VISIT_TIME, observation(STATUS, "continuing"),
                 observation("hypertension_screening", "screened"),

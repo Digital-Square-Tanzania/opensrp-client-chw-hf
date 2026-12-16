@@ -159,10 +159,18 @@ final class PrEPHistoryAnswers {
         }
     }
 
+    private boolean confirmedPositive() {
+        return (!legacy || verifiedLegacyHiv) && "tested_received_results".equals(answer(HIV_TESTING))
+                && "positive".equals(answer(HIV_RESULT));
+    }
+
     boolean hivEndsVisit() {
-        return (!legacy || verifiedLegacyHiv) && ("tested_received_results".equals(answer(HIV_TESTING))
-                && "positive".equals(answer(HIV_RESULT))
-                || "yes".equals(metadata.optString(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED)));
+        return confirmedPositive() || (!legacy || verifiedLegacyHiv)
+                && "yes".equals(metadata.optString(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
+    }
+
+    boolean hiddenByPositiveResult(String form, String field) {
+        return SCREENING.equals(form) && !isHivField(field) && confirmedPositive();
     }
 
     boolean includesOtherServices() {
