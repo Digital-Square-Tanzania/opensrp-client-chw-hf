@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.interactor.LinkedMarpAnswers;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.ENCOUNTER_TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.FIELDS;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.IS_VISIBLE;
@@ -128,7 +129,19 @@ public class KvpJsonWizardFormActivity extends FamilyWizardFormActivity {
         super.onCreate(savedInstanceState);
         restoredFormState = null;
         if (isPrEPVisitForm()) {
+            getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(this::applyMarpLocks);
             resetFocus();
+        }
+    }
+
+    private void applyMarpLocks() {
+        JSONObject step = getStep(STEP1);
+        JSONArray fields = step == null ? null : step.optJSONArray(FIELDS);
+        for (int index = 0; fields != null && index < fields.length(); index++) {
+            JSONObject field = fields.optJSONObject(index);
+            if (field != null && field.optBoolean(LinkedMarpAnswers.LOCK)) {
+                LinkedMarpAnswers.lock(getFormDataView(STEP1 + ":" + field.optString("key")));
+            }
         }
     }
 

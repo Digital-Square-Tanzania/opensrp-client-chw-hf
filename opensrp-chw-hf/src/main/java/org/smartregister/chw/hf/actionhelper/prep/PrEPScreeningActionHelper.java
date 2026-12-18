@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.actionhelper.prep;
 
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPExternalHistory;
 import static org.smartregister.util.JsonFormUtils.getFieldJSONObject;
 
 import android.content.Context;
@@ -172,9 +173,10 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
         if (types == null || types.size() != 1) {
             return;
         }
+        PrEPExternalHistory external = PrEPExternalHistory.fromDetails(details);
         VisitDetail type = types.get(0);
         if (type == null || !PrEPScreeningPriorSupply.VISIT_TYPE.equals(type.getVisitKey())
-                || !PrEPScreeningPriorSupply.FOLLOW_UP.equals(type.getDetails())
+                || (external == null && !PrEPScreeningPriorSupply.FOLLOW_UP.equals(type.getDetails()))
                 || !selectedVisitId.equals(type.getVisitId())
                 || (type.getBaseEntityId() != null && !baseEntityId.equals(type.getBaseEntityId()))) {
             return;
@@ -193,7 +195,9 @@ public class PrEPScreeningActionHelper implements BaseKvpVisitAction.KvpVisitAct
             boolean restart = PrEPScreeningPriorSupply.read(visits.getReadableDatabase(), baseEntityId,
                     selectedVisitId, selectedSubmissionId, now.getTime(), DateTimeZone.forID("Africa/Dar_es_Salaam"))
                     .requiresLenRestart(today);
-            requiredFrom = restart ? today : nextHivTestDay(saved.firstStartDay, saved.latestTestDay);
+            if (external != null) restart |= external.restartOnly(today);
+            requiredFrom = restart ? today : nextHivTestDay(external == null ? saved.firstStartDay : external.start,
+                    saved.latestTestDay);
         } catch (RuntimeException e) {
             Timber.w("Could not verify previous PrEP HIV testing (%s)", e.getClass().getSimpleName());
             return;

@@ -95,7 +95,7 @@ final class PrEPOtherServicesCodedReferralPrefill {
         return true;
     }
 
-    private static Visit latestSubmittedCard(List<Visit> visits, String clientId, String type, Calendar serviceDay) {
+    static Visit latestSubmittedCard(List<Visit> visits, String clientId, String type, Calendar serviceDay) {
         Visit latest = null;
         Date latestSave = null;
         boolean tied = false;

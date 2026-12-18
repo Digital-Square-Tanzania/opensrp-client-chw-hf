@@ -53,6 +53,21 @@ public class MarpPrepRegistrationReadbackTest {
     private static final Calendar TODAY = day(26, 9, 0);
 
     @Test
+    public void latestLinkedPregnancyWinsWithoutReusingAnEarlierScreening() {
+        Event bio = new Event().withEventDate(day(26, 8, 0).getTime());
+        bio.addObs(new org.smartregister.clientandeventmodel.Obs().withFormSubmissionField("pregnancy_breastfeeding_status")
+                .withValues(java.util.Collections.singletonList("pregnant")));
+        Event registration = new Event().withEventDate(day(26, 7, 0).getTime());
+        registration.addObs(new org.smartregister.clientandeventmodel.Obs().withFormSubmissionField("is_breastfeeding")
+                .withValues(java.util.Collections.singletonList("yes")));
+        assertEquals("pregnant", MarpPrepRegistrationReadback.latestStatus(TODAY, bio, registration));
+        registration.setDateEdited(day(26, 10, 0).getTime());
+        assertEquals("breastfeeding", MarpPrepRegistrationReadback.latestStatus(TODAY, bio, registration));
+        registration.setEventDate(day(25, 7, 0).getTime());
+        assertEquals("pregnant", MarpPrepRegistrationReadback.latestStatus(TODAY, bio, registration));
+    }
+
+    @Test
     public void persistedNewerBiomedicalNegativeAllowsEntryDespitePositiveScreeningAndEarlierPositive() throws Exception {
         assertPersistedResults("positive", "known_positive", "negative", PENDING);
     }

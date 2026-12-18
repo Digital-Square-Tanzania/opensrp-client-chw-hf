@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.sync.utils;
 
+import org.smartregister.chw.hf.dao.PrEPSavedFollowUp;
 import android.content.Context;
 import android.database.Cursor;
 
@@ -79,14 +80,16 @@ public final class PrEPCreatinineFollowUp {
         }
         PrEPSubmittedInitiation.EarlierStart initiation =
                 PrEPSubmittedInitiation.earlierStart(db, client, currentVisit, now);
-        if (initiation.day == null) {
+        LocalDate start = initiation.day;
+        if (start == null) start = PrEPSavedFollowUp.read(db, client, clinicDay).firstStartDay;
+        if (start == null) {
             if (initiation.verified && global.optBoolean("prep_crcl_new_visit")
                     && StringUtils.isBlank(HfKvpDao.getPrepInitiationDate(client))) {
                 global.put(NO_RESULT_STAGE, "before_start");
             }
             return;
         }
-        LocalDate due = initiation.day.plusMonths(3);
+        LocalDate due = start.plusMonths(3);
         global.put(NO_RESULT_STAGE, clinicDay.isBefore(due) ? "due_by" : "overdue");
         global.put(NO_RESULT_DUE_DAY, DateTimeFormat.forPattern("dd-MM-yyyy").print(due));
     }

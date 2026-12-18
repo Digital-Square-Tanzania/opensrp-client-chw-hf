@@ -65,6 +65,18 @@ public final class PrEPCreatinineScreeningAlerts {
         }
     }
 
+    /** Retain the serum request's existing relevance and update just its reminder text. */
+    public static void prepareTransferReminder(JSONObject form, LocalDate start, LocalDate day,
+                                               Context context) throws JSONException {
+        JSONObject global = form.getJSONObject("global");
+        if (!global.optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)
+                || !global.optString("prep_crcl_prior_window").isEmpty()
+                || !global.optString("prep_crcl_pending_mode").isEmpty()) return;
+        LocalDate due = start.plusMonths(3);
+        setNote(form, "prep_crcl_request_test", day.isBefore(due) ? "due_by" : "overdue",
+                due.toString("dd-MM-yyyy"), context);
+    }
+
     public static boolean testDue(String noResultStage, boolean repeat, boolean diabetes,
                                   boolean annual, Object status, Object glucose, Object recordedGlucose) {
         return repeat || "before_start".equals(noResultStage) || "due_by".equals(noResultStage)

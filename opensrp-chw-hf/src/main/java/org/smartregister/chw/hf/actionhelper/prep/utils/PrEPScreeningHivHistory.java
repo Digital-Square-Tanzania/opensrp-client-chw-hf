@@ -118,7 +118,9 @@ public final class PrEPScreeningHivHistory {
     public static void restoreOptionalHistory(JSONObject form, Event selected) throws JSONException {
         // A later test or a different clinic day must not reclassify this visit.
         String done = value(selected, DONE_TODAY);
-        if ("returning_client".equals(value(selected, "visit_type")) && ("yes".equals(done) || "no".equals(done))) {
+        if (("returning_client".equals(value(selected, "visit_type"))
+                || !PrEPCarriedAnswers.answer(selected, PrEPExternalHistory.START).isEmpty())
+                && ("yes".equals(done) || "no".equals(done))) {
             form.getJSONObject("global").put("prep_hiv_first_test_required", false)
                     .put("prep_hiv_follow_up_timing", "optional");
             limitToCompletedTests(form);

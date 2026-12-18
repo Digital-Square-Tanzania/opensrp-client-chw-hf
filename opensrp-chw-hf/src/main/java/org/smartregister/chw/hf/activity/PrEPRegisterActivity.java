@@ -1,5 +1,7 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.interactor.LinkedMarpAnswers;
+import org.smartregister.chw.hf.interactor.MarpPrEPLink;
 import static org.smartregister.chw.hf.utils.Constants.REQUEST_FILTERS;
 
 import android.annotation.SuppressLint;
@@ -20,8 +22,6 @@ import org.smartregister.chw.kvp.KvpLibrary;
 import org.smartregister.chw.kvp.util.Constants;
 import org.smartregister.view.fragment.BaseRegisterFragment;
 
-import java.util.Calendar;
-import java.util.TimeZone;
 import java.util.UUID;
 
 public class PrEPRegisterActivity extends CoreKvpRegisterActivity {
@@ -68,11 +68,18 @@ public class PrEPRegisterActivity extends CoreKvpRegisterActivity {
                 && Constants.FEMALE.equalsIgnoreCase(global.optString("gender"))
                 && BASE_ENTITY_ID != null
                 && BASE_ENTITY_ID.equals(jsonForm.optString(org.smartregister.util.JsonFormUtils.ENTITY_ID))) {
-            Calendar clinicDay = Calendar.getInstance(TimeZone.getTimeZone("Africa/Dar_es_Salaam"));
-            PregnancyAnswers answers = MarpPrepRegistrationReadback.readPregnancyAnswers(
-                    KvpLibrary.getInstance().visitRepository(), BASE_ENTITY_ID, clinicDay);
+            MarpPrEPLink link = MarpPrEPLink.read(KvpLibrary.getInstance().visitRepository(), BASE_ENTITY_ID);
+            PregnancyAnswers answers = MarpPrepRegistrationReadback.fromStatus(
+                    link.pregnancy(KvpLibrary.getInstance().visitRepository(), BASE_ENTITY_ID));
             if (answers.pregnancy != null || answers.breastfeeding != null) {
                 PrEPRegistrationFormActivity.prepareSuggestions(intent, jsonForm, answers);
+                try {
+                    LinkedMarpAnswers.notice(jsonForm, this);
+                    intent.putExtra(Constants.JSON_FORM_EXTRA.JSON, jsonForm.toString());
+                    intent.putExtra(MarpPrEPLink.DAY, link.day.toString());
+                } catch (org.json.JSONException invalidForm) {
+                    throw new IllegalStateException(invalidForm);
+                }
             }
         }
         intent.putExtra(JsonFormConstants.PERFORM_FORM_TRANSLATION, true);

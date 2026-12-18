@@ -1,5 +1,7 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.interactor.MarpPrEPLink;
+import org.smartregister.chw.hf.interactor.LinkedMarpAnswers;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.FIELDS;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.IS_VISIBLE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.STEP1;
@@ -85,7 +87,8 @@ public class PrEPRegistrationFormActivity extends FamilyWizardFormActivity {
             activity.registrationSave.save(
                     activity.getIntent().getStringExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID),
                     activity.getIntent().getStringExtra(SUBMISSION_ID),
-                    result.getStringExtra(Constants.JSON_FORM_EXTRA.JSON));
+                    result.getStringExtra(Constants.JSON_FORM_EXTRA.JSON),
+                    activity.getIntent().getStringExtra(MarpPrEPLink.DAY));
         }
     }
 
@@ -148,7 +151,7 @@ public class PrEPRegistrationFormActivity extends FamilyWizardFormActivity {
         View dataView = getFormDataView(address);
         if (pending == null || !(dataView instanceof RadioGroup)
                 || (dataView != view && dataView.getParent() != view)
-                || !dataView.isEnabled() || !dataView.isShown()) {
+                || !dataView.isShown()) {
             return;
         }
         JSONArray fields = registrationFields(getmJSONObject());
@@ -159,7 +162,18 @@ public class PrEPRegistrationFormActivity extends FamilyWizardFormActivity {
             return;
         }
 
-        // Native Form clears hidden answers. Once offered, a suggestion must never refill that field.
+        // Reapply linked answers after consent changes since Native Form clears hidden radios.
+        boolean linked = getIntent().hasExtra(MarpPrEPLink.DAY);
+        if (linked) {
+            for (RadioButton option : Utils.getRadioButtons((RadioGroup) dataView)) {
+                if (pending.equals(option.getTag(R.id.childKey))) {
+                    if (!option.isChecked()) option.setChecked(true);
+                    LinkedMarpAnswers.lock(dataView);
+                    break;
+                }
+            }
+            return;
+        }
         if (pregnancy) {
             pendingPregnancy = null;
         } else {

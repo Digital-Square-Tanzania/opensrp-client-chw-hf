@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.actionhelper.prep;
 
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPExternalHistory;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.TYPE;
 import static com.vijay.jsonwizard.constants.JsonFormConstants.VALUE;
 import static org.smartregister.chw.hf.actionhelper.prep.utils.PrEPPreviousStart.ALTERNATE_STATUS;
@@ -147,9 +148,12 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
 
             global.put("sex", KvpDao.getPrEPMember(baseEntityId).getGender());
 
+            PrEPExternalHistory prior = PrEPExternalHistory.fromDetails(details);
             try {
                 JSONObject prepStatusNotDiscontinuedObject = JsonFormUtils.getFieldJSONObject(fields, PRIMARY_STATUS);
-                if (VISITED_ANOTHER_FACILITY.equals(prepVisitStatus)) {
+                if (prior != null && !PrEPPreviousStart.NEW_CLIENT.equals(prepVisitStatus)) {
+                    PrEPExternalHistory.statusChoices(prepStatusNotDiscontinuedObject, global, prepVisitStatus);
+                } else if (VISITED_ANOTHER_FACILITY.equals(prepVisitStatus)) {
                     prepareAnotherFacilityStatus(prepStatusNotDiscontinuedObject, global);
                 } else if (PrEPPreviousStart.NEW_CLIENT.equalsIgnoreCase(prepVisitStatus)) {
                     global.put(STATUS, "");
@@ -167,7 +171,8 @@ public class PrEPInitiationActionHelper implements BaseKvpVisitAction.KvpVisitAc
                 Timber.e(e);
             }
 
-            String prepInitiationDate = HfKvpDao.getPrepInitiationDate(baseEntityId);
+            String prepInitiationDate = prior == null ? HfKvpDao.getPrepInitiationDate(baseEntityId)
+                    : prior.start.toString("dd-MM-yyyy");
 
             if (StringUtils.isNotBlank(prepInitiationDate) && !prepInitiationDate.equalsIgnoreCase("-")) {
                 JSONObject original_prep_initiation_date_for_continuing_clients = JsonFormUtils.getFieldJSONObject(fields, "original_prep_initiation_date_for_continuing_clients");

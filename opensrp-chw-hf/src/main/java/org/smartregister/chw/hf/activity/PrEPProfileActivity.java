@@ -1,5 +1,7 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPExternalHistory;
+import org.smartregister.chw.hf.interactor.MarpPrEPLink;
 import static org.smartregister.chw.core.utils.CoreJsonFormUtils.getAutoPopulatedJsonEditFormString;
 
 import android.app.Activity;
@@ -60,9 +62,14 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
     };
 
     public static void startProfile(Activity activity, String baseEntityId) {
+        startLinkedProfile(activity, baseEntityId, null);
+    }
+
+    static void startLinkedProfile(Activity activity, String baseEntityId, String day) {
         Intent intent = new Intent(activity, PrEPProfileActivity.class);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.BASE_ENTITY_ID, baseEntityId);
         intent.putExtra(Constants.ACTIVITY_PAYLOAD.PROFILE_TYPE, Constants.PROFILE_TYPES.PrEP_PROFILE);
+        if (day != null) intent.putExtra(MarpPrEPLink.DAY, day);
         activity.startActivity(intent);
     }
 
@@ -93,9 +100,25 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
         }
     }
 
+    private TextView priorHistory;
+
     @Override
     protected void setupButtons() {
         renderPrEPVisitActions(readVisitState());
+        if (memberObject != null) {
+            PrEPExternalHistory prior = MarpPrEPLink.externalHistory(KvpLibrary.getInstance().visitRepository(),
+                    memberObject.getBaseEntityId(), null);
+            if (prior != null && priorHistory == null) {
+                priorHistory = new TextView(this);
+                priorHistory.setGravity(android.view.Gravity.CENTER);
+                ((android.view.ViewGroup) findViewById(org.smartregister.chw.kvp.R.id.profile_name_layout))
+                        .addView(priorHistory);
+            }
+            if (priorHistory != null) {
+                priorHistory.setVisibility(prior == null ? View.GONE : View.VISIBLE);
+                priorHistory.setText(prior == null ? "" : prior.describe(this));
+            }
+        }
     }
 
     private PrEPProfileVisitState readVisitState() {
@@ -121,10 +144,13 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
         boolean available = allowsVisitAction(state);
         boolean canStart = available && state.action == Action.PROVIDE;
         boolean canProcess = available && (state.action == Action.OPEN_SUBMIT || state.action == Action.PROCESS);
-        textViewRecordKvp.setText(R.string.prep_visit_provide_services);
+        MarpPrEPLink link = canStart ? serviceLink() : null;
+        boolean linked = canStart && link.permits(getIntent().getStringExtra(MarpPrEPLink.DAY));
+        textViewRecordKvp.setText(getString(R.string.prep_visit_provide_services)
+                + (linked ? "\n" + link.message(this, false) : ""));
         textViewRecordKvp.setEnabled(canStart);
         textViewRecordKvp.setOnClickListener(canStart ? view -> runVisitAction(state) : null);
-        textViewRecordKvp.setAlpha(canStart ? 1f : 0.6f);
+        textViewRecordKvp.setAlpha(linked ? 1f : 0.6f);
         textViewRecordKvp.setVisibility(canStart || (available && state.action == Action.PROCESSED_TODAY) ? View.VISIBLE : View.GONE);
         boolean canContinue = available && state.action == Action.CONTINUE;
         visitInProgress.setVisibility(canContinue ? View.VISIBLE : View.GONE);
@@ -145,6 +171,10 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
                 || !readSavedFollowUp(memberObject.getBaseEntityId()).hivPositive;
     }
 
+    private MarpPrEPLink serviceLink() {
+        return MarpPrEPLink.read(KvpLibrary.getInstance().visitRepository(), memberObject.getBaseEntityId());
+    }
+
     private void runVisitAction(PrEPProfileVisitState shown) {
         if (launchingVisit || shown != renderedVisitState) {
             return;
@@ -156,6 +186,15 @@ public class PrEPProfileActivity extends CoreKvpProfileActivity {
 
         String clientId = memberObject.getBaseEntityId();
         Action requested = shown.action;
+        if (requested != Action.PROCESS) {
+            MarpPrEPLink link = serviceLink();
+            if (!link.permits(getIntent().getStringExtra(MarpPrEPLink.DAY))) {
+                String prompt = link.state == MarpPrEPLink.State.OPEN ? getString(R.string.marp_first)
+                        : link.message(this, false);
+                android.widget.Toast.makeText(this, prompt, android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
         if (requested == Action.PROVIDE) {
             launchingVisit = true;
             PrEPVisitActivity.startPrEPVisitActivity(this, clientId, false);

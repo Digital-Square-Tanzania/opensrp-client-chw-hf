@@ -1,0 +1,35 @@
+---
+name: step1_prep_prior_start
+description: External PrEP history start
+priority: 1
+condition: "((global_ask_transfer_history && step1_visit_type == 'transfer_in') || (global_ask_return_history && (step1_visit_type == 'returning_client' || step1_visit_type == 'visited_another_facility')))"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_prior_type
+description: External PrEP history type
+priority: 1
+condition: "((global_ask_transfer_history && step1_visit_type == 'transfer_in') || (global_ask_return_history && (step1_visit_type == 'returning_client' || step1_visit_type == 'visited_another_facility')))"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_prior_injection
+description: External PrEP history injection
+priority: 1
+condition: "((global_ask_transfer_history && step1_visit_type == 'transfer_in') || (global_ask_return_history && (step1_visit_type == 'returning_client' || step1_visit_type == 'visited_another_facility'))) && step1_prep_prior_type == 'len'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_prior_refill
+description: External PrEP history refill
+priority: 1
+condition: "((global_ask_transfer_history && step1_visit_type == 'transfer_in') || (global_ask_return_history && (step1_visit_type == 'returning_client' || step1_visit_type == 'visited_another_facility'))) && step1_prep_prior_type == 'oral'"
+actions:
+  - "isRelevant = true"
+---
+name: step1_prep_prior_days
+description: External PrEP history days
+priority: 1
+condition: "((global_ask_transfer_history && step1_visit_type == 'transfer_in') || (global_ask_return_history && (step1_visit_type == 'returning_client' || step1_visit_type == 'visited_another_facility'))) && step1_prep_prior_type == 'oral'"
+actions:
+  - "isRelevant = true"

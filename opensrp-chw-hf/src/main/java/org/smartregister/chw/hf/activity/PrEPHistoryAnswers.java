@@ -1,5 +1,7 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.interactor.MarpPrEPLink;
+import org.smartregister.chw.hf.interactor.LinkedMarpAnswers;
 import android.content.Context;
 
 import org.apache.commons.io.IOUtils;
@@ -55,6 +57,7 @@ final class PrEPHistoryAnswers {
     private static final Set<String> LIVE_STATUSES = Set.of("initiated", "continuing", "re_start");
     private static final Set<String> FOLLOW_UP_STATUSES = Set.of("continuing", "re_start", "discontinued_quit");
 
+    private Map<String, List<String>> corrections = java.util.Collections.emptyMap();
     private final Visit visit;
     private final boolean legacy;
     private final JSONObject metadata;
@@ -91,6 +94,18 @@ final class PrEPHistoryAnswers {
                     observations.computeIfAbsent(code, ignored -> new ArrayList<>()).add(obs);
                 }
             }
+        }
+    }
+
+    void loadLinkedAnswers(Context context, Map<String, JSONArray> forms) {
+        if (metadata.optString(MarpPrEPLink.DAY).isEmpty()) return;
+        try {
+            org.smartregister.clientandeventmodel.Event saved = new com.google.gson.Gson()
+                    .fromJson(visit.getJson(), org.smartregister.clientandeventmodel.Event.class);
+            corrections = LinkedMarpAnswers.history(org.smartregister.chw.kvp.KvpLibrary.getInstance()
+                    .visitRepository(), saved, forms, context);
+        } catch (RuntimeException unavailable) {
+            Timber.w("Unable to read MARP link, using saved PrEP answers");
         }
     }
 
@@ -462,7 +477,8 @@ final class PrEPHistoryAnswers {
     }
 
     List<String> values(String field, boolean checklist) {
-        List<String> saved = legacy ? legacyValues(field, checklist) : eventValues(field, checklist);
+        List<String> saved = corrections.get(field);
+        if (saved == null) saved = legacy ? legacyValues(field, checklist) : eventValues(field, checklist);
         return checklist || saved.size() == 1 ? saved : List.of();
     }
 
