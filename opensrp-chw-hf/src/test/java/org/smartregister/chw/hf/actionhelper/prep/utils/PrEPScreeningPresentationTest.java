@@ -362,14 +362,17 @@ public class PrEPScreeningPresentationTest {
     }
 
     @Test
-    public void historyShowsOnlyTheApplicableProblemNoticeOrTreatmentQuestionInBothLanguages() throws Exception {
+    public void treatmentHistoryChangesDoNotConfirmEligibilityBeforeSymptomsInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             for (String evidence : List.of("unverified", "legacy", "verified")) {
                 JSONObject form = screening(language);
                 form.getJSONObject("global").put("prep_diabetes_evidence", evidence)
-                        .put("prep_hypertension_evidence", evidence);
+                        .put("prep_hypertension_evidence", evidence).put("prep_part18_ordinary_screening", true);
                 try (ActivityController<KvpJsonWizardFormActivity> controller = open(form)) {
                     KvpJsonWizardFormActivity activity = controller.get();
+                    select(activity, "prep_hiv_testing", "tested_received_results");
+                    select(activity, "prep_hiv_result", "negative");
+                    enter(activity, "client_weight", "60");
                     select(activity, "diabetes_screening", "screened");
                     enter(activity, "diabetes_glucose_screened", "11.0");
                     assertHistory(activity, "diabetes", evidence, false, false);
@@ -388,13 +391,94 @@ public class PrEPScreeningPresentationTest {
                     settle(activity);
                     assertHistory(activity, "diabetes", evidence, true, true);
                     assertHistory(activity, "hypertension", evidence, true, true);
+                    select(activity, "acute_hiv", "no");
+                    settle(activity);
+                    assertEligibleNotice(activity, language);
                 }
             }
         }
     }
 
     @Test
-    public void measuredWeightAloneDrivesOrdinaryEligibilityInBothLanguages() throws Exception {
+    public void initialConfirmationClearsOnMissingWeightOrPositiveResultInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_part17_initial_screening", true)
+                    .put("prep_part17_age_under_15", false);
+            try (var controller = open(form)) {
+                var activity = controller.get();
+                select(activity, "prep_hiv_testing", "tested_received_results");
+                select(activity, "prep_hiv_result", "negative");
+                select(activity, "acute_hiv", "no");
+                enter(activity, "client_weight", "35");
+                assertEligibleNotice(activity, language);
+                enter(activity, "client_weight", "");
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
+                enter(activity, "client_weight", "65");
+                assertEligibleNotice(activity, language);
+                select(activity, "prep_hiv_result", "positive");
+                settle(activity);
+                assertTrue(row(activity, "prep_ctc_enrolled").isShown());
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
+            }
+        }
+    }
+
+    @Test
+    public void ordinaryConfirmationWaitsForAcuteSymptomsAnswerInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_part18_ordinary_screening", true);
+            try (var controller = open(form)) {
+                var activity = controller.get();
+                select(activity, "prep_hiv_testing", "tested_received_results");
+                select(activity, "prep_hiv_result", "negative");
+                enter(activity, "client_weight", "35");
+                assertEquals("yes", field(activity, "should_initiate").getString("value"));
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertEligibleNotice(activity, language);
+                select(activity, "acute_hiv", "yes");
+                settle(activity);
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
+                assertTrue(row(activity, "prompt_for_prep_ineligibility_acute_hiv").isShown());
+            }
+        }
+    }
+
+    @Test
+    public void optionalFollowUpConfirmsExplicitNoWithoutATestResultInBothLanguages() throws Exception {
+        for (String language : LANGUAGES) {
+            JSONObject form = screening(language);
+            form.getJSONObject("global").put("prep_part18_ordinary_screening", true)
+                    .put("prep_hiv_follow_up_timing", "optional").put("prep_hiv_first_test_required", false);
+            try (var controller = open(form)) {
+                var activity = controller.get();
+                enter(activity, "client_weight", "65");
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
+                select(activity, "prep_hiv_test_done_today", "no");
+                settle(activity);
+                assertEligibleNotice(activity, language);
+                assertEquals("yes", field(activity, "should_initiate").getString("value"));
+                select(activity, "prep_hiv_test_done_today", "yes");
+                settle(activity);
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
+            }
+        }
+    }
+
+    private static void assertEligibleNotice(KvpJsonWizardFormActivity activity, String language) {
+        assertInfoNotice(activity, "prompt_for_prep_eligibility", "sw".equals(language)
+                ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
+        assertFalse(row(activity, "prompt_for_prep_ineligibility").isShown());
+        assertFalse(row(activity, "prompt_for_prep_ineligibility_acute_hiv").isShown());
+    }
+
+    @Test
+    public void measuredWeightDrivesOrdinaryEligibilityInBothLanguages() throws Exception {
         for (String language : LANGUAGES) {
             boolean sw = "sw".equals(language);
             String required = sw ? "Weka uzito wa mteja kwa kg" : "Enter the client's weight in kg";
@@ -438,6 +522,11 @@ public class PrEPScreeningPresentationTest {
             boolean passes = List.of("35", "35.0", "35.1", "65", "300").contains(valid);
             assertEquals(valid, passes ? "yes" : "no", field(activity, "should_initiate").getString("value"));
             assertEquals(valid, passes, row(activity, "acute_hiv").isShown());
+            if (passes) {
+                // Native Form clears the symptoms answer when an earlier weight hides it.
+                select(activity, "acute_hiv", "no");
+                settle(activity);
+            }
             assertEquals(valid, passes, row(activity, "prompt_for_prep_eligibility").isShown());
             assertEquals(valid, !passes, row(activity, "prompt_for_prep_ineligibility").isShown());
         }
@@ -447,6 +536,7 @@ public class PrEPScreeningPresentationTest {
             throws Exception {
         for (String invalid : List.of("", "9", "301", "6500")) {
             enter(activity, "client_weight", "60");
+            select(activity, "acute_hiv", "no");
             settle(activity);
             assertTrue(row(activity, "prompt_for_prep_eligibility").isShown());
             enter(activity, "client_weight", invalid);
@@ -513,8 +603,7 @@ public class PrEPScreeningPresentationTest {
                 assertWarningNotice(activity, "marp_prefill_prompt", prefill);
                 assertFalse(row(activity, SCREENING_NOTICE).isShown());
                 answerOrdinaryEligibility(activity);
-                assertInfoNotice(activity, "prompt_for_prep_eligibility",
-                        sw ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
+                assertEligibleNotice(activity, language);
                 assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 select(activity, "acute_hiv", "yes");
@@ -560,13 +649,16 @@ public class PrEPScreeningPresentationTest {
                 select(activity, "prep_hiv_testing", "tested_received_results");
                 select(activity, "prep_hiv_result", "negative");
                 enter(activity, "client_weight", "60");
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
                 select(activity, "acute_hiv", "no");
                 settle(activity);
+                assertEligibleNotice(activity, language);
                 assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 enter(activity, "client_weight", "34.9");
                 select(activity, "acute_hiv", "yes");
                 settle(activity);
+                assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
                 assertWarningSuppressesRestriction(activity, "prompt_for_prep_ineligibility", sw
                         ? "Hastahili: uzito chini ya kilo 35; dalili za maambukizi mapya ya VVU"
                         : "Not eligible: weight below 35 kg; symptoms of acute HIV infection");
@@ -577,6 +669,7 @@ public class PrEPScreeningPresentationTest {
                         : "Not eligible: symptoms of acute HIV infection");
                 select(activity, "acute_hiv", "no");
                 settle(activity);
+                assertEligibleNotice(activity, language);
                 assertWarningNotice(activity, SCREENING_NOTICE, guidance);
 
                 select(activity, "prep_hiv_result", "indeterminate");
@@ -742,21 +835,14 @@ public class PrEPScreeningPresentationTest {
     }
 
     private static void assertHistory(KvpJsonWizardFormActivity activity, String condition,
-                                      String evidence, boolean applicable, boolean known) {
+                                      String evidence, boolean applicable, boolean known) throws Exception {
+        assertFalse(row(activity, "prompt_for_prep_eligibility").isShown());
         for (String reason : List.of("unverified", "legacy")) {
-            View note = widget(activity, ToasterLinearLayout.class, condition + "_" + reason + "_treatment", null);
-            assertEquals(applicable && evidence.equals(reason), note.isShown());
-            TextView text = assertToasterWidget(note, R.drawable.toaster_notes_warning, R.drawable.ic_icon_warning);
-            if (note.isShown()) {
-                assertTrue(text.getText().toString().endsWith(
-                        "sw".equals(activity.getResources().getConfiguration().getLocales().get(0).getLanguage())
-                                ? "hivyo swali kuhusu matibabu ya leo halijaonyeshwa."
-                                : "so the question about today's treatment is hidden."));
-            }
+            assertNull(field(activity, condition + "_" + reason + "_treatment"));
         }
-        boolean treatmentShown = applicable && evidence.equals("verified");
-        assertEquals(treatmentShown && !known, row(activity, condition + "_treatment_new").isShown());
-        assertEquals(treatmentShown && known, row(activity, condition + "_treatment_known").isShown());
+        assertEquals(applicable && !known && evidence.equals("verified"),
+                row(activity, condition + "_treatment_new").isShown());
+        assertEquals(known, row(activity, condition + "_treatment_known").isShown());
     }
 
     private static int countVisibleText(View view, String text) {

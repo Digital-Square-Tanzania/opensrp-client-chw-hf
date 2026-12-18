@@ -1695,6 +1695,8 @@ public class PrEPCreatininePendingFormTest {
             assertTrue("Gate visible", no.isShown());
             assertTrue("No restored", no.isChecked());
             assertFalse(widget(form, RadioButton.class, "prep_hiv_testing", "tested_received_results").isShown());
+            PrEPScreeningPresentationTest.settle(form);
+            assertTrue(visibleText(form, "This client is eligible for PrEP"));
             if (positive) {
                 select(form, "prep_hiv_test_done_today", "yes");
                 select(form, "prep_hiv_testing", "tested_received_results");
@@ -1703,6 +1705,7 @@ public class PrEPCreatininePendingFormTest {
                         java.time.LocalDate.parse(today.toString()));
                 select(form, "prep_ctc_enrolled", "no");
                 assertFalse(widget(form, EditText.class, "client_weight", null).isShown());
+                assertFalse(visibleText(form, "This client is eligible for PrEP"));
             }
             Visit corrected = submitScreeningEdit(history, selected);
             assertEquals(answer(saved, "client_weight"), answer(corrected, "client_weight"));
@@ -1766,6 +1769,8 @@ public class PrEPCreatininePendingFormTest {
             select(screening.form(), "prep_hiv_test_done_today", "no");
             assertFalse(widget(screening.form(), RadioButton.class, "prep_hiv_result", "negative").isShown());
             assertFalse(visibleText(screening.form(), "Not eligible: HIV test is required at this visit"));
+            PrEPScreeningPresentationTest.settle(screening.form());
+            assertTrue(visibleText(screening.form(), "This client is eligible for PrEP"));
             Visit saved = screening.save();
             assertNull(GSON.fromJson(saved.getJson(), Event.class).getDetails()
                     .get(PrEPSavedFollowUp.REQUIRED_TEST_DECLINED));
