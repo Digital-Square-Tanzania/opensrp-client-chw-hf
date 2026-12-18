@@ -123,6 +123,89 @@ public class PrEPVisitTypeSaveFormTest {
     }
 
     @Test
+    public void linkedNewVisitPersistsItsSourceAndRefreshesARevisedPregnancy() throws Exception {
+        setUpProvider(NEITHER);
+        Event source = MarpPepVisitInteractor.readEvent(biomedical);
+        source.addObs(fixtureObservation("client_status", "new_client"));
+        source.addObs(fixtureObservation("tested_hiv", "yes"));
+        source.addObs(fixtureObservation("hiv_status", "negative"));
+        biomedical.setJson(new com.google.gson.Gson().toJson(source));
+        writeBiomedicalRevision();
+        MarpPrEPLink link = MarpPrEPLink.read(visits, CLIENT);
+        assertEquals(MarpPrEPLink.State.OPEN, link.state);
+        assertFalse(link.permits(null));
+        Activity launcher = Robolectric.buildActivity(Activity.class).get();
+        launcher.setIntent(new Intent().putExtra(MarpPrEPLink.DAY, link.day.toString()));
+        PrEPVisitActivity.startPrEPVisitActivity(launcher, CLIENT, false);
+        ProviderVisit visit = provider(shadowOf(launcher).getNextStartedActivity());
+        try (var controller = open(visit.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
+            KvpJsonWizardFormActivity wizard = controller.get();
+            assertTrue(option(wizard, TYPE, "new_client").isChecked());
+            assertFalse(option(wizard, TYPE, "returning_client").isEnabled());
+            pressSave(wizard);
+            visit.returnFromWizard(shadowOf(wizard).getResultIntent());
+        }
+        assertNull(visit.error);
+        String id = visit.getIntent().getStringExtra("prep_visit_id");
+        String submission = visit.getIntent().getStringExtra("prep_expected_submission_id");
+        Visit draft = visits.getPrEPDraft(CLIENT, id, submission, new Date(), TimeZone.getDefault());
+        assertNotNull(draft);
+        assertEquals(link.day.toString(), MarpPepVisitInteractor.readEvent(draft).getDetails().get(MarpPrEPLink.DAY));
+        assertTrue(MarpPrEPLink.read(visits, CLIENT).permits(link.day.toString()));
+        source.getObs().removeIf(obs -> FIELD.equals(obs.getFormSubmissionField()));
+        source.addObs(fixtureObservation(FIELD, "breastfeeding"));
+        biomedical.setJson(new com.google.gson.Gson().toJson(source));
+        writeBiomedicalRevision();
+        try (var controller = open(visit.open(org.smartregister.chw.hf.R.string.prep_visit_type).intent)) {
+            assertTrue(option(controller.get(), FIELD, "breastfeeding").isChecked());
+            assertFalse(option(controller.get(), FIELD, NEITHER).isEnabled());
+        }
+        JSONObject savedType = new JSONObject(visit.open(org.smartregister.chw.hf.R.string.prep_visit_type)
+                .intent.getStringExtra(org.smartregister.family.util.Constants.JSON_FORM_EXTRA.JSON));
+        assertEquals(List.of("breastfeeding"), LinkedMarpAnswers.history(visits,
+                MarpPepVisitInteractor.readEvent(draft), java.util.Map.of(
+                        org.smartregister.chw.kvp.util.Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE,
+                        savedType.getJSONObject("step1").getJSONArray("fields")), launcher).get(FIELD));
+        assertEquals(NEITHER, observation(MarpPepVisitInteractor.readEvent(draft), FIELD));
+        sqlite.execSQL("UPDATE prep_visit_state SET submitted = 1 WHERE visit_id = ?", new Object[]{id});
+        assertEquals(MarpPrEPLink.State.SAVED, MarpPrEPLink.read(visits, CLIENT).state);
+    }
+
+    @Test
+    public void linkedNewAndPregnancyAreReadOnlyButStillSave() throws Exception {
+        JSONObject form = prepared(NEITHER);
+        Event source = new Event();
+        source.addObs(fixtureObservation("client_status","new_client"));
+        source.addObs(fixtureObservation("testing_site","facility"));
+        new LinkedMarpAnswers(form, null, RuntimeEnvironment.getApplication()).visitType(source, NEITHER);
+        LinkedMarpAnswers.notice(form, RuntimeEnvironment.getApplication());
+        try (var controller = open(form)) {
+            KvpJsonWizardFormActivity wizard = controller.get();
+            assertFalse(option(wizard, TYPE, "returning_client").isEnabled());
+            assertFalse(option(wizard, FIELD, NEITHER).isEnabled());
+            assertTrue(option(wizard, PLACE, "facility").isEnabled());
+            pressSave(wizard);
+            assertEquals("new_client", field(saved(wizard), TYPE).getString("value"));
+        }
+    }
+
+    @Test
+    public void transferShowsRequiredHistoryAndNewHidesIt() throws Exception {
+        JSONObject form = prepared(NEITHER);
+        form.getJSONObject("global").put("ask_transfer_history", true).put("ask_return_history", false);
+        try (var controller = open(form)) {
+            KvpJsonWizardFormActivity wizard = controller.get();
+            choose(wizard, TYPE, "transfer_in");
+            assertTrue(option(wizard,"prep_prior_type","len").isShown());
+            choose(wizard, "prep_prior_type", "len");
+            assertTrue(wizard.getFormDataView("step1:prep_prior_injection").isShown());
+            assertFalse(wizard.getFormDataView("step1:prep_prior_days").isShown());
+            choose(wizard, TYPE, "new_client");
+            assertFalse(option(wizard,"prep_prior_type","len").isShown());
+        }
+    }
+
+    @Test
     public void savesWithFacilityPrefilledAndNoSiteToggle() throws Exception {
         JSONObject form = prepared(NEITHER);
         try (var controller = open(form)) {
@@ -371,6 +454,7 @@ public class PrEPVisitTypeSaveFormTest {
         ProviderVisit visit = Robolectric.buildActivity(ProviderVisit.class, intent).get();
         PrEPVisitInteractor interactor = new PrEPVisitInteractor(intent.getStringExtra("prep_opened_day"), false,
                 intent.getStringExtra("prep_visit_id"), intent.getStringExtra("prep_expected_submission_id"));
+        if (intent.hasExtra(MarpPrEPLink.DAY)) interactor.bindServiceDay(intent.getStringExtra(MarpPrEPLink.DAY));
         ReflectionHelpers.setField(visit, "visitInteractor", interactor);
         ReflectionHelpers.setField(BaseKvpVisitInteractor.class, interactor, "appExecutors",
                 new AppExecutors(Runnable::run, Runnable::run, Runnable::run));

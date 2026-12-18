@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.utils;
 
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPCarriedAnswers;
 import android.database.Cursor;
 
 import com.google.gson.Gson;
@@ -142,6 +143,39 @@ public final class MarpPrepRegistrationReadback {
             Timber.w("Unable to verify prior MARP Biomedical HIV and CTC evidence");
         }
         return MarpHts.FollowUp.STANDARD;
+    }
+
+    public static String linkedStatus(VisitRepository repository, String client, Calendar day, Event biomedical)
+            throws JSONException {
+        JSONObject json = latestEvent(repository.getReadableDatabase(), client, Constants.EVENT_TYPE.KVP_REGISTRATION);
+        Event registration = json == null ? null : new Gson().fromJson(json.toString(), Event.class);
+        return latestStatus(day, biomedical, registration);
+    }
+
+    static String latestStatus(Calendar day, Event biomedical, Event screening) {
+        String status = PrEPCarriedAnswers.answer(biomedical, MarpPregnancyStatus.FIELD);
+        if (!MarpPregnancyStatus.isAnswer(status)) status = "";
+        if (screening == null || screening.getEventDate() == null
+                || !MarpVisitStatus.isOnDate(screening.getEventDate(), day)
+                || (!status.isEmpty() && revision(screening) <= revision(biomedical))) return status;
+        String pregnant = PrEPCarriedAnswers.answer(screening, MarpPregnancyScreening.PREGNANCY_FIELD);
+        String nursing = PrEPCarriedAnswers.answer(screening, MarpPregnancyScreening.BREASTFEEDING_FIELD);
+        if ("yes".equals(pregnant)) return MarpPregnancyStatus.PREGNANT;
+        if ("yes".equals(nursing)) return MarpPregnancyStatus.BREASTFEEDING;
+        return "no".equals(pregnant) && "no".equals(nursing) ? MarpPregnancyStatus.NEITHER : status;
+    }
+
+    private static long revision(Event event) {
+        Date date = event.getDateEdited() != null ? event.getDateEdited() : event.getDateCreated();
+        if (date == null) date = event.getEventDate();
+        return date == null ? 0 : date.getTime();
+    }
+
+    public static PregnancyAnswers fromStatus(String status) {
+        if (MarpPregnancyStatus.PREGNANT.equals(status)) return new PregnancyAnswers("yes", null);
+        if (MarpPregnancyStatus.BREASTFEEDING.equals(status)) return new PregnancyAnswers("no", "yes");
+        if (MarpPregnancyStatus.NEITHER.equals(status)) return new PregnancyAnswers("no", "no");
+        return NO_PREGNANCY_ANSWERS;
     }
 
     public static PregnancyAnswers readPregnancyAnswers(VisitRepository repository, String clientId, Calendar today) {

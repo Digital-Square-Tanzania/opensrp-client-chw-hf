@@ -9,6 +9,8 @@ import com.crashlytics.android.core.CrashlyticsCore;
 import com.evernote.android.job.JobManager;
 import com.mapbox.mapboxsdk.Mapbox;
 
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
+
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.smartregister.AllConstants;
@@ -195,6 +197,22 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
         return repository;
     }
 
+    // ReportingLibrary retains its startup repository. Resolve the database after sign-in
+    // on every access, since the application replaces the helper when its key becomes available.
+    Repository createReportingRepository() {
+        return new Repository(getApplicationContext(), null) {
+            @Override
+            public SQLiteDatabase getReadableDatabase() {
+                return HealthFacilityApplication.this.getRepository().getReadableDatabase();
+            }
+
+            @Override
+            public SQLiteDatabase getWritableDatabase() {
+                return HealthFacilityApplication.this.getRepository().getWritableDatabase();
+            }
+        };
+    }
+
     public void setOpenSRPUrl() {
         AllSharedPreferences preferences = Utils.getAllSharedPreferences();
         if (BuildConfig.DEBUG) {
@@ -281,7 +299,7 @@ public class HealthFacilityApplication extends CoreChwApplication implements Cor
         FamilyLibrary.init(context, getMetadata(), BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION);
         ImmunizationLibrary.init(context, getRepository(), null, BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION);
         LocationHelper.init(new ArrayList<>(Arrays.asList(BuildConfig.ALLOWED_LOCATION_LEVELS)), BuildConfig.DEFAULT_LOCATION);
-        ReportingLibrary.init(context, getRepository(), null, BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION);
+        ReportingLibrary.init(context, createReportingRepository(), null, BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION);
         AncLibrary.init(context, getRepository(), BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION);
         PncLibrary.init(context, getRepository(), BuildConfig.VERSION_CODE, BuildConfig.DATABASE_VERSION);
         if (flavor.hasMalaria()) {

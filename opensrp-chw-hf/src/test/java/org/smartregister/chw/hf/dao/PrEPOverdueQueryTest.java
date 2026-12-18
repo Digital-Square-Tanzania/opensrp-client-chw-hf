@@ -623,6 +623,26 @@ public class PrEPOverdueQueryTest {
         }
     }
 
+    @Test
+    public void transferredCourseSurvivesSyncAndNewerSupplySupersedesIt() throws Exception {
+        createEventSources();
+        LocalDate day = new LocalDate(2026, 12, 30);
+        org.json.JSONObject event = payload("prior", "first", "01-12-2026", "continuing", null, null, null, null);
+        org.json.JSONArray obs = event.getJSONArray("obs");
+        add(obs, "prep_prior_type", "oral");
+        add(obs, "prep_prior_refill", "15-11-2026");
+        add(obs, "prep_prior_days", "30");
+        add(obs, "prep_prior_start", "01-05-2026");
+        wire("PrEP Follow-up Visit", "first", event);
+        assertEquals("2026-05-01", state("prior", day, "first_start_day"));
+        assertEquals("2026-12-15", state("prior", day, "appointment_day"));
+        assertEquals("30", state("prior", day, "days_supplied"));
+        assertEquals("continuing", state("prior", day, "status"));
+        local("prior", "next", "20-12-2026", 1, "continuing", "15-01-2027", null, null, null);
+        assertEquals("2027-01-15", state("prior", day, "appointment_day"));
+        assertEquals("2026-05-01", state("prior", day, "first_start_day"));
+    }
+
     private void createEventSources() {
         db.execSQL("CREATE TABLE visits (visit_id, base_entity_id, form_submission_id, visit_type,"
                 + " visit_json, visit_date, created_at, updated_at, processed)");

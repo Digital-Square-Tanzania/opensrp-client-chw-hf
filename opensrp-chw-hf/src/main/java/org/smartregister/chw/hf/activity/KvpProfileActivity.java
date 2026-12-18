@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.interactor.MarpPrEPLink;
 import static org.smartregister.chw.hf.actionhelper.kvp.KvpClientStatusActionHelper.OTHER_CATEGORY;
 import static org.smartregister.chw.hf.utils.Constants.JsonForm.HIV_REGISTRATION;
 import static org.smartregister.util.Utils.getName;
@@ -60,6 +61,7 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
 
     private static final String EXTRA_OPENED_FROM_ENROLLMENT = "opened_from_marp_enrollment";
     private TextView enrollmentDateView;
+    private TextView prepServiceLink;
     private TextView prepRegisteredBadge;
     private final BroadcastReceiver deviceDateReceiver = new BroadcastReceiver() {
         @Override
@@ -187,7 +189,24 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
         } catch (Exception exception) {
             Timber.e(exception);
         }
-        renderPrEPRegistration(readPrEPRegistration());
+        MarpPrepRegistrationEntry entry = readPrEPRegistration();
+        renderPrEPRegistration(entry);
+        if (entry == MarpPrepRegistrationEntry.REGISTERED) renderServiceLink();
+    }
+
+    private void renderServiceLink() {
+        String client = memberObject.getBaseEntityId();
+        MarpPrEPLink link = MarpPrEPLink.read(KvpLibrary.getInstance().visitRepository(), client);
+        boolean open = link.state == MarpPrEPLink.State.OPEN;
+        if (link.state != MarpPrEPLink.State.LOCKED) {
+            prepServiceLink.setVisibility(View.VISIBLE);
+            prepServiceLink.setText((open ? getString(R.string.go_to_prep_services) + "\n" : "")
+                    + link.message(this, true));
+            prepServiceLink.setOnClickListener(open
+                    ? view -> PrEPProfileActivity.startLinkedProfile(this, client, link.day.toString()) : null);
+            prepServiceLink.setClickable(open);
+            prepServiceLink.setTextColor(open ? 0xff00669b : 0xff414141);
+        }
     }
 
     MarpPrepRegistrationEntry readPrEPRegistration() {
@@ -210,12 +229,17 @@ public class KvpProfileActivity extends CoreKvpProfileActivity {
             ViewGroup header = findViewById(org.smartregister.chw.kvp.R.id.profile_name_layout);
             prepRegisteredBadge = (TextView) getLayoutInflater().inflate(R.layout.marp_profile_prep_registered, header, false);
             header.addView(prepRegisteredBadge);
+            prepServiceLink = new TextView(this);
+            prepServiceLink.setGravity(android.view.Gravity.CENTER);
+            prepServiceLink.setPadding(8, 12, 8, 12);
+            header.addView(prepServiceLink);
         }
         if (prepRegisteredBadge != null) {
             prepRegisteredBadge.setVisibility(registered ? View.VISIBLE : View.GONE);
             prepRegisteredBadge.setOnClickListener(registered
                     ? view -> PrEPProfileActivity.startProfile(this, memberObject.getBaseEntityId()) : null);
             prepRegisteredBadge.setClickable(registered);
+            prepServiceLink.setVisibility(View.GONE);
             prepRegisteredBadge.setFocusable(registered);
         }
     }

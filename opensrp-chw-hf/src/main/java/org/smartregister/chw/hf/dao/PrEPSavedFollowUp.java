@@ -89,6 +89,11 @@ public final class PrEPSavedFollowUp {
                 + " json_extract(e.payload, '$.details." + REQUIRED_TEST_DECLINED + "') = 'yes' AS required_declined,"
                 + " json_extract(e.payload, '$.details.kituoniPrepSupersededSubmissions') AS ancestors,"
                 + answer("kvp_visit_date", "visit_day_raw")
+                + ", " + answer("prep_prior_start", "external_start_raw")
+                + ", " + answer("prep_prior_type", "external_type")
+                + ", " + answer("prep_prior_injection", "external_injection_raw")
+                + ", " + answer("prep_prior_refill", "external_refill_raw")
+                + ", " + answer("prep_prior_days", "external_days")
                 + ", " + answer("prep_status", "status")
                 + ", " + answer("next_visit_date", "appointment_raw")
                 + ", " + answer("prep_days_supplied", "days_supplied")
@@ -106,13 +111,19 @@ public final class PrEPSavedFollowUp {
                 + " ) o ON o.entity_id = e.entity_id AND o.submission = e.submission AND o.local = e.local"
                 + " AND o.revision_order IS e.revision_order WHERE e.copy = 1 GROUP BY e.entity_id, e.submission"
                 + "), exact_visits AS (SELECT *, coalesce(" + formDay("visit_day_raw") + ", fallback_day) AS visit_day"
+                + ", " + formDay("external_start_raw") + " AS external_start"
+                + ", CASE WHEN external_type = 'len' THEN date(" + formDay("external_injection_raw") + ", '+180 days')"
+                + " WHEN external_type = 'oral' AND CAST(external_days AS INTEGER) > 0"
+                + " THEN date(" + formDay("external_refill_raw") + ", '+' || external_days || ' days') END AS external_due"
                 + " FROM answers), visits_and_legacy AS ("
                 + " SELECT entity_id, submission, service_order, revision_order, visit_day, status,"
                 + " CASE WHEN appointment_owner IN ('" + INITIATION + "', '" + LEGACY_SUPPLY + "')"
                 + " OR (appointment_owner IS NULL AND status IN ('initiated', 'continuing', 're_start'))"
-                + " THEN " + formDay("appointment_raw") + " END AS appointment_day,"
+                + " THEN coalesce(" + formDay("appointment_raw") + ", external_due) END AS appointment_day,"
                 + " appointment_owner IS NOT '" + OTHER_SERVICES + "' AND nullif(appointment_raw, '') IS NOT NULL"
-                + " AND status IN ('initiated','continuing','re_start') AS has_appointment, days_supplied,"
+                + " AND status IN ('initiated','continuing','re_start') OR (external_due IS NOT NULL"
+                + " AND status IN ('continuing','re_start')) AS has_appointment,"
+                + " coalesce(days_supplied, external_days) AS days_supplied, external_start,"
                 + " CASE WHEN testing = 'tested_received_results' AND result IN ('positive','negative','indeterminate')"
                 + " THEN result WHEN status = 'discontinued_quit' AND hiv_stop = 1 THEN 'positive' END AS hiv_result,"
                 + " coalesce(" + formDay("result_day_raw") + ", visit_day) AS result_day, " + formDay("result_day_raw") + " AS test_day,"
@@ -136,9 +147,9 @@ public final class PrEPSavedFollowUp {
                 + " min(CASE WHEN status IN ('initiated','continuing','re_start','discontinued_quit','not_initiated')"
                 + " THEN visit_order END) AS status_order,"
                 + " max(CASE WHEN hiv_order = 1 AND hiv_result = 'positive' THEN 1 ELSE 0 END) AS hiv_positive,"
-                + " max(CASE WHEN status IN ('initiated','continuing','re_start','discontinued_quit')"
+                + " max(CASE WHEN external_start IS NOT NULL OR status IN ('initiated','continuing','re_start','discontinued_quit')"
                 + " THEN 1 ELSE 0 END) AS previously_started,"
-                + " min(CASE WHEN status = 'initiated' THEN visit_day END) AS first_start_day,"
+                + " min(CASE WHEN status = 'initiated' THEN visit_day ELSE external_start END) AS first_start_day,"
                 + " max(CASE WHEN hiv_result IS NOT NULL AND test_day <= '" + day + "' THEN test_day END) AS latest_test_day,"
                 + " min(CASE WHEN required_declined = 1 THEN visit_order END) AS refusal_order,"
                 + " min(CASE WHEN hiv_result IS NOT NULL THEN visit_order END) AS test_order,"
@@ -166,7 +177,7 @@ public final class PrEPSavedFollowUp {
                 + " CASE WHEN " + supplied
                 + " THEN " + formDay("f.next_visit_date") + " END,"
                 + " nullif(trim(f.next_visit_date), '') IS NOT NULL AND " + supplied + ","
-                + " f.prep_pills_number,"
+                + " f.prep_pills_number, NULL,"
                 + " CASE WHEN (f.prep_status = 'discontinued_quit' OR f.prep_status IS NULL)"
                 + " AND instr(',' || replace(replace(trim(coalesce(f.reasons_stopping_prep, ''), '[]'), ' ', ''),"
                 + " '\"', '') || ',', ',hiv_positive,') > 0 THEN 'positive' END,"

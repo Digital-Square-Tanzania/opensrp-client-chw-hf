@@ -78,8 +78,17 @@ public final class PrEPScreeningPriorSupply {
     private PrEPScreeningPriorSupply() {
     }
 
+    public static boolean lateLen(SQLiteDatabase database, String clientId, long now, DateTimeZone zone) {
+        return read(database, clientId, "", null, now, zone, false).requiresLenRestart(new LocalDate(now, zone));
+    }
+
     public static Result read(SQLiteDatabase database, String clientId, String visitId, String submissionId,
                        long now, DateTimeZone zone) {
+        return read(database, clientId, visitId, submissionId, now, zone, true);
+    }
+
+    private static Result read(SQLiteDatabase database, String clientId, String visitId, String submissionId,
+                               long now, DateTimeZone zone, boolean requireSelection) {
         if (!hasLocalState(database)) {
             return Result.OUTSIDE_FOLLOW_UP;
         }
@@ -100,7 +109,7 @@ public final class PrEPScreeningPriorSupply {
                 history.consider(visit, clientId, now, today, zone);
             }
         }
-        if (!selectedFollowUp) {
+        if (requireSelection && !selectedFollowUp) {
             return Result.OUTSIDE_FOLLOW_UP;
         }
         return history.result();

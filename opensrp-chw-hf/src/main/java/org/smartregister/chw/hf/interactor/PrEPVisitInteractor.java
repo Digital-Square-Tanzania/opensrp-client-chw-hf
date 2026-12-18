@@ -1,5 +1,6 @@
 package org.smartregister.chw.hf.interactor;
 
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPExternalHistory;
 import static org.smartregister.chw.hf.actionhelper.prep.PrEPOtherServicesActionHelper.APPOINTMENT;
 import static org.smartregister.client.utils.constants.JsonFormConstants.FIELDS;
 import static org.smartregister.client.utils.constants.JsonFormConstants.KEY;
@@ -122,6 +123,17 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             "should_initiate", "prep_hiv_testing", "prep_hiv_result", "prep_status", "condoms_given", APPOINTMENT};
     private static final DateTimeFormatter APPOINTMENT_DATE = DateTimeFormat.forPattern("dd-MM-yyyy");
     private final String openedDay;
+    private String linkedDay;
+
+    public void bindServiceDay(String day) {
+        linkedDay = StringUtils.defaultString(day);
+    }
+
+    private String sourceDay(Visit visit) {
+        return historyEdit ? PrEPCarriedAnswers.detail(MarpPepVisitInteractor.readEvent(visit), MarpPrEPLink.DAY)
+                : StringUtils.defaultString(linkedDay);
+    }
+
     private final boolean historyEdit;
     private final Map<String, CardSave> historyChanges = new LinkedHashMap<>();
     private String visitId;
@@ -328,6 +340,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     VisitRepository repository = visitRepository();
                     visitRepository().savePrEPVisit(replacement, previous != null, expectedSubmissionId,
                             action, now, zone, () -> canProvideServices(now)
+                                    && (linkedDay == null || MarpPrEPLink.read(repository,
+                                            memberObject.getBaseEntityId()).permits(linkedDay))
                                     && zone.getID().equals(TimeZone.getDefault().getID())
                                     && openedDay.equals(deviceDay(new Date(DateTimeUtils.currentTimeMillis()), zone))
                                     && (action != PrEPVisitWrite.SUBMIT
@@ -519,6 +533,8 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
     }
 
     private Calendar marpPrefillDay(Visit draft, Date now, TimeZone zone) {
+        String dayKey = sourceDay(draft);
+        if (!dayKey.isEmpty()) return MarpPrEPLink.calendar(LocalDate.parse(dayKey));
         Calendar day = Calendar.getInstance(zone);
         day.setTime(now);
         if (draft == null) {
@@ -818,6 +834,14 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         return !KvpDao.isClientClosed(memberObject.getBaseEntityId(), Constants.PROFILE_TYPES.PrEP_PROFILE);
     }
 
+    private void refreshLinked(JSONObject form, Visit selected) throws JSONException {
+        String day = sourceDay(selected);
+        if (form != null && !day.isEmpty()) {
+            new LinkedMarpAnswers(form, MarpPepVisitInteractor.readEvent(selected), context)
+                    .apply(visitRepository(), memberObject.getBaseEntityId(), day);
+        }
+    }
+
     public void prepareVisitTypeLaunch(BaseKvpVisitAction action, JSONObject prepared, Consumer<JSONObject> onReady) {
         appExecutors.diskIO().execute(() -> {
             JSONObject launch = null;
@@ -829,13 +853,25 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     Event saved = MarpPepVisitInteractor.readEvent(selected);
                     if (selected == null || isExactSavedEvent(selected, saved)) {
                         launch = new JSONObject(prepared.toString());
-                        Calendar day = PrEPOtherServicesCodedReferralPrefill.referralDay(
-                                selected == null ? now : selected.getDate());
-                        PrEPVisitTypePrefill.apply(launch, selected == null ? null : loadDetails(selected), saved,
-                                memberObject.getBaseEntityId(), day, visitRepository());
+                        Calendar day = marpPrefillDay(selected, now, zone);
+                        if (!sourceDay(selected).isEmpty()) {
+                            VisitRepository visits = visitRepository();
+                            String client = memberObject.getBaseEntityId();
+                            boolean alreadyRecorded = MarpPrEPLink.externalHistory(visits, client, selected) != null;
+                            boolean previous = visits.getVisits(client, Constants.EVENT_TYPE.PrEP_FOLLOWUP_VISIT)
+                                    .stream().anyMatch(row -> (selected == null || row.getDate().before(selected.getDate()))
+                                            && !visits.isPrEPVisitDraft(row.getVisitId()));
+                            launch.getJSONObject("global").put("ask_transfer_history", !alreadyRecorded)
+                                    .put("ask_return_history", !previous && !alreadyRecorded);
+                            refreshLinked(launch, selected);
+                        } else if (!historyEdit) {
+                            PrEPVisitTypePrefill.apply(launch, selected == null ? null : loadDetails(selected), saved,
+                                    memberObject.getBaseEntityId(), day, visitRepository());
+                        }
                     }
                 }
             } catch (JSONException | RuntimeException e) {
+                launch = null;
                 Timber.d("PrEP Visit Type suggestion unavailable (%s)", e.getClass().getSimpleName());
             }
             JSONObject result = launch;
@@ -861,8 +897,10 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 if (isScreeningDayCurrent(zone)) {
                     launch = historyEdit ? historicalScreeningCopy(prepared, selected, now)
                             : screeningLaunchCopy(prepared, selected, clientId, now, zone);
+                    refreshLinked(launch, selected);
                 }
             } catch (JSONException | RuntimeException e) {
+                launch = null;
                 Timber.d("PrEP Screening selection unavailable (%s)", e.getClass().getSimpleName());
             }
             JSONObject result = launch;
@@ -969,8 +1007,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             }
             Visit completedBiomedical = null;
             try {
-                Calendar facilityDay = PrEPOtherServicesCodedReferralPrefill.referralDay(
-                        selected == null ? now : selected.getDate());
+                Calendar facilityDay = marpPrefillDay(selected, now, zone);
                 completedBiomedical = PrEPOtherServicesCodedReferralPrefill.latestCompletedBiomedical(
                         type -> repository.getVisits(clientId, type), clientId, facilityDay);
                 PrEPScreeningHepatitis.prefill(launch, repository.getReadableDatabase(), completedBiomedical,
@@ -993,10 +1030,27 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (global.optBoolean(PrEPCreatinineCapture.SERUM_SCREENING)
                     && PrEPScreeningCreatinineResult.isSerum(global.optString("prep_crcl_entry_method"))) {
                 PrEPCreatinineReuse.prepare(launch, repository, clientId, visitId, saved, now.getTime(), context);
+                if (global.optString("prep_crcl_prior_window").isEmpty()
+                        && global.optString("prep_crcl_pending_mode").isEmpty()) {
+                    PrEPExternalHistory prior = PrEPExternalHistory.read(key -> PrEPCarriedAnswers.answer(saved, key));
+                    if (prior == null) prior = MarpPrEPLink.externalHistory(repository, clientId, selected);
+                    if (prior != null) {
+                        PrEPCreatinineScreeningAlerts.prepareTransferReminder(launch, prior.start,
+                                PrEPScreeningHivHistory.clinicDay(now.getTime()), context);
+                    }
+                }
             } else if (global.optBoolean("prep_crcl_numeric") && global.optString("prep_crcl_pending_mode").isEmpty()) {
                 global.put("prep_crcl_new_visit", exactEvent && "new_client".equals(clientVisitType)
                         && isSavedNewVisitType(saved));
                 PrEPCreatinineFollowUp.prepare(launch, repository, clientId, visitId, now.getTime(), context);
+                PrEPExternalHistory prior = PrEPExternalHistory.read(key -> PrEPCarriedAnswers.answer(saved, key));
+                if (prior != null && global.optString("prep_crcl_no_result_stage").isEmpty()
+                        && !global.optBoolean("prep_crcl_linked_normal")) {
+                    LocalDate due = prior.start.plusMonths(3);
+                    global.put("prep_crcl_no_result_stage", PrEPScreeningHivHistory.clinicDay(now.getTime())
+                            .isBefore(due) ? "due_by" : "overdue");
+                    global.put("prep_crcl_no_result_due_day", due.toString("dd-MM-yyyy"));
+                }
                 if (selected != null) {
                     PrEPCreatinineScreeningAlerts.prepare(launch, repository.getReadableDatabase(),
                             clientId, selected.getVisitId(), now.getTime(), context);
@@ -1155,7 +1209,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                     copy.getJSONObject("global").put(PrEPInitiationDate.FORM_DAY, initiatedDay);
                     if (isActiveOrdinaryDraft(selected, now, zone)) {
                         prepareOralDispensing(copy, selected, exactDraft, clinicDay, now);
-                        if (PrEPScreeningPriorSupply.read(visitRepository().getReadableDatabase(),
+                        PrEPExternalHistory external = PrEPExternalHistory.read(key -> PrEPCarriedAnswers.answer(exactDraft, key));
+                        if ((external != null && external.restartOnly(clinicDay))
+                                || PrEPScreeningPriorSupply.read(visitRepository().getReadableDatabase(),
                                 selected.getBaseEntityId(), selected.getVisitId(), selected.getFormSubmissionId(),
                                 now.getTime(), DateTimeZone.forID("Africa/Dar_es_Salaam")).requiresLenRestart(clinicDay)) {
                             PrEPInitiationActionHelper.requireLenRestart(copy);
@@ -1213,7 +1269,12 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             TimeZone zone = TimeZone.getDefault();
             JSONObject launch = historyEdit ? historicalOtherServicesCopy(prepared, now, zone, staged)
                     : otherServicesLaunchCopy(prepared, now, zone);
-            appExecutors.mainThread().execute(() -> onReady.accept(launch));
+            try {
+                if (linkedDay != null && !staged) refreshLinked(launch, resolveSelection(now, zone));
+                appExecutors.mainThread().execute(() -> onReady.accept(launch));
+            } catch (JSONException | RuntimeException invalidLink) {
+                appExecutors.mainThread().execute(() -> onReady.accept(null));
+            }
         });
     }
 
@@ -1289,8 +1350,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             boolean cardAlreadySaved = PrEPOtherServicesActionHelper.hasSavedCard(
                     launch, savedObservations, savedDetailKeys);
             Map<String, List<VisitDetail>> referral = Collections.emptyMap();
-            Calendar referralDay = PrEPOtherServicesCodedReferralPrefill.referralDay(
-                    destination == null ? now : destination.getDate());
+            Calendar referralDay = marpPrefillDay(destination, now, zone);
             if (referralDay != null && !stockOut && PrEPOtherServicesActionHelper.canSuggestReferral(launch)
                     && savedFields.stream().noneMatch(PrEPOtherServicesActionHelper::isReferralField)) {
                 referral = referralSuggestion(repository, clientId, referralDay, launch, cardAlreadySaved);
@@ -1464,6 +1524,11 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             boolean diabetesTreatmentHidden = false;
             String savedForm = Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)
                     ? PrEPScreeningHivHistory.prepareSave(card.preparedForm, card.savedForm, clinicDay) : card.savedForm;
+            if (Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)
+                    && PrEPExternalHistory.validation(new JSONObject(card.preparedForm),
+                    new JSONObject(savedForm), clinicDay) != 0) {
+                throw new IllegalArgumentException("Invalid previous PrEP course");
+            }
             Event savedCard = prepareVisitEvent(memberObject.getBaseEntityId(), getEncounterType(),
                     Collections.singletonMap(formName, savedForm), "");
             if (savedCard == null) {
@@ -1537,6 +1602,9 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
             if (!historyEdit && Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)) {
                 PrEPCarriedAnswers.retain(event == null ? savedCard : event, savedCard,
                         new JSONObject(card.preparedForm), MarpPregnancyStatus.FIELD);
+            }
+            if (!sourceDay(previous).isEmpty()) {
+                LinkedMarpAnswers.retain(event == null ? savedCard : event, new JSONObject(card.preparedForm));
             }
             Set<String> cardFields = card.changedFields(savedCard);
             if (Constants.PrEP_FOLLOWUP_FORMS.SCREENING.equals(formName)) {
@@ -1870,6 +1938,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
         } else if (submitting) {
             PrEPVisitRevisions.restoreReopenedAncestry(visitRepository(), event);
         }
+        if (!historyEdit && StringUtils.isNotBlank(linkedDay)) event.addDetails(MarpPrEPLink.DAY, linkedDay);
         event.setFormSubmissionId(KvpJsonFormUtils.generateRandomUUIDString());
         event.setEventId(null);
         String id = previous == null ? KvpJsonFormUtils.generateRandomUUIDString() : previous.getVisitId();
@@ -2347,7 +2416,7 @@ public class PrEPVisitInteractor extends BaseKvpVisitInteractor {
                 }
             }
 
-            if (HfKvpDao.hasPrepFollowup(memberObject.getBaseEntityId())) {
+            if (linkedDay == null && HfKvpDao.hasPrepFollowup(memberObject.getBaseEntityId())) {
                 JSONObject visitType = org.smartregister.util.JsonFormUtils.getFieldJSONObject(fields, "visit_type");
                 JSONArray options = visitType.getJSONArray("options");
                 List<VisitDetail> retainedType = details == null ? null : details.get(VISIT_TYPE_FIELD);

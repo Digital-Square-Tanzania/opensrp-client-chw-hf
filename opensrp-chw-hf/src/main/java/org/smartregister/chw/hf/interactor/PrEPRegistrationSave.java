@@ -37,6 +37,10 @@ public final class PrEPRegistrationSave extends ViewModel {
     }
 
     public void save(String clientId, String submissionId, String payload) {
+        save(clientId, submissionId, payload, null);
+    }
+
+    public void save(String clientId, String submissionId, String payload, String linkedDay) {
         Outcome previous = outcome.getValue();
         if (previous != null && previous != Outcome.FAILED) {
             return;
@@ -45,7 +49,7 @@ public final class PrEPRegistrationSave extends ViewModel {
         executors.diskIO().execute(() -> {
             Outcome saved = Outcome.FAILED;
             try {
-                saved = persist(clientId, submissionId, payload);
+                saved = persist(clientId, submissionId, payload, linkedDay);
             } catch (Exception error) {
                 Timber.e("Unable to save PrEP registration (%s)", error.getClass().getSimpleName());
             }
@@ -53,7 +57,7 @@ public final class PrEPRegistrationSave extends ViewModel {
         });
     }
 
-    private Outcome persist(String clientId, String submissionId, String payload) throws Exception {
+    private Outcome persist(String clientId, String submissionId, String payload, String linkedDay) throws Exception {
         if (payload == null || submissionId == null || submissionId.isEmpty()) {
             return Outcome.FAILED;
         }
@@ -71,6 +75,11 @@ public final class PrEPRegistrationSave extends ViewModel {
         }
         // PrEP Registration uses the standard event queue and local projection. Retrying the form
         // uses the same submission ID even if the event was queued before projection failed.
+        if (linkedDay != null && "yes".equals(consent)) {
+            MarpPrEPLink link = MarpPrEPLink.read(library.visitRepository(), clientId);
+            if (!link.permits(linkedDay)) return Outcome.FAILED;
+            event.addDetails(MarpPrEPLink.DAY, linkedDay);
+        }
         event.setFormSubmissionId(submissionId);
         KvpUtil.processEvent(preferences, event);
         if (!MarpPrepRegistrationReadback.hasSavedRegistration(library.visitRepository(), clientId,

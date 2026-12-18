@@ -1,5 +1,8 @@
 package org.smartregister.chw.hf.activity;
 
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPScreeningHivHistory;
+import org.smartregister.chw.hf.actionhelper.prep.utils.PrEPExternalHistory;
+import org.smartregister.chw.hf.interactor.MarpPrEPLink;
 import static org.smartregister.chw.core.utils.CoreConstants.JSON_FORM.isMultiPartForm;
 import static org.smartregister.chw.fp.util.FamilyPlanningConstants.JSON_FORM_EXTRA.ENCOUNTER_TYPE;
 
@@ -101,6 +104,9 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         intent.putExtra(VISIT_ID, visitId);
         intent.putExtra(SUBMISSION_ID, submissionId);
         intent.putExtra(OPENED_DAY, PrEPVisitInteractor.deviceDay(new Date(DateTimeUtils.currentTimeMillis()), TimeZone.getDefault()));
+        if (!historyEdit && activity.getIntent().hasExtra(MarpPrEPLink.DAY)) {
+            intent.putExtra(MarpPrEPLink.DAY, activity.getIntent().getStringExtra(MarpPrEPLink.DAY));
+        }
         intent.putExtra(HISTORY_EDIT, historyEdit);
         if (historyEdit) {
             activity.startActivityForResult(intent, HISTORY_EDIT_REQUEST);
@@ -141,6 +147,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         visitInteractor = new PrEPVisitInteractor(intent.getStringExtra(OPENED_DAY),
                 intent.getBooleanExtra(HISTORY_EDIT, false), intent.getStringExtra(VISIT_ID),
                 intent.getStringExtra(SUBMISSION_ID));
+        visitInteractor.bindServiceDay(intent.getStringExtra(MarpPrEPLink.DAY));
         presenter = new BaseKvpVisitPresenter(memberObject, this, visitInteractor);
     }
 
@@ -219,8 +226,7 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
             } else if (screening) {
                 startPreparedScreening(action, jsonForm);
             } else if (Constants.PrEP_FOLLOWUP_FORMS.INITIATION.equals(formName)
-                    || (!getIntent().getBooleanExtra(HISTORY_EDIT, false)
-                        && Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName))) {
+                    || Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(formName)) {
                 pendingPreparedForm = jsonForm;
                 Consumer<JSONObject> onReady = launchForm -> {
                     if (pendingPreparedForm != jsonForm || saving || isFinishing() || isDestroyed()) {
@@ -428,6 +434,20 @@ public class PrEPVisitActivity extends BaseKvpVisitActivity {
         if (payload == null || activeCard == null || preparedCard == null) {
             finishSave(SaveOutcome.FAILED);
             return;
+        }
+        if (Constants.PrEP_FOLLOWUP_FORMS.VISIT_TYPE.equals(activeCard)) {
+            try {
+                int error = PrEPExternalHistory.validation(new JSONObject(preparedCard), new JSONObject(payload),
+                        PrEPScreeningHivHistory.clinicDay());
+                if (error != 0) {
+                    displayToast(getString(error));
+                    launchPreparedForm(activeCard, getString(R.string.prep_visit_type), new JSONObject(payload));
+                    return;
+                }
+            } catch (JSONException malformed) {
+                finishSave(SaveOutcome.FAILED);
+                return;
+            }
         }
         saving = true;
         redrawVisitUI();

@@ -496,6 +496,7 @@ public class PrEPMedicalHistoryActivity extends CoreAncMedicalHistoryActivity {
                 boolean legacyHiv = canReadLegacyHiv(visit);
                 String status = displayStatus(visit);
                 PrEPHistoryAnswers answers = new PrEPHistoryAnswers(visit, status, legacyHiv);
+                answers.loadLinkedAnswers(context, forms);
                 boolean stopped = directStop != null && PrEPDirectHivStop.matchesSaved(
                         directStop, directStop.getVisitDetails(), PrEPScreeningHivHistory.clinicDay());
                 boolean hasCapturedCreatinine = visit.getJson() != null

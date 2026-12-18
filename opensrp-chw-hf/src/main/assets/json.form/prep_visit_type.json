@@ -42,7 +42,10 @@
     },
     "encounter_location": ""
   },
-  "global": {},
+  "global": {
+    "ask_transfer_history": false,
+    "ask_return_history": false
+  },
   "step1": {
     "title": "{{visit_type}}",
     "fields": [
@@ -152,6 +155,134 @@
         "v_required": {
           "value": "true",
           "err": "{{pregnancy_status_required}}"
+        }
+      },
+      {
+        "key": "prep_prior_start",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_prior_start",
+        "type": "date_picker",
+        "hint": "{{prep_prior_start}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_prior_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_prior_history.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_prior_type",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_prior_type",
+        "type": "native_radio",
+        "label": "{{prep_prior_type}}",
+        "options": [
+          {
+            "key": "oral",
+            "text": "{{prep_prior_oral}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "oral"
+          },
+          {
+            "key": "len",
+            "text": "{{prep_prior_len}}",
+            "openmrs_entity_parent": "",
+            "openmrs_entity": "concept",
+            "openmrs_entity_id": "len"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_prior_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_prior_history.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_prior_injection",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_prior_injection",
+        "type": "date_picker",
+        "hint": "{{prep_prior_injection}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_prior_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_prior_history.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_prior_refill",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_prior_refill",
+        "type": "date_picker",
+        "hint": "{{prep_prior_refill}}",
+        "expanded": false,
+        "max_date": "today",
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_prior_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_prior_history.yml"
+            }
+          }
+        }
+      },
+      {
+        "key": "prep_prior_days",
+        "openmrs_entity_parent": "",
+        "openmrs_entity": "concept",
+        "openmrs_entity_id": "prep_prior_days",
+        "type": "edit_text",
+        "hint": "{{prep_prior_days}}",
+        "v_numeric": {
+          "value": "true",
+          "err": "{{prep_prior_invalid}}"
+        },
+        "constraints": [
+          {
+            "type": "string",
+            "ex": "regex(., \"[1-9][0-9]*\")",
+            "err": "{{prep_prior_invalid}}"
+          }
+        ],
+        "v_required": {
+          "value": "true",
+          "err": "{{prep_prior_required}}"
+        },
+        "relevance": {
+          "rules-engine": {
+            "ex-rules": {
+              "rules-file": "prep_prior_history.yml"
+            }
+          }
         }
       }
     ]
