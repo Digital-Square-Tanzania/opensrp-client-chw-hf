@@ -49,6 +49,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -88,6 +89,8 @@ public class PrEPEligibilityWarningBindingTest {
             fixture.write(SYNTHETIC_REASONS, "zero");
             fixture.drain();
             assertNote(page.warning, View.GONE, "");
+            assertNote(page.eligible, View.VISIBLE, swahili
+                    ? "Mteja huyu anastahili kupewa PrEP." : "This client is eligible for PrEP");
             assertEquals(false, page.warning.getTag(R.id.relevance_decided));
             assertEquals(legacyWarning(language), fixture.activity.getFormFieldsMap()
                     .get(STEP + "_" + WARNING).getString("text"));
@@ -283,6 +286,9 @@ public class PrEPEligibilityWarningBindingTest {
             activity.clearFormDataViews();
             JSONArray fields = new JSONArray();
             fields.put(field(SYNTHETIC_REASONS, "two"));
+            fields.put(field("prep_hiv_test_done_today", ""));
+            fields.put(field("prep_hiv_testing", "tested_received_results"));
+            fields.put(field("prep_hiv_result", "negative"));
             fields.put(field("acute_hiv", "no"));
             // Native relevance reads the measured-weight fact even when HIV or diabetes determines the notice.
             fields.put(field("client_weight", "60"));
@@ -431,9 +437,9 @@ public class PrEPEligibilityWarningBindingTest {
             skipLogicViews = new ConcurrentHashMap<>();
             calculationLogicViews = new ConcurrentHashMap<>();
             constrainedViews = new LinkedHashMap<>();
-            // Native Form supplies this global to the relevance engine during activity creation.
-            setRulesEngineFactory(new RulesEngineFactory(this,
-                    Collections.singletonMap(INITIAL_SCREENING, globals.getString(INITIAL_SCREENING))));
+            setRulesEngineFactory(new RulesEngineFactory(this, Map.of(
+                    INITIAL_SCREENING, globals.getString(INITIAL_SCREENING),
+                    "prep_hiv_follow_up_timing", globals.getString("prep_hiv_follow_up_timing"))));
             Field executors = JsonFormActivity.class.getDeclaredField("appExecutors");
             executors.setAccessible(true);
             executors.set(this, new AppExecutors(Runnable::run, Runnable::run, ui));

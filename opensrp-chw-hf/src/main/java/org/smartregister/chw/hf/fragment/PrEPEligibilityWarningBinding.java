@@ -156,8 +156,9 @@ public final class PrEPEligibilityWarningBinding {
         if (reasons != null) {
             String message = PrEPEligibilityReasonDisplay.format(page.warning.getResources(), reasons);
             page.warning.setText(message);
+            View outcome = reasons.isEmpty() ? page.eligible : page.warning;
             for (View note : page.legacyVisibility.keySet()) {
-                boolean visible = note == page.warning && !message.isEmpty();
+                boolean visible = note == outcome;
                 if (!page.showingDisposition || (note.getVisibility() == View.VISIBLE) != visible) {
                     nativeVisibility.accept(note, visible);
                 }

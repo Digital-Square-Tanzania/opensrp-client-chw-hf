@@ -617,7 +617,11 @@ actions:
 name: step1_prompt_for_prep_eligibility
 description: check if client is eligible to initiate for prep
 priority: 1
-condition: "step1_prep_hiv_result != 'positive' && (global_prep_part17_initial_screening != true && step1_should_initiate == 'yes' && step1_prep_hiv_allows_initiation == 'yes')"
+condition: "step1_prep_hiv_result != 'positive' && global_prep_part17_initial_screening != true
+            && step1_should_initiate == 'yes' && step1_acute_hiv == 'no'
+            && (step1_prep_hiv_allows_initiation == 'yes'
+                || (global_prep_hiv_follow_up_timing == 'optional' && step1_prep_hiv_test_done_today == 'no'
+                    && step1_prep_hiv_testing == ''))"
 actions:
   - "isRelevant = true "
 ---
